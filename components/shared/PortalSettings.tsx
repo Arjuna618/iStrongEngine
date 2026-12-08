@@ -343,7 +343,7 @@ export const PortalLevelRow: React.FC<CommonProps> = ({
 
   return (
     <FieldRow label={variant === 'named' || !label ? 'Require Level' : `${label} Require Level`} help={TIP_LEVEL}>
-      <NumberBox inputMode="numeric" value={reqLevel} min={0} max={100}
+      <NumberBox keepText inputMode="numeric" value={reqLevel} min={0} max={100}
         onChange={e => saveLevelToConfig(parseInt(e.target.value, 10))} className="k-field k-num-box text-center" />
     </FieldRow>
   );

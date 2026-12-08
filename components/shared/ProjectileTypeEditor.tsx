@@ -19,7 +19,7 @@ import { InlineMotion } from '../kit/TagLine';
 import { ContentLibrary } from '../library/ContentLibrary';
 import { ContentLibraryButton } from '../library/ContentLibraryButton';
 import type { LibMode } from '../library/libraryModes';
-import { projectilePickMode, designPickPatch } from '../library/projectilePickMode';
+import { projectilePickMode, designPickPatch, shapePickPatch, tankPickPatch } from '../library/projectilePickMode';
 import { collectionOfItem } from '../library/catalog';
 import { X, HdFileQuestionMark } from '../ui/icons';
 
@@ -41,6 +41,8 @@ interface Props {
   layerMaxAliveActive?: boolean;
   healerToggle?: boolean;
   onToggleHealer?: (v: boolean) => void;
+  healsOnlyToggle?: boolean;
+  onToggleHealsOnly?: (v: boolean) => void;
   fragmentMode?: boolean;
   roundLayer: number;
   logic?: GameLogic | null;
@@ -65,6 +67,8 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
   layerMaxAliveActive,
   healerToggle,
   onToggleHealer,
+  healsOnlyToggle,
+  onToggleHealsOnly,
   fragmentMode,
   roundLayer,
   logic,
@@ -104,8 +108,9 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
 
   const hasTankSelection = !!pt.tankAsProjectile || (pt.cycleProjectilesEnabled && pt.tankAsProjectileCycle && pt.tankAsProjectileCycle.length > 0);
   const hasCPDSelection = !!pt.customProjectileDesignName || !!(pt.customProjectileDesign && pt.customProjectileDesign.turrets && pt.customProjectileDesign.turrets.length > 0);
+  const hasShapeSelection = SMALL_FIX.FS426 !== 0 && !!pt.foodShape;
   const [customModeLocal, setCustomModeLocal] = useState(false);
-  const customMode = customModeLocal || hasCPDSelection || hasTankSelection;
+  const customMode = customModeLocal || hasCPDSelection || hasTankSelection || hasShapeSelection;
   const setCustomMode = setCustomModeLocal;
 
   const cycleEnabled = !fragmentMode && (pt.cycleProjectilesEnabled ?? false);
@@ -132,29 +137,11 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
     ? (cycleEnabled ? `Cycle: ${cycleList.length} tanks` : `Tank: ${tankShown(pt.tankAsProjectile ?? '')}`)
     : hasCPDSelection
       ? (pt.customProjectileDesignName ? `Custom: ${pt.customProjectileDesignName}` : 'Custom: Unnamed')
+      : hasShapeSelection ? `Food Shape: ${pt.foodShape!.name}`
       : PROJECTILE_LABELS[pt.visual] || 'Bullet';
 
   const handleTankSelect = (name: string) => {
-    if (cycleEnabled) {
-      const newList = cycleList.includes(name)
-        ? cycleList.filter(n => n !== name)
-        : [...cycleList, name];
-      onUpdate({
-        tankAsProjectileCycle: newList,
-        tankAsProjectile: newList.length > 0 ? newList[0] : undefined,
-        customProjectileDesignName: undefined,
-        customProjectileDesign: null,
-      });
-    } else {
-      const newVal = pt.tankAsProjectile === name ? undefined : name;
-      onUpdate({
-        tankAsProjectile: newVal,
-        tankAsProjectileCycle: undefined,
-        customProjectileDesignName: undefined,
-        customProjectileDesign: null,
-        ...(fragmentMode ? { cycleProjectilesEnabled: false } : {}),
-      });
-    }
+    onUpdate(tankPickPatch(pt, name, cycleEnabled, fragmentMode));
   };
 
   const pickDesign = (design: CustomProjectileDesign): boolean => {
@@ -170,6 +157,7 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
     chosenTankCollection: pt.tankAsProjectile ? collectionOfItem(findTankByNameOrKey(tankLibrary, pt.tankAsProjectile)) : undefined,
     wordOf: SMALL_FIX.BH09 !== 0 ? (it) => pickBarrelWordOf(tankLibrary, it) : undefined,
     isTankPicked: selectedTankIds ? (e) => !!e.item && selectedTankIds.has(e.item.id) : undefined,
+    pickShape: SMALL_FIX.FS426 !== 0 ? (def) => { if (pt.foodShape && pt.foodShape.id === def.id) return; onUpdate(shapePickPatch(def)); } : undefined,
   }) : null;
 
   const handleCycleToggle = (on: boolean) => {
@@ -201,7 +189,7 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
   const minionBh = pt.visual === 'minion' && behaviors && onBehaviorUpdate ? behaviors.find(b => b.type === 'minionControl') : undefined;
 
   return (
-    <Group title="Projectile Type" icon={headerIcon(HdFileQuestionMark)} count={hasTankSelection || hasCPDSelection ? undefined : displayLabel} collapsible open={isOpen} onToggle={() => toggleOpen()}>
+    <Group title="Projectile Type" icon={headerIcon(HdFileQuestionMark)} count={hasTankSelection || hasCPDSelection || hasShapeSelection ? undefined : displayLabel} collapsible open={isOpen} onToggle={() => toggleOpen()}>
       <Group title="Projectile" level={3}>
           {renderDropdown('Type', pt.visual, PROJECTILE_LABELS, (val) => {
             if (val === pt.visual) return;
@@ -221,7 +209,7 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
             {renderMiniSlider('Shape Sides', pt.shape, (v) => onUpdate({ shape: v }), 0, 8, 1, 'Projectile polygon sides. 0 = circle.')}
           </Reveal>
 
-          <Reveal when={pt.shape >= 3}><div className="space-y-3">
+          <Reveal when={pt.shape >= 3 && !(SMALL_FIX.G1271 !== 0 && hasShapeSelection)}><div className="space-y-3">
             {renderMiniSlider('Shape Depth', Math.round((pt.trapDepth ?? 0) * 100), (v) => onUpdate({ trapDepth: v / 100 }), 0, 100, 1, 'Star/trap indent depth.')}
             <p className="k-hint">Arras default: {Math.round((6 / (pt.shape ** 2)) * 100)}%</p>
             <Reveal when={(pt.trapDepth ?? 0) > 0}>
@@ -244,6 +232,12 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
             <ToggleRow label="Healer" description="Heals teammates instead." help="Bullets heal same team entities instead of damaging."
               checked={healerToggle ?? false} onChange={onToggleHealer} />
           )}
+          {onToggleHealer && onToggleHealsOnly && (
+            <Reveal when={healerToggle === true}>
+              <ToggleRow label="Heals Only" description="Never hurts enemies or shapes." help="On: its bullets pass through enemies and food shapes and only heal friends, and what aims by itself (auto turrets, drones, minions) aims only at friends who need healing. Off: its bullets are real bullets that also heal friends."
+                checked={healsOnlyToggle !== false} onChange={onToggleHealsOnly} />
+            </Reveal>
+          )}
           <ToggleRow label="Damage Fades With Range"
             help="Hits harder close to the barrel (1.75 times) and weaker at the end of its life (a quarter), as a Shotgun's shell."
             checked={pt.rangeDamage === true} onChange={v => onUpdate({ rangeDamage: v ? true : undefined })} />
@@ -252,6 +246,12 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
               help="A minion with it does three times its damage to food shapes, as the tiny minions do."
               checked={pt.buffVsFood === true} onChange={v => onUpdate({ buffVsFood: v ? true : undefined })} />
           </Reveal>
+          {SMALL_FIX.R291 !== 0 && (
+            <ToggleRow label="Fixed Reload"
+              help="Reload points do not make this gun fire faster. For a gun on a smasher kind tank, where Reload is Engine Acceleration."
+              checked={pt.fixedReload === true || pt.statCalculatorType === 'fixedReload'}
+              onChange={v => onUpdate(v ? { fixedReload: true } : pt.statCalculatorType === 'fixedReload' ? { fixedReload: undefined, statCalculatorType: 'bullet' } : { fixedReload: undefined })} />
+          )}
           <ToggleRow label="Die at Range" description="Fades when its range runs out." help="Fades when distance runs out"
             checked={!!pt.dieAtRange} onChange={v => onUpdate({ dieAtRange: v })} />
           {([
@@ -297,7 +297,7 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
       </Group>
 
       <Group title="Custom Design or Tank" level={3} collapsible defaultOpen={customMode} count={customMode ? 'On' : undefined}>
-            <ToggleRow label="Custom Projectile" description="Fires a custom design or a tank." help="Use a custom design or spawn a tank"
+            <ToggleRow label="Custom Projectile" description={SMALL_FIX.FS426 !== 0 ? 'Fires a custom design, a tank or a food shape.' : 'Fires a custom design or a tank.'} help={SMALL_FIX.FS426 !== 0 ? 'Use a custom design, spawn a tank, or fire a food shape' : 'Use a custom design or spawn a tank'}
               checked={customMode}
               onChange={on => {
                 setCustomMode(on);
@@ -308,6 +308,7 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
                     tankAsProjectile: undefined,
                     tankAsProjectileCycle: undefined,
                     cycleProjectilesEnabled: false,
+                    foodShape: undefined, foodShapeOwnLook: undefined,
                   });
                 }
               }} />
@@ -334,13 +335,18 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
                   </div>
                 </Reveal>
 
-                <Reveal when={hasTankSelection || hasCPDSelection}>
-                  <SwapInPlace hold={false} swapKey={hasTankSelection ? (cycleEnabled ? 'cycle:' + cycleList.join('|') : 'tank:' + (pt.tankAsProjectile ?? '')) : 'custom:' + (pt.customProjectileDesignName ?? '')}>
+                <Reveal when={hasTankSelection || hasCPDSelection || hasShapeSelection}>
+                  <SwapInPlace hold={false} swapKey={hasTankSelection ? (cycleEnabled ? 'cycle:' + cycleList.join('|') : 'tank:' + (pt.tankAsProjectile ?? '')) : hasShapeSelection ? 'shape:' + pt.foodShape!.id : 'custom:' + (pt.customProjectileDesignName ?? '')}>
                   <div className="k-chosen">
-                    <span className="k-chosen-kind">{hasTankSelection ? (cycleEnabled ? `Cycle of ${cycleList.length}` : 'Tank') : 'Custom'}</span>
-                    <span className="k-chosen-name k-fade">{hasTankSelection ? (cycleEnabled ? cycleList.map(tankShown).join(', ') : tankShown(pt.tankAsProjectile ?? '')) : (pt.customProjectileDesignName || 'Unnamed')}</span>
+                    <span className="k-chosen-kind">{hasTankSelection ? (cycleEnabled ? `Cycle of ${cycleList.length}` : 'Tank') : hasShapeSelection ? 'Food Shape' : 'Custom'}</span>
+                    <span className="k-chosen-name k-fade">{hasTankSelection ? (cycleEnabled ? cycleList.map(tankShown).join(', ') : tankShown(pt.tankAsProjectile ?? '')) : hasShapeSelection ? pt.foodShape!.name : (pt.customProjectileDesignName || 'Unnamed')}</span>
                   </div>
                   </SwapInPlace>
+                </Reveal>
+                <Reveal when={hasShapeSelection}>
+                  <ToggleRow label="Keep Shape's Look" description="Its own colour, not the tank's."
+                    help="On: the rounds keep the food shape's own colour and look (shiny, rainbow, shadow) whatever the tank's colour. Off: they take the tank's colour like every other round. Nested layers stay either way."
+                    checked={pt.foodShapeOwnLook !== false} onChange={v => onUpdate({ foodShapeOwnLook: v })} />
                 </Reveal>
                 <ContentLibraryButton onClick={() => setLibOpen(true)} disabled={!logic} />
                 {libOpen && logic && libMode && <ContentLibrary logic={logic} mode={libMode} onClose={() => setLibOpen(false)} />}
@@ -361,6 +367,14 @@ export const ProjectileTypeEditor: React.FC<Props> = ({
                       : 'It keeps its own kills and XP and levels up'}
                     checked={pt.tankAsProjectileXpToOwner !== false}
                     onChange={v => onUpdate({ tankAsProjectileXpToOwner: v })} />
+                </Reveal>
+
+                <Reveal when={!fragmentMode && hasTankSelection && pt.tankAsProjectileUseAI}>
+                  <ToggleRow label="Spawner's Skills"
+                    description="Copy the skills of the tank that fires it."
+                    help="Off: the spawned tank uses the skills built into its own tank file, and copies the skills of the tank that fired it only when its file has none. On: it always copies the bullet skills of the tank that fired it (Reload, Bullet Penetration, Bullet Health, Bullet Damage, Bullet Speed); its body skills start at 0."
+                    checked={pt.tankAsProjectileSpawnerSkills === true}
+                    onChange={v => onUpdate({ tankAsProjectileSpawnerSkills: v ? true : undefined })} />
                 </Reveal>
             </div></Reveal>
       </Group>

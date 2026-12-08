@@ -116,8 +116,10 @@ export function buildSiegeWorld(which: SiegeMapId): SiegeWorld {
   const gates: AreaGroup = { ...named('Boss Gates'), members: gateZones.map(zoneRef) };
   const tiles: AreaGroup = { ...named('Blue Tiles'), members: tileZones.map(t => zoneRef(t.zone)) };
 
-  const orbit = (radius: number) => () => row('goAndOrbit', { tag: ref(standing), radius });
-  const hold = (radius: number) => () => row('goAndHold', { tag: ref(standing), radius });
+  const fallenRefs: Ref[] = [];
+  const fallenRef = (): Ref => { const r: Ref = { id: 0, n: 'Fallen Sanctuary' }; fallenRefs.push(r); return r; };
+  const orbit = (radius: number) => () => row('goAndOrbit', SMALL_FIX.R1135 !== 0 ? { tag: ref(standing), radius, elseTag: fallenRef() } : { tag: ref(standing), radius });
+  const hold = (radius: number) => () => row('goAndHold', SMALL_FIX.R1135 !== 0 ? { tag: ref(standing), radius, elseTag: fallenRef() } : { tag: ref(standing), radius });
   const orders: SiegeWaveRefs['orders'] = {
     sentry: orbit(440), elite: orbit(423), nester: orbit(470), sorcerer: hold(621), summoner: hold(784), mystic: orbit(405),
     terrestrial: orbit(340), celestial: orbit(406), eternal: orbit(630), legionary: orbit(604),
@@ -167,6 +169,7 @@ export function buildSiegeWorld(which: SiegeMapId): SiegeWorld {
         onDeath: { to: fallenId, team: 'form' },
         evolve: [[5, 'sanctuaryTier2'], [10, 'sanctuaryTier3'], [15, 'sanctuaryTier4'], [20, 'sanctuaryTier5'], [25, 'sanctuaryTier6']].map(([wave, tank]) => ({ id: id(), plan: planRef, wave: wave as number, tank: tank as string })) },
       { id: fallenId, name: 'Fallen', tank: 'dominator', side: BOSS_SIDE, colour: { use: 'slot', slot: COLOUR_FALLEN }, killLine: 'You killed a Dominator.',
+        ...(SMALL_FIX.R1135 !== 0 ? { tags: [fallenRef()] } : {}),
         onDeath: { to: standingId, team: 'form' } },
     ],
   };
@@ -246,8 +249,9 @@ export function buildSiegeWorld(which: SiegeMapId): SiegeWorld {
     ]),
     rule(folderEggs, 'A Mysterious Egg', [row('wave.started', { plan: planRef, test: { from: 5 } })], [row('chance', { pct: 10 })], [
       row('spawn', { what: [{ id: id(), type: ref(egg6), weight: 6 }, { id: id(), type: ref(egg7), weight: 5 }, { id: id(), type: ref(egg9), weight: 1 }], count: 1, at: { w: 'in', areas: [zoneRef(innerZone)], rule: eggPlace } }),
-      say('A mysterious egg has appeared.'),
+      ...(SMALL_FIX.G1050 !== 0 ? [] : [say('A mysterious egg has appeared.')]),
     ]),
+    ...(SMALL_FIX.G1050 !== 0 ? [rule(folderEggs, 'An Egg Appears', [row('body.born', { who: { types: [ref(egg6), ref(egg7), ref(egg9)] } satisfies BodyTest })], [], [say('A mysterious egg has appeared.')])] : []),
     rule(folderEggs, 'An Egg Hatches', [row('body.changed', { who: { types: [ref(egg6), ref(egg7), ref(egg9)] } satisfies BodyTest, how: 'morph' })], [], [say('{name} has arrived and joined your team.')]),
     rule(folderSide, 'Your Side Fights As A Team', [row('bot.joined', { who: { boss: false } satisfies BodyTest })], [], [
       row('status.add', { who: { w: 'subject' }, status: ref(tactics) }),
@@ -261,6 +265,8 @@ export function buildSiegeWorld(which: SiegeMapId): SiegeWorld {
       row('status.add', { who: { w: 'subject' }, status: ref(rogueStay) }),
     ]));
   }
+  const moreTags: Named[] = [];
+  if (SMALL_FIX.R1135 !== 0) { const fallen = named('Fallen Sanctuary'); for (const r of fallenRefs) r.id = fallen.id; moreTags.push(fallen); }
 
   const events: MapEventsDoc = {
     v: 1, nextId: 1,
@@ -271,7 +277,7 @@ export function buildSiegeWorld(which: SiegeMapId): SiegeWorld {
       treeAdds: [{ parent: 'basic', tier: 3, tanks: ['single'] }, { parent: 'healer', tier: 3, tanks: ['medic', 'ambulance', 'surgeon', 'paramedic'] }],
       healersScoreByHealing: true,
     },
-    tags: [standing, rogueTag, visitor],
+    tags: [standing, rogueTag, visitor, ...moreTags],
     folders: [folderMap, folderVisitors, folderSanct, folderLose, folderEggs, folderWaves, folderSide],
     types: [sanctuary, atmg, egg6, egg7, egg9, ...visitTypes, shiny, trapSentry],
     placed, plans: [plan], rules, vars: [tier], timers: [lose], areaGroups: [gates, tiles], statuses: [tactics, ...moreStatuses],

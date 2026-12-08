@@ -53,7 +53,7 @@
           "useTankColor": true,
           "maxAlive": 0,
           "lifetime": 3.1666666666666665,
-          "dieAtRange": true,
+          "dieAtRange": false,
           "motionType": "glide",
           "facingType": "turnWithSpeed",
           "growRate": 1,
@@ -114,7 +114,7 @@
                   "useTankColor": true,
                   "maxAlive": 0,
                   "lifetime": 3.5,
-                  "dieAtRange": true,
+                  "dieAtRange": false,
                   "motionType": "swarm",
                   "facingType": "smoothWithMotion",
                   "growRate": 1,
@@ -204,6 +204,10 @@
                     "snakeYOffset": 0,
                     "snakeAngle": 0,
                     "formulaDivisor": 4
+                  },
+                  {
+                    "type": "independentProjectile",
+                    "enabled": true
                   }
                 ],
                 "visualLayers": [],
@@ -274,7 +278,7 @@
                   "useTankColor": true,
                   "maxAlive": 0,
                   "lifetime": 3.5,
-                  "dieAtRange": true,
+                  "dieAtRange": false,
                   "motionType": "swarm",
                   "facingType": "smoothWithMotion",
                   "growRate": 1,
@@ -364,6 +368,10 @@
                     "snakeYOffset": 0,
                     "snakeAngle": 0,
                     "formulaDivisor": 4
+                  },
+                  {
+                    "type": "independentProjectile",
+                    "enabled": true
                   }
                 ],
                 "visualLayers": [],
@@ -434,7 +442,7 @@
                   "useTankColor": true,
                   "maxAlive": 0,
                   "lifetime": 3.5,
-                  "dieAtRange": true,
+                  "dieAtRange": false,
                   "motionType": "swarm",
                   "facingType": "smoothWithMotion",
                   "growRate": 1,
@@ -524,6 +532,10 @@
                     "snakeYOffset": 0,
                     "snakeAngle": 0,
                     "formulaDivisor": 4
+                  },
+                  {
+                    "type": "independentProjectile",
+                    "enabled": true
                   }
                 ],
                 "visualLayers": [],
@@ -594,7 +606,7 @@
                   "useTankColor": true,
                   "maxAlive": 0,
                   "lifetime": 3.5,
-                  "dieAtRange": true,
+                  "dieAtRange": false,
                   "motionType": "swarm",
                   "facingType": "smoothWithMotion",
                   "growRate": 1,
@@ -684,6 +696,10 @@
                     "snakeYOffset": 0,
                     "snakeAngle": 0,
                     "formulaDivisor": 4
+                  },
+                  {
+                    "type": "independentProjectile",
+                    "enabled": true
                   }
                 ],
                 "visualLayers": [],
@@ -754,7 +770,7 @@
                   "useTankColor": true,
                   "maxAlive": 0,
                   "lifetime": 3.5,
-                  "dieAtRange": true,
+                  "dieAtRange": false,
                   "motionType": "swarm",
                   "facingType": "smoothWithMotion",
                   "growRate": 1,
@@ -844,6 +860,10 @@
                     "snakeYOffset": 0,
                     "snakeAngle": 0,
                     "formulaDivisor": 4
+                  },
+                  {
+                    "type": "independentProjectile",
+                    "enabled": true
                   }
                 ],
                 "visualLayers": [],

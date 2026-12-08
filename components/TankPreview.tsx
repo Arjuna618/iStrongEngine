@@ -300,10 +300,12 @@ export function computeCircumcircle(
                         [0, hw], [subLen, hw * sub.aspect],
                         [subLen, -hw * sub.aspect], [0, -hw]
                     ];
+                    const mX = SMALL_FIX.CH097 !== 0 ? offX + subOffX * cosA - subOffY * sinA : offX;
+                    const mY = SMALL_FIX.CH097 !== 0 ? offY + subOffX * sinA + subOffY * cosA : offY;
                     for (let ci = 0; ci < 4; ci++) {
-                        const lx = corners[ci][0] + subOffX;
-                        const ly = corners[ci][1] + subOffY;
-                        _ccPoints.push([offX + lx * sC - ly * sS, offY + lx * sS + ly * sC]);
+                        const lx = corners[ci][0] + (SMALL_FIX.CH097 !== 0 ? 0 : subOffX);
+                        const ly = corners[ci][1] + (SMALL_FIX.CH097 !== 0 ? 0 : subOffY);
+                        _ccPoints.push([mX + lx * sC - ly * sS, mY + lx * sS + ly * sC]);
                     }
                 }
             } else if (!isAuto && t.look !== undefined) {

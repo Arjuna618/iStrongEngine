@@ -75,6 +75,20 @@ export function standInBookTreeFiles<T>(map: Map<string, T>): number {
   return n;
 }
 
+export function standAsideBookTreeFiles<T extends { id: string }>(map: Map<string, T>, head: string): number {
+  if (_fileOf.size === 0) return 0;
+  let n = 0;
+  for (let i = 0; i < _stands.length; i++) {
+    const his = map.get(_stands[i][0]);
+    if (his === undefined || map.get(_stands[i][1]) === undefined) continue;
+    const k = head + his.id;
+    if (map.has(k)) continue;
+    map.set(k, his);
+    n++;
+  }
+  return n;
+}
+
 export function withPageCards(menu: string, list: string[]): string[] {
   let out = list;
   for (let i = 0; i < BOOK_TREE_PAGES.length; i++) {

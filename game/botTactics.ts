@@ -85,6 +85,7 @@ function btWordsOf(e: EnemyTank, bit: number, a: Record<string, unknown>): void 
       e._tfMap = a.bosses === true; e._tfMapShare = btShare(a.bossShare, 85);
       e._tfGate = a.gates === true; e._tfGateShare = btShare(a.gateShare, 30);
       if (SMALL_FIX.GH532 !== 0 && !e._tfHelp && e._tfGoalId !== '') btEndGoal(e, '', 0);
+      if (SMALL_FIX.CH089 !== 0) btEndWaits(e, !e._tfHelp || !e._tfMap, !e._tfHelp || !e._tfGate);
     }
     else if (bit === BT_FEAR) { e._flBelow = btShare(a.below, 20); e._flBack = btBackOf(e._flBelow, btShare(a.back, 100)); }
     else if (bit === BT_WAVOID) {
@@ -124,12 +125,12 @@ function btOff(e: EnemyTank, bit: number, i: number): void {
   if (e._btN[i] !== 0) return;
   e._btBits &= ~bit;
   if (bit === BT_HEAL) btEndTrip(e, 0);
-  else if (bit === BT_FIGHT) btEndGoal(e, '', 0);
+  else if (bit === BT_FIGHT) { btEndGoal(e, '', 0); if (SMALL_FIX.CH089 !== 0) btEndWaits(e, true, true); }
   else if (bit === BT_FEAR) e._flLow = false;
   else if (bit === BT_WAVOID) { e._wkMask = 0; e._wkPad = 0; }
   else if (bit === BT_WTOUCH) { e._wqMask = 0; e._wqNext = 0; if (e._mmDo >= 2) e._mmDo = 0; }
-  else if (bit === BT_GUARD) { e._ogTag = -1; e._ogId = ''; e._ogFront = false; e._ogTake = false; e._ogPendId = ''; e._ogBlockShare = 0; e._ogBlockUntil = 0; e._ogBlockSpotUntil = 0; e._ogGo = 0; e._ogUnitShare = 0; e._ogUnitT = ''; }
-  else if (bit === BT_ATTACK) { e._oaTag = -1; e._ogId = ''; e._oaTeam = false; }
+  else if (bit === BT_GUARD) { e._ogTag = -1; e._ogId = ''; e._ogFront = false; e._ogTake = false; e._ogPendId = ''; e._ogBlockShare = 0; e._ogBlockUntil = 0; e._ogBlockSpotUntil = 0; e._ogGo = 0; e._ogUnitShare = 0; e._ogUnitT = ''; if (SMALL_FIX.G1355D !== 0 && (e._btBits & BT_ATTACK) === 0) e._ogHelpId = ''; }
+  else if (bit === BT_ATTACK) { e._oaTag = -1; e._ogId = ''; e._oaTeam = false; if (SMALL_FIX.G1355D !== 0 && (e._btBits & BT_GUARD) === 0) { e._ogHelpId = ''; e._ogUnitT = ''; } }
   else if (bit === BT_TAKE) { e._ftTake = -1; e._ftId = ''; }
   else if (bit === BT_SPOIL) { e._ftSpoil = -1; e._ftId = ''; }
   else if (bit === BT_ESCORT) { e._esTag = -1; e._esId = ''; }
@@ -137,7 +138,12 @@ function btOff(e: EnemyTank, bit: number, i: number): void {
 
 export function btEndTrip(e: EnemyTank, coolUntil: number): void {
   e._hsOn = 0; e._hsId = ''; e._hsArea = -1; e._hsPickAt = 0; e._hsGiveUpAt = 0; e._hsKite = false;
+  if (SMALL_FIX.CH088 !== 0) e._hsHome = false;
   if (coolUntil > 0) e._hsCoolUntil = coolUntil;
+}
+export function btEndWaits(e: EnemyTank, meet: boolean, gate: boolean): void {
+  if (meet) { e._tfMapId = ''; e._tfMapAt = 0; e._tfMeetId = ''; e._tfMeetSid = ''; e._tfMeetGoAt = 0; }
+  if (gate) { e._tfGateZ = -1; e._tfGateHas = false; e._tfGateFireUntil = 0; }
 }
 export function btEndGoal(e: EnemyTank, banId: string, banUntil: number): void {
   e._tfGoalId = ''; e._tfHelpId = ''; e._tfGoalArriveAt = 0; e._tfGoalGiveUpAt = 0;

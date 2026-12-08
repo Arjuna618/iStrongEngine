@@ -1,3 +1,6 @@
+import { NoSettingUndo } from './kit/settingUndo';
+import { pushUndoAction } from './shell/undoActions';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import React, { useState, useMemo } from 'react';
 import { TEXT_LIMITS } from './kit/textLimits';
 import { useEscapeOwner } from './shared/escapeStack';
@@ -61,7 +64,9 @@ export const AIBehaviorCategoriesSection: React.FC<Props> = ({ logic }) => {
 
   const handleCommitRename = (id: string) => {
     const trimmed = draftName.trim();
+    const was = logic.state.aiBehaviorCategories.categories.find(c => c.id === id)?.name;
     if (trimmed.length > 0) logic.updateAIBehaviorCategory(id, { name: trimmed });
+    if (SMALL_FIX.U959 !== 0 && trimmed.length > 0 && was !== undefined && was !== trimmed) pushUndoAction(logic, () => logic.updateAIBehaviorCategory(id, { name: was }), 'enemy', () => logic.updateAIBehaviorCategory(id, { name: trimmed }));
     setEditingNameId(null);
   };
 
@@ -71,7 +76,12 @@ export const AIBehaviorCategoriesSection: React.FC<Props> = ({ logic }) => {
 
   const handleEditSave = (next: { tankNames: string[]; settings: AICategorySettings }) => {
     if (editing) {
+      const was = logic.state.aiBehaviorCategories.categories.find(c => c.id === editing.id);
       logic.updateAIBehaviorCategory(editing.id, { tankNames: next.tankNames, settings: next.settings });
+      if (SMALL_FIX.U959 !== 0 && was) {
+        const id = editing.id, before = { tankNames: was.tankNames, settings: was.settings }, after = { tankNames: next.tankNames, settings: next.settings };
+        pushUndoAction(logic, () => logic.updateAIBehaviorCategory(id, before), 'enemy', () => logic.updateAIBehaviorCategory(id, after));
+      }
       setEditing(null);
     }
   };
@@ -143,14 +153,14 @@ export const AIBehaviorCategoriesSection: React.FC<Props> = ({ logic }) => {
       )}
 
       {editing && (
-        <AIBehaviorCategoryTanksPopup
+        <NoSettingUndo><AIBehaviorCategoryTanksPopup
           category={editing}
           library={library as LibraryItem[]}
           allCategories={categories}
           logic={logic}
           onConfirm={handleEditSave}
           onClose={() => setEditing(null)}
-        />
+        /></NoSettingUndo>
       )}
     </>
   );

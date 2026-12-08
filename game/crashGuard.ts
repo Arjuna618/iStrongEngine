@@ -11,7 +11,12 @@ export interface GuardHost {
 
 let _winStart = 0, _slowSum = 0, _heapAt = 0;
 
-export function guardNoteFrame(g: GuardHost, frameMs: number, now: number): void {
+export function guardHeapShare(): number {
+  const m = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+  return m && m.jsHeapSizeLimit > 0 ? m.usedJSHeapSize / m.jsHeapSizeLimit : -1;
+}
+
+export function guardNoteFrame(g: GuardHost, frameMs: number, now: number, heapShare = -1): void {
   if (g.crashGuardOn || !g.state.isTestMode || g.state.paused) { _slowSum = 0; _winStart = now; return; }
   if (now - _winStart > GUARD_WINDOW_MS) { _winStart = now; _slowSum = 0; }
   let trip = false;
@@ -19,8 +24,7 @@ export function guardNoteFrame(g: GuardHost, frameMs: number, now: number): void
   else if (frameMs > GUARD_SLOW_MS) { _slowSum += frameMs; if (_slowSum >= GUARD_SLOW_SUM_MS) trip = true; }
   if (!trip && now - _heapAt > GUARD_HEAP_EVERY_MS) {
     _heapAt = now;
-    const m = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
-    if (m && m.jsHeapSizeLimit > 0 && m.usedJSHeapSize / m.jsHeapSizeLimit >= GUARD_HEAP_SHARE) trip = true;
+    if (Math.max(guardHeapShare(), heapShare) >= GUARD_HEAP_SHARE) trip = true;
   }
   if (!trip) return;
   _slowSum = 0; _winStart = now;

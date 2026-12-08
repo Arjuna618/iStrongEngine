@@ -13,6 +13,7 @@ import { TurretTypeEditor, turretTypePartShows, type TurretTypePart } from './sh
 import { ProjectileTypeEditor } from './shared/ProjectileTypeEditor';
 import { BehaviorEditor } from './shared/BehaviorEditor';
 import { TurretActionBar, turretActionPartShows, type TurretActionPart } from './shared/TurretActionBar';
+import { PRIMARY_TURNS_TIP } from './shared/labels';
 import type { SelectOption } from './shared/CustomSelect';
 import { otherPartCount } from '../utils/otherDraw';
 import { useToast } from './ui/Toast';
@@ -689,6 +690,8 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
     autoCircleFixed: t.autoCircleFixed ?? false,
     onToggleHealer: (v: boolean) => updateT({ healer: v }),
     onToggleAutoCircleHealer: (v: boolean) => updateT({ autoCircleHealer: v }),
+    autoCircleHealsOnly: t.healsOnly !== false,
+    onToggleAutoCircleHealsOnly: (v: boolean) => updateT({ healsOnly: v ? undefined : false }),
     aura: t.aura,
     auraType: t.auraType,
     auraSize: t.auraSize,
@@ -697,12 +700,13 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
     onPatchAura: (p: Partial<Turret>) => updateT(p),
     onToggleCircleFixed: (v: boolean) => updateT({ autoCircleFixed: v }),
     useCustomAimDirection: s.useCustomAimDirection,
-    onToggleCustomAimDirection: (v: boolean) => logic.updateState({ useCustomAimDirection: v }),
+    onToggleCustomAimDirection: (v: boolean) => logic.setDirectAim(v),
     cameraZoomEnabled: s.cameraZoomEnabled,
     cameraZoomDistance: s.cameraZoomDistance,
     onToggleCameraZoom: (v: boolean) => logic.updateState({ cameraZoomEnabled: v }),
     onSetCameraZoomDistance: (v: number) => logic.updateState({ cameraZoomDistance: v }),
-    canMakePrimary: !!s.selectedTurretId && !s.inheritMode && !s.useCustomAimDirection,
+    canMakePrimary: !!s.selectedTurretId && !s.inheritMode && !s.useCustomAimDirection && !logic.turretTurnsWithItsLayer(s.selectedTurretId),
+    primaryTip: s.selectedTurretId && logic.turretTurnsWithItsLayer(s.selectedTurretId) ? PRIMARY_TURNS_TIP : undefined,
     onMakePrimary: () => logic.makeSelectedPrimary(),
     onUndoLast: () => logic.undoLastTurret(),
     canUndoLast: activeTurrets.length > 0,
@@ -830,6 +834,8 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
           layerMaxAliveActive={_turretLayerMaxAliveActive}
           healerToggle={t.healer ?? false}
           onToggleHealer={(v) => updateT({ healer: v })}
+          healsOnlyToggle={t.healsOnly !== false}
+          onToggleHealsOnly={(v) => updateT({ healsOnly: v ? undefined : false })}
           roundLayer={TANK_GUN_ROUND_LAYER}
           logic={logic}
           footer={barShows('syncs') ? <TurretActionBar {...mainBar} part="syncs" /> : undefined}

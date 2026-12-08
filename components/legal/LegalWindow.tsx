@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { Modal } from '../kit/Modal';
+import { DIALOG_Z } from '../project/dialogs';
 import { PageSwap } from '../kit/Collapse';
 import { PickGlide } from '../kit/TabSlide';
 import { LegalTerms } from '../ui/icons';
@@ -91,16 +93,18 @@ export const LegalWindow: React.FC<{
 }> = ({ page: firstPage, ask, onAgree, onClose, onPage }) => {
   const [page, setPageRaw] = useState<LegalPage>(firstPage);
   const setPage = (p: LegalPage) => { setPageRaw(p); onPage?.(p); };
+  useEffect(() => { if (SMALL_FIX.G1106 !== 0 && firstPage !== page) setPageRaw(firstPage); }, [firstPage]);
   const maxH = useModalMaxHeight();
   const maxW = useModalMaxWidth();
   const touch = isTouchScreen();
   const narrow = touch && Math.min(860, maxW) < LEGAL_NARROW_BELOW;
   const bodyH = touch
     ? Math.max(LEGAL_TOUCH_MIN_H, Math.min(640, maxH - (ask ? 120 : 58)))
-    : Math.max(320, Math.min(640, maxH - (ask ? 120 : 58)));
+    : Math.max(SMALL_FIX.G1111 !== 0 ? LEGAL_TOUCH_MIN_H : 320, Math.min(640, maxH - (ask ? 120 : 58)));
+  const legalZ = SMALL_FIX.R1165D !== 0 ? DIALOG_Z : undefined;
   const askNote = 'By clicking I Agree, you accept the Terms of Use and the License, and you confirm you have read the Privacy Notice.';
   return (
-    <Modal title="Terms and License" icon={<LegalTerms size={18} absoluteStrokeWidth />} width={860} onClose={onClose} fit
+    <Modal title="Terms and License" icon={<LegalTerms size={18} absoluteStrokeWidth />} width={860} z={legalZ} onClose={onClose} fit
       bodyClassName="k-modal-body-flush" waitHeight={bodyH} surface="content"
       footer={ask ? (close => <>
         <button type="button" className="k-btn k-btn-secondary k-btn-md flex-1" onClick={() => close()}>Not Now</button>

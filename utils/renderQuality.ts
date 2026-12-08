@@ -1,8 +1,16 @@
 import { fireTip } from './tips';
+import { SMALL_FIX } from '../game/smallFixSwitch';
+import { getFrameRateIntervalMs } from './frameRateLimit';
 
 const STORAGE_KEY = 'istrong_render_quality';
 
-export const RENDER_QUALITY_LEVELS: readonly number[] = [1, 0.85, 0.7, 0.5];
+export const RENDER_QUALITY_LEVELS: readonly number[] = SMALL_FIX.RQ958 !== 0 ? [1, 0.75, 2 / 3, 0.5, 1 / 3] : [1, 0.85, 0.7, 0.5];
+
+export function renderQualityLabel(level: number): string {
+  const pct = `${Math.round(level * 100)}%`;
+  if (SMALL_FIX.RQ958 === 0) return pct;
+  return level === 1 ? 'Normal' : level === 0.75 ? '3/4' : level === 2 / 3 ? '2/3' : level === 0.5 ? '1/2' : level === 1 / 3 ? '1/3' : pct;
+}
 
 export type RenderQualitySetting = 'auto' | number;
 
@@ -13,13 +21,18 @@ function isValidLevel(v: number): boolean {
   return false;
 }
 
-let _setting: RenderQualitySetting = 'auto';
+let _setting: RenderQualitySetting = SMALL_FIX.RQ958 !== 0 ? 1 : 'auto';
+
+function _fromOldLevel(n: number): number {
+  if (SMALL_FIX.RQ958 === 0) return n;
+  return n === 0.85 ? 0.75 : n === 0.7 ? 2 / 3 : n;
+}
 
 try {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (raw === 'auto') _setting = 'auto';
   else if (raw !== null) {
-    const n = parseFloat(raw);
+    const n = _fromOldLevel(parseFloat(raw));
     if (Number.isFinite(n) && isValidLevel(n)) _setting = n;
   }
 } catch { }
@@ -94,7 +107,15 @@ function _trialCanPay(index: number): boolean {
   const now = RENDER_QUALITY_LEVELS[index], next = RENDER_QUALITY_LEVELS[index + 1];
   const saving = 1 - (next * next) / (now * now);
   const updShare = _bUpdSum / _bSum > 1 ? 1 : _bUpdSum / _bSum;
-  return (1 - updShare) * saving >= VERIFY_MIN_GAIN;
+  return (1 - updShare) * saving >= _minGainFor(index);
+}
+
+const OLD_STEP_SAVING = 1 - 0.85 * 0.85;
+function _minGainFor(index: number): number {
+  if (SMALL_FIX.RQ958 === 0) return VERIFY_MIN_GAIN;
+  const now = RENDER_QUALITY_LEVELS[index], next = RENDER_QUALITY_LEVELS[index + 1];
+  const saving = 1 - (next * next) / (now * now);
+  return VERIFY_MIN_GAIN * saving / OLD_STEP_SAVING;
 }
 let _vSum = 0;
 let _vCount = 0;
@@ -183,7 +204,7 @@ export function noteFrameInterval(intervalMs: number, adapting: boolean, updateM
     _badMs = 0; _bSum = 0; _bCount = 0; _bUpdSum = 0;
     _goodMs = 0;
 
-    if (gain < VERIFY_MIN_GAIN) {
+    if (gain < _minGainFor(_revertIndex)) {
       _autoIndex = _revertIndex;
       _noFillBoundMs = NOT_FILL_BOUND_LOCKOUT_MS;
       _notify();
@@ -196,8 +217,10 @@ export function noteFrameInterval(intervalMs: number, adapting: boolean, updateM
 
   if (_cooldownMs > 0) { _cooldownMs -= intervalMs; _badMs = 0; _bSum = 0; _bCount = 0; _bUpdSum = 0; _goodMs = 0; return; }
 
-  const downAt = _refreshMs * AUTO_DOWN_RATIO;
-  const upAt = _refreshMs * AUTO_UP_RATIO;
+  const capMs = getFrameRateIntervalMs();
+  const target = capMs > _refreshMs ? capMs : _refreshMs;
+  const downAt = target * AUTO_DOWN_RATIO;
+  const upAt = target * AUTO_UP_RATIO;
 
   if (_emaMs > downAt) {
     _goodMs = 0;
@@ -205,7 +228,7 @@ export function noteFrameInterval(intervalMs: number, adapting: boolean, updateM
     _bSum += intervalMs;
     _bUpdSum += updateMs > 0 ? updateMs : 0;
     _bCount++;
-    const dwell = _emaMs > _refreshMs * AUTO_SEVERE_RATIO
+    const dwell = _emaMs > target * AUTO_SEVERE_RATIO
       ? AUTO_DOWN_DWELL_SEVERE_MS : AUTO_DOWN_DWELL_MS;
     if (_badMs >= dwell && _bCount >= AUTO_MIN_SAMPLES &&
         _autoIndex < RENDER_QUALITY_LEVELS.length - 1 && _noFillBoundMs <= 0 && !_trialCanPay(_autoIndex)) {

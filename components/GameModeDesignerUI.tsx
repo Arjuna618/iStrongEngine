@@ -1,7 +1,8 @@
+import { useSettingUndo } from './kit/settingUndo';
 import React, { useState, useRef, useCallback, useSyncExternalStore } from 'react';
 import { pushUndoAction } from './shell/undoActions';
 import { GameLogic } from '../game/GameLogic';
-import { GameModeConfig, TEAM_NAMES, isManhuntMode, BOT_PORTAL_DEFAULTS, isPortalMode, SANDBOX_TEAMS } from '../types';
+import { GameModeConfig, TEAM_NAMES, isManhuntMode, BOT_PORTAL_DEFAULTS, isPortalMode, SANDBOX_TEAMS, kindMode } from '../types';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import { teamCountsOfWorld } from '../game/modeWorlds';
 import { LEVEL_LIMIT } from '../game/levelLimit';
@@ -13,6 +14,7 @@ import { modeCardPictures, modeCardUrl } from './menu/modeCardPictures';
 import { Group, ToggleRow, SliderRow, SelectRow, FieldRow, Segmented, Dim, RowLabel, headerIcon, Button } from './kit/kit';
 import { sliderFillStyle } from './shared/uiHelpers';
 import { BotsCard } from './BotsCard';
+import { TeamsListRows, teamListShown } from './TeamsListRows';
 import { EditableValue } from './shared/EditableValue';
 import { ScrollArea } from './ui/ScrollArea';
 import { getPlayEntry, MODE_OPTIONS, ENGINE_MODE_GROUPS, engineModeKey, isCurrentEngineModeKey, engineModeIdForKey, engineModeLabel, resolveEngineModeConfig, isTeamModeId, supportsTeamCountChoice, teamCountForMode } from '../game/gameModeRegistry';
@@ -59,6 +61,7 @@ export function DeferredRangeInput({ value, onCommit, min, max, ...rest }: Defer
   const [dragValue, setDragValue] = useState<number | null>(null);
   const isDragging = useRef(false);
   const latestRef = useRef(value);
+  const commit = useSettingUndo(value, onCommit);
   const showValue = dragValue !== null ? dragValue : value;
   return (
     <input
@@ -79,7 +82,7 @@ export function DeferredRangeInput({ value, onCommit, min, max, ...rest }: Defer
           latestRef.current = v;
           setDragValue(v);
         } else {
-          onCommit(v);
+          commit(v);
         }
       }}
       onPointerUp={() => {
@@ -87,7 +90,7 @@ export function DeferredRangeInput({ value, onCommit, min, max, ...rest }: Defer
           isDragging.current = false;
           const final = latestRef.current;
           setDragValue(null);
-          if (final !== value) onCommit(final);
+          if (final !== value) commit(final);
         }
       }}
       onLostPointerCapture={() => {
@@ -95,7 +98,7 @@ export function DeferredRangeInput({ value, onCommit, min, max, ...rest }: Defer
           isDragging.current = false;
           const final = latestRef.current;
           setDragValue(null);
-          if (final !== value) onCommit(final);
+          if (final !== value) commit(final);
         }
       }}
     />
@@ -136,7 +139,7 @@ const ModeRulesCard: React.FC<{ logic: GameLogic; config: GameModeConfig; applyC
   return (
     <Group title="Map Events" icon={headerIcon(MevEvents)}>
       <FieldRow label="Max Tanks Alive" help="How many tanks this mode holds at once, bots and bosses. Past it they wait for room and none is lost. Shapes never count. Empty: the game's own 50.">
-        <NumberBox className="k-field k-ev-num" value={config.maxTanksAlive ?? ''} min={1} max={CMD_ROOM_MAX} placeholder="50" onChange={e => { const v = e.target.value.trim(); const n = Number(v); applyConfig({ maxTanksAlive: v === '' || !Number.isFinite(n) ? undefined : Math.max(1, Math.min(CMD_ROOM_MAX, Math.round(n))) }); }} />
+        <NumberBox keepText className="k-field k-ev-num" value={config.maxTanksAlive ?? ''} min={1} max={CMD_ROOM_MAX} placeholder="50" onChange={e => { const v = e.target.value.trim(); const n = Number(v); applyConfig({ maxTanksAlive: v === '' || !Number.isFinite(n) ? undefined : Math.max(1, Math.min(CMD_ROOM_MAX, Math.round(n))) }); }} />
       </FieldRow>
       <Reveal when={scripted && ALL_MODES.ON === 0}>
         <ToggleRow label="Arms Race Tree" help="You start on the Arms Race tree. Bots stay on the Basic one." checked={config.armsRace === true} onChange={v => applyConfig({ armsRace: v || undefined })} />
@@ -261,10 +264,10 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
   const mazeEnabled = logic.state.mapConfig.enableMaze ||
     (_mazeMac.enableMultiArea && _mazeMac.areas.some(a => a.mapConfig.enableMaze));
   const smartCapActive = !!config.smartGrowthCap && mazeEnabled;
-  const isTDM = isTeamModeId(config.mode) && !config.preset;
-  const canPickTeamCount = supportsTeamCountChoice(config.mode) && !config.preset && !(SMALL_FIX.G817 !== 0 && config.world === 'capture-the-flag');
+  const isTDM = isTeamModeId(kindMode(config)) && !config.preset;
+  const canPickTeamCount = supportsTeamCountChoice(kindMode(config)) && !config.preset && !(SMALL_FIX.G817 !== 0 && config.world === 'capture-the-flag');
   const isOD = config.mode === 'old-dreadnoughts';
-  const isManhunt = isManhuntMode(config.mode);
+  const isManhunt = isManhuntMode(kindMode(config));
   const _capNow832 = config.levelCap ?? 45;
   const powerNoneStep = Math.max(config.growth ? 1000 : 200, SMALL_FIX.G832 !== 0 && _capNow832 < LEVEL_LIMIT ? Math.floor(_capNow832) : 0) + 1;
 
@@ -320,7 +323,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
           help="Your score is your health. Above your starting score a hit takes score first, and the tank that hit you gets half of it. Below it your score follows your health bar, and any score you gain fills your bar first. A tank that loses score can lose levels."
           checked={config.vampirism === true} onChange={v => setModeWords({ vampirism: v || undefined })} />
         <FieldRow label="Starting Score" help="The score every tank shows at level 0, on the HUD, the leaderboard and over the tanks. 26,263 is the score arras starts you with. With Vampirism on it is also what one full health bar is worth; otherwise only the number you see changes. Empty: 0.">
-          <NumberBox className="k-field k-ev-num" value={config.startingScore ?? ''} min={0} max={STARTING_SCORE_MAX} placeholder="0" onChange={e => { const v = e.target.value.trim(); const n = Number(v); setModeWords({ startingScore: v === '' || !Number.isFinite(n) || n <= 0 ? undefined : Math.min(STARTING_SCORE_MAX, Math.round(n)) }); }} />
+          <NumberBox keepText className="k-field k-ev-num" value={config.startingScore ?? ''} min={0} max={STARTING_SCORE_MAX} placeholder="0" onChange={e => { const v = e.target.value.trim(); const n = Number(v); setModeWords({ startingScore: v === '' || !Number.isFinite(n) || n <= 0 ? undefined : Math.min(STARTING_SCORE_MAX, Math.round(n)) }); }} />
         </FieldRow>
         <Reveal when={config.mode === 'sandbox' && SANDBOX_TEAMS.ON !== 0}>
           <ToggleRow label="Free For All"
@@ -405,7 +408,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
         <RandomMapCard logic={logic} config={config} onChange={pool => { logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, mapPool: pool } }); onUpdate(); }} />
       </Reveal>
 
-      <Reveal when={isTDM}>
+      <Reveal when={isTDM || teamListShown(config)}>
         <Group title="Teams" icon={headerIcon(HdUserGroup03)}>
           <Reveal when={canPickTeamCount}>
             <FieldRow label="Number of Teams" help="How many teams the game has.">
@@ -413,17 +416,20 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
                 options={SMALL_FIX.G971 !== 0 ? teamCountOptionsOf(config.world) : TEAM_COUNT_OPTIONS} />
             </FieldRow>
           </Reveal>
+          <Reveal when={isTDM}>
           <SelectRow label="Your Team" value={String(config.playerTeam)}
             onChange={(val) => applyConfig({ playerTeam: Number(val) })}
             options={Array.from({ length: canPickTeamCount ? config.teams : teamCountForMode(config.mode) }, (_, i) => ({
               value: String(i + 1),
               label: TEAM_NAMES[i],
             }))} />
+          </Reveal>
           <Reveal when={config.mode === 'tdm' && BASE_AREAS.ON === 0}>
             <FieldRow label="Team Bases" description="Protected bases, always on in TDM.">
               <span className="k-value-text">Always on</span>
             </FieldRow>
           </Reveal>
+          <TeamsListRows logic={logic} config={config} onUpdate={onUpdate} lead={isTDM} />
         </Group>
       </Reveal>
 

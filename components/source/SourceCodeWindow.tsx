@@ -1,3 +1,4 @@
+import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
@@ -34,7 +35,7 @@ function prepareFile(project: SourceProject, file: SourceFile): Promise<void> | 
     return loadFileText(project, file).then(t => prepareCode(t, file.lang) ?? undefined);
   }
   if (file.kind === 'i') {
-    const img = new Image();
+    const img = SMALL_FIX.R1145 ? new window.Image() : new (Image as unknown as typeof window.Image)();
     img.src = urlOf(file.src);
     return img.decode().catch(() => undefined);
   }
@@ -64,7 +65,7 @@ function startZip(project: SourceProject): void {
   let w: Worker;
   try { w = new Worker(new URL('./zipWorker.ts', import.meta.url), { type: 'module' }); }
   catch { toast('error', 'This browser cannot make the zip'); return; }
-  const files = project.files.map(f => ({ path: f.path, kind: f.kind, src: f.src, pack: f.pack, offset: f.offset, length: f.length }));
+  const files = project.files.map(f => ({ path: f.path, kind: f.kind, src: f.src, pack: f.pack, offset: f.offset, length: f.length, dpack: f.dpack, nl: f.nl }));
   setZip({ busy: true, done: 0, total: files.length });
   const end = () => { w.terminate(); setZip({ busy: false, done: 0, total: 0 }); };
   w.onmessage = (e: MessageEvent<{ type: string; done?: number; total?: number; blob?: Blob }>) => {
@@ -149,14 +150,14 @@ export default function SourceCodeWindow({ onClose }: { onClose: () => void }) {
   if (failed) stateBody = <div className="flex-1 grid place-items-center"><EmptyState icon={emptyArt(SourceCode)} title="The source code is not in this build" hint="It is made when the game is built." words /></div>;
   else if (project) stateBody = <SourceBody project={project} touch={touch} narrow={narrow} />;
 
-  return (
+  return (<NoSettingUndo>
     <Modal title="Source Code" icon={<SourceCode size={18} />} width={1260} onClose={onClose} fit phoneFull
       bodyClassName="k-modal-body-flush" waitHeight={phone ? Math.max(200, maxH - 58) : bodyH} surface="content" headerRight={tools}>
       <div className="flex min-h-0" style={{ height: phone ? '100%' : bodyH }}>
         <SwapInPlace swapKey={stateKey} hold={false} className="flex flex-1 min-w-0 min-h-0">{stateBody}</SwapInPlace>
       </div>
     </Modal>
-  );
+  </NoSettingUndo>);
 }
 
 function WaitShape({ narrow }: { narrow: boolean }) {
@@ -631,7 +632,7 @@ const FilePage: React.FC<{ project: SourceProject; file: SourceFile; find: strin
   };
   const download = () => {
     if (isText) { if (text !== null) saveBlob(new Blob([text], { type: 'text/plain' }), file.name); return; }
-    fetch(urlOf(file.src)).then(r => r.blob()).then(b => saveBlob(b, file.name), () => toast('error', 'The file could not be downloaded'));
+    fetch(urlOf(file.src)).then(r => { if (SMALL_FIX.G1165 !== 0 && !r.ok) throw new Error(String(r.status)); return r.blob(); }).then(b => saveBlob(b, file.name), () => toast('error', 'The file could not be downloaded'));
   };
   const [dims, setDims] = useState<string | null>(null);
 

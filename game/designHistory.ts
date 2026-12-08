@@ -171,6 +171,7 @@ const FIELD_NAMES: Record<string, string> = {
 };
 const MORE_FIELD_NAMES: Record<string, string> = {
   solidId: 'Solid',
+  bodyHeals: 'Heals By Ramming',
 };
 
 function fieldName(k: string): string {

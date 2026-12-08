@@ -1,3 +1,4 @@
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 export const Tok = { Plain: 0, Comment: 1, Keyword: 2, String: 3, Number: 4, Func: 5, Type: 6, Prop: 7, Punct: 8, Tag: 9, Attr: 10, Head: 11 } as const;
 export type Tok = number;
 
@@ -42,6 +43,16 @@ const isIdPart = (c: number) => isIdStart(c) || (c >= 48 && c <= 57);
 const isDigit = (c: number) => c >= 48 && c <= 57;
 const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11;
 
+function skipTypeArgs(src: string, i: number, to: number): number {
+  let d = 0;
+  while (i < to) {
+    const c = src.charCodeAt(i);
+    if (c === 60) d++;
+    else if (c === 62 && src.charCodeAt(i - 1) !== 61) { d--; if (d === 0) return i + 1; }
+    i++;
+  }
+  return to;
+}
 function lexJs(src: string, from: number, to: number, out: Out, jsx: boolean): void {
   const kind: number[] = [0];
   const depth: number[] = [0];
@@ -75,6 +86,7 @@ function lexJs(src: string, from: number, to: number, out: Out, jsx: boolean): v
         const s = i;
         while (i < to && (isIdPart(src.charCodeAt(i)) || src.charCodeAt(i) === 46 || src.charCodeAt(i) === 45 || src.charCodeAt(i) === 58)) i++;
         if (i > s) out.mark(s, Tok.Tag);
+        if (SMALL_FIX.G1078 !== 0 && !closing && src.charCodeAt(i) === 60) { out.mark(i, Tok.Type); i = skipTypeArgs(src, i, to); }
         continue;
       }
       out.mark(i, Tok.Plain);
@@ -205,6 +217,7 @@ function lexJs(src: string, from: number, to: number, out: Out, jsx: boolean): v
           out.mark(i, Tok.Punct); i++;
           if (j > i) out.mark(i, Tok.Tag);
           i = j;
+          if (SMALL_FIX.G1078 !== 0 && src.charCodeAt(i) === 60) { out.mark(i, Tok.Type); i = skipTypeArgs(src, i, to); }
           kind.push(2); depth.push(0);
           continue;
         }
@@ -303,6 +316,7 @@ function lexCss(src: string, from: number, to: number, out: Out): void {
 }
 
 function lexHtml(src: string, from: number, to: number, out: Out): void {
+  let lower: string | null = null;
   let i = from;
   while (i < to) {
     const c = src.charCodeAt(i);
@@ -333,7 +347,8 @@ function lexHtml(src: string, from: number, to: number, out: Out): void {
       }
       if (i < to) { out.mark(i, Tok.Punct); i++; }
       if (!closing && (name === 'style' || name === 'script')) {
-        const end = src.toLowerCase().indexOf('</' + name, i);
+        if (lower === null || SMALL_FIX.G1079 === 0) lower = src.toLowerCase();
+        const end = lower.indexOf('</' + name, i);
         const stop = end < 0 || end > to ? to : end;
         if (name === 'style') lexCss(src, i, stop, out); else lexJs(src, i, stop, out, false);
         i = stop;

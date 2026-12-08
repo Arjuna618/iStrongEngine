@@ -170,7 +170,7 @@
           "useTankColor": true,
           "maxAlive": 8,
           "lifetime": 8.4,
-          "dieAtRange": true,
+          "dieAtRange": false,
           "motionType": "motor",
           "facingType": "turnWithSpeed",
           "growRate": 1,

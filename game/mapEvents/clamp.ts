@@ -6,6 +6,7 @@ import { cleanShapeSpec, cleanTouchRows } from './thingBody';
 export const ZONE_MORE_MAX = 31;
 import type { Family, Field } from './registry';
 import { cutName } from '../project/hubNaming';
+import { SMALL_FIX } from '../smallFixSwitch';
 
 const LIST_MAX = 4096;
 const ROWS_MAX = 2048;
@@ -122,7 +123,9 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
   set('statuses', namedList(raw.statuses, t => { t.effects = cleanRows(t.effects, 'effect', 1); }));
   set('areaGroups', namedList(raw.areaGroups, t => { t.members = Array.isArray(t.members) ? t.members.filter(isObj).slice(0, 256) : []; }));
   set('tankGroups', namedList(raw.tankGroups, cleanTankGroup));
-  set('types', namedList(raw.types, t => { t.forms = namedList(t.forms) ?? []; if (t.order !== undefined && !cleanRow(t.order, 'order', 1)) delete t.order; if (!isObj(t.side)) t.side = { team: 'againstPlayer' };
+  set('types', namedList(raw.types, t => { t.forms = namedList(t.forms) ?? [];
+    if (SMALL_FIX.R1105 !== 0) for (const f of t.forms as Record<string, unknown>[]) if (f.evolve !== undefined) { if (Array.isArray(f.evolve)) f.evolve = (f.evolve as unknown[]).filter(isObj); else delete f.evolve; }
+ if (t.order !== undefined && !cleanRow(t.order, 'order', 1)) delete t.order; if (!isObj(t.side)) t.side = { team: 'againstPlayer' };
     if (t.shape !== undefined) { const sp = cleanShapeSpec(t.shape); if (sp) t.shape = sp; else delete t.shape; }
     if (t.touch !== undefined) { const tr = cleanTouchRows(t.touch); if (tr) t.touch = tr; else delete t.touch; }
     if (t.guard !== undefined) { if (!isObj(t.guard)) delete t.guard; else { const gd = t.guard as Record<string, unknown>, o: Record<string, unknown> = {}; if (typeof gd.push === 'boolean') o.push = gd.push; if (typeof gd.strength === 'number' && Number.isFinite(gd.strength)) o.strength = Math.max(0, Math.min(300, gd.strength)); if (typeof gd.range === 'number' && Number.isFinite(gd.range)) o.range = Math.max(100, Math.min(3000, gd.range)); t.guard = o; } } }));
@@ -130,6 +133,7 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
   set('placed', namedList(raw.placed, t => {
     if (typeof t.cx !== 'number' || !Number.isFinite(t.cx)) t.cx = 0; if (typeof t.cy !== 'number' || !Number.isFinite(t.cy)) t.cy = 0;
     if (t.guardOf !== undefined && !(Number.isInteger(t.guardOf) && (t.guardOf as number) >= 0)) delete t.guardOf;
+    if (t.guardIn !== undefined && (SMALL_FIX.G1364 !== 0 || SMALL_FIX.G1364C !== 0 || SMALL_FIX.G1364D !== 0) && t.guardIn !== 'custom' && t.guardIn !== 'areas') delete t.guardIn;
     if (t.spots !== undefined) {
       const seen = new Set<number>();
       const list = Array.isArray(t.spots) ? (t.spots as unknown[]).filter((s): s is { form: number; cx: number; cy: number } => isObj(s) && Number.isInteger(s.form) && typeof s.cx === 'number' && Number.isFinite(s.cx) && typeof s.cy === 'number' && Number.isFinite(s.cy)).filter(s => !seen.has(s.form) && !!seen.add(s.form)).map(s => ({ form: s.form, cx: s.cx, cy: s.cy })) : [];
@@ -153,6 +157,29 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
   }));
   if (raw.match !== undefined && !isObj(raw.match)) delete raw.match;
   if (raw.meta !== undefined && !isObj(raw.meta)) delete raw.meta;
+  if (SMALL_FIX.G1051 !== 0 && isObj(raw.meta)) {
+    const m = raw.meta as Record<string, unknown>;
+    for (const k of ['title', 'note', 'shipped']) if (m[k] !== undefined && typeof m[k] !== 'string') delete m[k];
+    if (m.seed !== undefined && m.seed !== 'match' && !(typeof m.seed === 'number' && Number.isFinite(m.seed))) delete m.seed;
+  }
+  if (SMALL_FIX.R1105 !== 0 && isObj(raw.match)) {
+    const mr = raw.match as Record<string, unknown>;
+    if (mr.treeSwaps !== undefined) {
+      if (!Array.isArray(mr.treeSwaps)) delete mr.treeSwaps;
+      else mr.treeSwaps = (mr.treeSwaps as unknown[]).filter(s => isObj(s) && typeof (s as Record<string, unknown>).from === 'string').map(s => {
+        const o = { ...(s as Record<string, unknown>) }; if (o.to !== undefined && typeof o.to !== 'string') delete o.to; return o;
+      });
+    }
+    if (mr.treeAdds !== undefined) {
+      if (!Array.isArray(mr.treeAdds)) delete mr.treeAdds;
+      else mr.treeAdds = (mr.treeAdds as unknown[]).filter(a => isObj(a) && typeof (a as Record<string, unknown>).parent === 'string').map(a => {
+        const o = { ...(a as Record<string, unknown>) };
+        if (!(typeof o.tier === 'number' && Number.isFinite(o.tier))) o.tier = 0;
+        o.tanks = Array.isArray(o.tanks) ? (o.tanks as unknown[]).filter(t => typeof t === 'string') : [];
+        return o;
+      });
+    }
+  }
   repairNextId(d, zones);
   return d;
 }
@@ -164,6 +191,8 @@ export function keepZoneWords(r: Record<string, unknown>, z: Record<string, unkn
   if (typeof r.note === 'string') z.note = cutName(r.note, TEXT_MAX);
   if (typeof r.showName === 'boolean') z.showName = r.showName;
   if (typeof r.clearWalls === 'boolean') z.clearWalls = r.clearWalls;
+  if (typeof r.clearRocks === 'boolean') z.clearRocks = r.clearRocks;
+  if (r.modeRockClear === true) z.modeRockClear = true;
   if (r.modeBase === true) z.modeBase = true;
   if (typeof r.modeName === 'string') z.modeName = cutName(r.modeName, 64);
   if (Array.isArray(r.more)) {

@@ -1,3 +1,4 @@
+import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import { isTouchScreen } from '../../utils/device';
 import { TEXT_LIMITS } from '../kit/textLimits';
@@ -457,7 +458,7 @@ export const CardsWindow: React.FC<CardsWindowProps> = (p) => {
       </div>
     </div>
   );
-  return createPortal(card, document.body);
+  return createPortal(<NoSettingUndo>{card}</NoSettingUndo>, document.body);
 };
 
 export const MapLibrarySlot: React.FC<{ flag: OpenFlag; rockFlag: OpenFlag } & Omit<MapLibraryWindowProps, 'onClose' | 'startOnRocks'>> = ({ flag, rockFlag, ...rest }) => {

@@ -2,6 +2,8 @@ import type { GameLogic } from '../../game/GameLogic';
 import type { OtherDesign, OtherPart } from '../../types';
 import { bodyFill, isGameDark, wallDefault } from '../../utils/gameColors';
 import { darkenColor } from '../../utils/p5Utils';
+import { darkHides } from '../../game/darkness';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { drawOtherList, drawOtherListMany, setOtherInstance, OTHER_INST_STRIDE, type OtherDrawList } from '../../utils/otherDraw';
 import {
   halloweenPartsOf, makeHalloweenLook, findOtherDesign, EYE_ID, PUMPKIN_ID,
@@ -106,8 +108,15 @@ export function hwBeginEyes(logic: GameLogic, look: HalloweenLook): EyeTable | n
     _eyesMap = ms; _eyesWalls = ms.walls.length; _eyesSeed = seed;
     syncEyes(_eyes, ms.walls, seed, look, follow);
   }
-  beginEyeFrame(_eyes, logic, logic.gameNow(), _targets);
+  if (SMALL_FIX.CH078 !== 0) { _eyeDarkLogic = logic; try { beginEyeFrame(_eyes, logic, logic.gameNow(), _targets, _eyeDarkHides); } finally { _eyeDarkLogic = null; } }
+  else beginEyeFrame(_eyes, logic, logic.gameNow(), _targets);
   return _eyes;
+}
+let _eyeDarkLogic: GameLogic | null = null;
+function _eyeDarkHides(x: number, y: number, r: number): boolean {
+  const g = _eyeDarkLogic;
+  if (g === null || !g.dark.live || g.dkPlayerSeesAll || (g.state.debugMode && g.state.dbgDarkNoFog)) return false;
+  return darkHides(g.dark, g.fogLight(), x, y, r, g.darkLos);
 }
 export function hwEyeTargets(): EyeTargets { return _targets; }
 export function hwEyeTable(): EyeTable { return _eyes; }

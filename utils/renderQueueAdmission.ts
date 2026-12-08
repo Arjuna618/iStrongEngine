@@ -1,3 +1,4 @@
+import { SMALL_FIX } from '../game/smallFixSwitch';
 export const ADMIT_ONLY_ARMED_LAYERS = 1;
 
 export const RESERVE_PLAYER_ML_SLOT = 1;
@@ -38,6 +39,7 @@ export function playerReservesInvisibleSlot(
     if (!RESERVE_PLAYER_INVIS_SLOT) return false;
     if (fadesAsOneUnit(canFade, bodyLayerCount, turretCount)) return true;
     if (bodyLayerCount > 0) return false;
+    if (SMALL_FIX.R56 !== 0 && canFade) return true;
     return alpha < fadeThreshold;
 }
 

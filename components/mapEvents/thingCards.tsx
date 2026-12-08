@@ -52,7 +52,7 @@ export const ShapeSettingsCard: React.FC<{ type: EntityType; ti: number; ctx: Ev
       <div className="k-grid-2">
         {SPEC_BOXES.map(([k, label, tip]) => (
           <label key={k} className="k-num"><span className="k-num-label"><HelpTooltip text={tip} />{label}</span>
-            <NumberBox className="k-field k-num-field" value={spec[k] ?? ''} min={SHAPE_SPEC_RANGE[k].min} max={SHAPE_SPEC_RANGE[k].max} placeholder="Its Own" onChange={e => box(k, num(e.target.value))} />
+            <NumberBox keepText className="k-field k-num-field" value={spec[k] ?? ''} min={SHAPE_SPEC_RANGE[k].min} max={SHAPE_SPEC_RANGE[k].max} placeholder="Its Own" onChange={e => box(k, num(e.target.value))} />
           </label>
         ))}
       </div>
@@ -84,7 +84,7 @@ const TouchRowCard: React.FC<{ row: TouchRow; ti: number; ri: number; ctx: EvCtx
       )}</Reveal>
       <Reveal when={amounts}>{() => (<>
         <FieldRow label="Amount" help="How much, in the unit below.">
-          <NumberBox className="k-field k-ev-num" value={row.amount ?? TOUCH_DEFAULTS.amount} min={0} max={unit === 'pct' ? 100 : 1e9} onChange={e => { const n = num(e.target.value); if (n !== undefined) put('amount', Math.max(0, unit === 'pct' ? Math.min(100, n) : n)); }} />
+          <NumberBox keepText className="k-field k-ev-num" value={row.amount ?? TOUCH_DEFAULTS.amount} min={0} max={unit === 'pct' ? 100 : 1e9} onChange={e => { const n = num(e.target.value); if (n !== undefined) put('amount', Math.max(0, unit === 'pct' ? Math.min(100, n) : n)); }} />
         </FieldRow>
         <SelectRow label="Unit" help="Percent of its full health, or points of health." value={unit} options={UNIT_OPTIONS} onChange={v => put('unit', v)} />
         <SelectRow label="How Often" help="Once at each new touch, or each second while it touches." value={row.per ?? TOUCH_DEFAULTS.per} options={PER_OPTIONS} onChange={v => put('per', v)} />

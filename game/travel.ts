@@ -3,6 +3,7 @@ export interface TripBot {
 }
 export interface MatchRecord {
   key: string; seed: number; roomMin: number; realLeft: number; playerTeam: number; bots: TripBot[];
+  poolRow?: number;
 }
 export interface JourneyBot {
   name: string; tank: string; team: string; xp: number; dread: boolean;
@@ -27,7 +28,8 @@ export class TravelLedger {
     if (!okStr(r.key) || !okNum(r.seed) || !okNum(r.realLeft)) return;
     const bots = r.bots.filter(b => okStr(b.name, 40) && okStr(b.tank) && okStr(b.team, 16) && okNum(b.xp) && b.draws.length === 4 && b.draws.every(okNum)).slice(0, TRAVEL_MAX_BOTS);
     this.matches.delete(r.key);
-    this.matches.set(r.key, { key: r.key, seed: r.seed, roomMin: okNum(r.roomMin) ? Math.max(0, r.roomMin) : 0, realLeft: r.realLeft, playerTeam: okNum(r.playerTeam) ? r.playerTeam : 0, bots });
+    this.matches.set(r.key, { key: r.key, seed: r.seed, roomMin: okNum(r.roomMin) ? Math.max(0, r.roomMin) : 0, realLeft: r.realLeft, playerTeam: okNum(r.playerTeam) ? r.playerTeam : 0, bots,
+      ...(okNum(r.poolRow) ? { poolRow: r.poolRow } : {}) });
     while (this.matches.size > TRAVEL_MAX_MATCHES) { const first = this.matches.keys().next().value; if (first === undefined) break; this.matches.delete(first); }
   }
   recall(key: string): MatchRecord | undefined {

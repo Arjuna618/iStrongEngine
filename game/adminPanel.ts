@@ -7,7 +7,8 @@ import { getTreeRoot } from './evolutionTree';
 import { xpThresholdForLevel } from './GameLogic';
 import { getEnemyStatMultiplier } from './EnemyAI';
 import { makeShapeLook, type ShapeLook } from '../utils/shapeLook';
-import { TileType, isGroupsMode, teamColourMode, sandboxTeamsOn, PORTAL_KIND_WORMHOLE, type OtherPart } from '../types';
+import { squadsOn } from './teamRules';
+import { TileType, teamColourMode, sandboxTeamsOn, PORTAL_KIND_WORMHOLE, kindMode, type OtherPart } from '../types';
 import { TEAM_NAMES } from '../types';
 import { ALL_MODES } from './allModesSwitch';
 import { ROCK_HP, ROCK_SHIELD, type AreaBounds } from './MapSystem';
@@ -31,6 +32,7 @@ export interface AdminHost {
   areaBounds: AreaBounds[];
   gameNow(): number;
   _areaIndexAtWorld(x: number, y: number): number;
+  wallDrawAlpha(w: WallEntity): number;
   keys: Set<string>;
   tankDying: boolean;
   playSessionActive: boolean;
@@ -63,6 +65,7 @@ export interface AdminHost {
   distributeShapeXp(p: FloatingPolygon): void;
   _adminKickEnemy(e: EnemyTank): void;
   _debugPowersOff(): void;
+  _adminRankTo(on: boolean): void;
   playerGroupId: number;
   _adminRebuildNav(ms: MapState, nav?: boolean): void;
   _mmPanelTakes(w: WallEntity): void;
@@ -338,6 +341,13 @@ export class AdminPanel {
   allowed(): boolean {
     const s = this.host.state;
     return ADMIN_PANEL.ON !== 0 && s.isTestMode && s.debugMode && !s.paused && !s.playerDead && this.host.debugAccess();
+  }
+
+  keyTaken(code: string, repeat: boolean, inField: boolean): boolean {
+    if (ADMIN_PANEL.ON === 0 || inField) return false;
+    if (code === 'Backquote') return repeat ? this.held : this.allowed();
+    if (!this.held || !this.allowed()) return false;
+    return code !== 'Escape';
   }
 
   keyDown(code: string, repeat: boolean, inField: boolean): boolean {
@@ -820,6 +830,12 @@ export class AdminPanel {
       : kind === K_SHAPE ? (TEAM_COLOUR.ON !== 0 && (ref as FloatingPolygon).look !== null ? (ref as FloatingPolygon)._wornSlot === slot : (ref as FloatingPolygon).colorMap === slot && !(ref as FloatingPolygon).isAnimatedColor) : true) return;
     this._paint(kind, ref, slot);
   }
+  wallJoins(kind: number, ref: unknown, team: number): boolean {
+    if (kind === K_PLAYER) return team !== this.myTeam();
+    if (kind === K_ENEMY) return this._teamOf(K_ENEMY, ref) !== team;
+    if (kind === K_SHAPE) { const p = ref as FloatingPolygon; return !(team !== this.myTeam() || this.shapeTeams.get(p) === p.id); }
+    return false;
+  }
   wallJoin(kind: number, ref: unknown, team: number): void {
     if (kind === K_PLAYER) {
       if (team === this.myTeam()) return;
@@ -1163,12 +1179,13 @@ export class AdminPanel {
     if (this.pTeam === null) {
       const h = this.host, gm = h.state.gameModeConfig;
       this.pTeam = this._teamMode() ? this._arrasOfEngine(gm.playerTeam || 1)
-        : isGroupsMode(gm.mode) && h.playerGroupId !== 0 ? -GROUP_TEAM_BASE - h.playerGroupId : this._idOf(PLAYER_KEY);
+        : squadsOn(gm) && h.playerGroupId !== 0 ? -GROUP_TEAM_BASE - h.playerGroupId : this._idOf(PLAYER_KEY);
     }
     return this.pTeam;
   }
+  playerNeutral(): boolean { return this.pTeam === TEAM_NEUTRAL; }
   private _teamMode(): boolean {
-    const gm = this.host.state.gameModeConfig, m = gm.mode;
+    const gm = this.host.state.gameModeConfig, m = kindMode(gm);
     return teamColourMode(m) || sandboxTeamsOn(gm);
   }
   private _arrasOfEngine(n: number): number {
@@ -1196,7 +1213,7 @@ export class AdminPanel {
   private _nativeTeam(e: EnemyTank): number {
     const b = e.aiBehavior;
     if (b === 'Team1' || b === 'Team2' || b === 'Team3' || b === 'Team4' || b === 'Team5') return this._arrasOfEngine(b.charCodeAt(4) - 48);
-    if (e.groupId !== 0 && e.groupId < PANEL_GROUP_BASE && isGroupsMode(this.host.state.gameModeConfig.mode)) return -GROUP_TEAM_BASE - e.groupId;
+    if (e.groupId !== 0 && e.groupId < PANEL_GROUP_BASE && squadsOn(this.host.state.gameModeConfig)) return -GROUP_TEAM_BASE - e.groupId;
     if (b === 'Neutral') return TEAM_NEUTRAL;
     return this._idOf(e);
   }
@@ -1213,7 +1230,7 @@ export class AdminPanel {
   }
 
   private _groupOfTeam(t: number): number {
-    if (isGroupsMode(this.host.state.gameModeConfig.mode) && t < -GROUP_TEAM_BASE && t > -GROUP_TEAM_BASE - PANEL_GROUP_BASE) return -GROUP_TEAM_BASE - t;
+    if (squadsOn(this.host.state.gameModeConfig) && t < -GROUP_TEAM_BASE && t > -GROUP_TEAM_BASE - PANEL_GROUP_BASE) return -GROUP_TEAM_BASE - t;
     let g = this.panelGroups.get(t);
     if (g === undefined) { g = PANEL_GROUP_BASE + this.panelGroups.size + 1; this.panelGroups.set(t, g); }
     return g;
@@ -1222,7 +1239,7 @@ export class AdminPanel {
   private _applySides(): void {
     const h = this.host, s = h.state, gm = s.gameModeConfig, mode = gm.mode;
     const P = this.myTeam();
-    const teamMode = this._teamMode(), groups = isGroupsMode(mode);
+    const teamMode = this._teamMode(), groups = squadsOn(gm);
     const realTeam = (t: number) => this._engineOfArras(t) !== 0;
     const mySide = this._engineOfArras(P);
     if (teamMode && mySide !== 0 && gm.playerTeam !== mySide) {
@@ -1679,6 +1696,7 @@ export class AdminPanel {
     this.navDirtyAt = this.host.gameNow();
     if (!this.navDirty) { this.navDirty = true; this._refreshLive(); }
   }
+  guardGlided(): void { this.guardsMoved = true; this._mapChanged(); }
 
   private _ownGrid(ms: MapState): boolean {
     const h = this.host;
@@ -1707,6 +1725,14 @@ export class AdminPanel {
     let i = this.changed.indexOf(ms); if (i >= 0) this.changed.splice(i, 1);
     i = this.navStates.indexOf(ms); if (i >= 0) this.navStates.splice(i, 1);
     this._st.length = 0;
+  }
+  rocksAfterResize(): void {
+    const before = this.rockGridUndo.length;
+    for (let i = 0; i < this.mapRockUndo.length; i++) this._ungridRock(this.mapRockUndo[i].r);
+    for (let i = 0; i < this.rocksMade.length; i++) this._ungridRock(this.rocksMade[i]);
+    if (this.rockGridUndo.length === before) return;
+    for (let i = before; i < this.rockGridUndo.length; i++) this._noteChanged(this.rockGridUndo[i].ms);
+    this._mapChanged();
   }
 
   private wslotUndo: { w: WallEntity; v: number | undefined }[] = [];
@@ -1877,7 +1903,17 @@ export class AdminPanel {
     this.rockHit = false;
     if (!ms) return null;
     const lw = this.lookWalls;
-    for (let i = lw.length - 1; i >= 0; i--) { const w = lw[i]; if (w.active && Math.abs(x - w.x) <= w.halfW && Math.abs(y - w.y) <= w.halfH) return w; }
+    if (SMALL_FIX.G1161 !== 0) {
+      let top: WallEntity | null = null, topRank = -1;
+      for (let i = 0; i < lw.length; i++) {
+        const w = lw[i];
+        if (!w.active || Math.abs(x - w.x) > w.halfW || Math.abs(y - w.y) > w.halfH) continue;
+        const a = w.kind !== undefined && w.kind !== 0 ? this.host.wallDrawAlpha(w) : 1;
+        const rank = a < 0.999 ? 1 + a : 0;
+        if (rank >= topRank) { topRank = rank; top = w; }
+      }
+      if (top !== null) return top;
+    } else for (let i = lw.length - 1; i >= 0; i--) { const w = lw[i]; if (w.active && Math.abs(x - w.x) <= w.halfW && Math.abs(y - w.y) <= w.halfH) return w; }
     const rs = ms.rocks;
     for (let i = rs.length - 1; i >= 0; i--) {
       const r = rs[i];
@@ -2373,6 +2409,7 @@ export class AdminPanel {
   private _rankFlip(): void {
     const h = this.host;
     if (!h.playSessionActive || !h.state.isTestMode) return;
+    if (SMALL_FIX.R1159 !== 0) { h._adminRankTo(!this.conductor); return; }
     this.conductor = !this.conductor;
     if (this.conductor) {
       h.updateState({ debugMode: true });
@@ -2382,6 +2419,20 @@ export class AdminPanel {
     h._debugPowersOff();
     h.pushMessage(MSG_DOWN);
     for (let i = this.revokeListeners.length - 1; i >= 0; i--) this.revokeListeners[i]();
+  }
+
+  rankTo(on: boolean): void {
+    if (this.conductor === on) return;
+    const h = this.host;
+    this.conductor = on;
+    if (on) {
+      h.updateState({ debugMode: true });
+      h.pushMessage(MSG_UP);
+      return;
+    }
+    h._debugPowersOff();
+    h.pushMessage(MSG_DOWN);
+    for (let i = this.revokeListeners.length - 1; i >= 0; i--) { const f = this.revokeListeners[i]; if (typeof f === 'function') f(); }
   }
 
   private _cadence(code: string): void {

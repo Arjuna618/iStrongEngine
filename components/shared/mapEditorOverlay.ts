@@ -1,6 +1,6 @@
 import type { GameLogic } from '../../game/GameLogic';
 import { TEAM_COLORS_DARK, TEAM_COLORS_LIGHT } from '../../types';
-import { isCustomMap, editPortals, cellCenterLocal, rockShapeFor, portalExitExists, findPlacedZone, findPlacedEntity, resolveEditArea } from '../../game/MapEditor';
+import { isCustomMap, editPortals, cellCenterLocal, rockShapeFor, portalExitExists, findPlacedZone, findPlacedEntity, resolveEditArea, zoneCellPoly } from '../../game/MapEditor';
 import type { MapEditorKind } from '../../game/MapEditor';
 import { selectionOutline, zoneDragRect, effectiveMapEditorTool, toolRockKind, dragHideInfo, areaRefById, toolDragBox, toolShapeOfBox, pickedShape, boxHandleAt, VTX_BOX, VTX_SIDE, VTX_MARQUEE } from '../../game/MapEditorInput';
 import { zoneShapeOf } from '../../game/mapEvents/doc';
@@ -517,7 +517,7 @@ const GHOST_OF_KIND: Record<MapEditorKind, GhostDraw> = {
     if (zsh !== null && z!.cw > 0) {
       const cs = me.ghostW / z!.cw;
       ctx.beginPath();
-      tracePoly(ctx, shapeCellPoints(zsh), me.ghostX - me.ghostW / 2 - z!.gx * cs, me.ghostY - me.ghostH / 2 - z!.gy * cs, cs);
+      tracePoly(ctx, cellPolyOf(z!, zsh), me.ghostX - me.ghostW / 2 - z!.gx * cs, me.ghostY - me.ghostH / 2 - z!.gy * cs, cs);
       ctx.fill();
       return;
     }
@@ -590,13 +590,14 @@ function handle(ctx: CanvasRenderingContext2D, x: number, y: number, hs: number,
   ctx.strokeStyle = ink; ctx.lineWidth = lw;
   ctx.strokeRect(x - hs, y - hs, hs * 2, hs * 2);
 }
+function cellPolyOf(z: PlacedZone, sh: AreaShape): Float64Array { return SMALL_FIX.CH082 !== 0 ? zoneCellPoly(z, sh) : shapeCellPoints(sh); }
 function strokeShapeOf(ctx: CanvasRenderingContext2D, logic: GameLogic, areaId: string, id: number, ink: string, strokeWidth: number): boolean {
   const ref = areaRefById(logic, areaId);
   const z = ref ? findPlacedZone(ref.cfg, id) : null;
   const sh = z ? zoneShapeOf(z) : null;
   if (!ref || sh === null) return false;
   ctx.strokeStyle = ink; ctx.lineWidth = strokeWidth;
-  ctx.beginPath(); tracePoly(ctx, shapeCellPoints(sh), ref.offX - ref.state.mapHalf, ref.offY - ref.state.mapHalfY, ref.state.cellSize); ctx.stroke();
+  ctx.beginPath(); tracePoly(ctx, cellPolyOf(z!, sh), ref.offX - ref.state.mapHalf, ref.offY - ref.state.mapHalfY, ref.state.cellSize); ctx.stroke();
   return true;
 }
 const _shBox = { x0: 0, y0: 0, x1: 0, y1: 0 };
@@ -609,7 +610,7 @@ function drawShapeHandles(ctx: CanvasRenderingContext2D, logic: GameLogic, ink: 
   const st = ps.ref.state, cs = st.cellSize, ox = ps.ref.offX - st.mapHalf, oy = ps.ref.offY - st.mapHalfY;
   const paper = dark ? '#111112' : '#fffffe';
   const hs = 4.5 * logic.dpr / logic.mapDesignerZoom, lw = Math.max(strokeWidth * 0.5, logic.dpr / logic.mapDesignerZoom);
-  const pts = shapeCellPoints(sh);
+  const pts = cellPolyOf(ps.z, sh);
   if (me.vtxShape !== null) {
     const look = customAreaLook(ps.z, _ghostLook);
     ctx.globalAlpha = GHOST_ALPHA * Math.max(0.15, look.opacity);

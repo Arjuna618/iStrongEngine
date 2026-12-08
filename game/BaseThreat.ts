@@ -4,6 +4,7 @@ import { checkLineOfSight } from './Navigation';
 import { getBaseTeamFromTile } from './MapSystem';
 import { polyHas } from './areaShape';
 import { SMALL_FIX } from './smallFixSwitch';
+import { teamTableOn, teamRelPair, REL_FRIEND } from './teamTable';
 export const BASE_THREAT_FEATURE: number = 1;
 
 export function baseThreatTeamBit(teamIndex: number): number {
@@ -136,11 +137,12 @@ export function baseThreatHostile(
   offX: number, offY: number,
   myTeamIndex: number,
   includeKill: boolean,
+  allies: number = 0,
 ): boolean {
   const v = baseThreatAt(field, worldX, worldY, offX, offY);
   if (v === 0) return false;
   const mine = myTeamIndex >= 0 && myTeamIndex < 4 ? baseThreatTeamBit(myTeamIndex) : 0;
-  const hostile = BASE_THREAT_REACH_MASK & ~mine;
+  const hostile = BASE_THREAT_REACH_MASK & ~mine & ~allies;
   if ((v & hostile) !== 0) return true;
   if (!includeKill) return false;
   return (((v >> BASE_THREAT_KILL_SHIFT) & hostile) !== 0);
@@ -150,6 +152,7 @@ export function baseThreatRectFraction(
   field: BaseThreatField | null | undefined,
   minX: number, minY: number, maxX: number, maxY: number,
   myTeamIndex: number,
+  allies: number = 0,
 ): number {
   if (BASE_THREAT_FEATURE === 0 || !field) return 0;
   const gc = field.gridCells, cs = field.cellSize, mh = field.mapHalf;
@@ -160,7 +163,7 @@ export function baseThreatRectFraction(
   const c1y = Math.min(gcY - 1, Math.floor((maxY + mhY) / cs));
   if (c1x < c0x || c1y < c0y) return 0;
   const mine = myTeamIndex >= 0 && myTeamIndex < 4 ? baseThreatTeamBit(myTeamIndex) : 0;
-  const hostile = BASE_THREAT_REACH_MASK & ~mine;
+  const hostile = BASE_THREAT_REACH_MASK & ~mine & ~allies;
   let bad = 0, total = 0;
   for (let cx = c0x; cx <= c1x; cx++) {
     for (let cy = c0y; cy <= c1y; cy++) {
@@ -197,12 +200,20 @@ export interface BaseDangerField {
   code: Uint16Array;
   dangerCells: number;
   pocketCells: number;
+  allies: number;
 }
 
-export function baseDangerHostileBits(slot: number): number {
+export function baseDangerHostileBits(slot: number, allies: number = 0): number {
   return slot >= 0 && slot < 4
-    ? (BASE_THREAT_REACH_MASK & ~baseThreatTeamBit(slot))
+    ? (BASE_THREAT_REACH_MASK & ~baseThreatTeamBit(slot) & ~allies)
     : BASE_THREAT_REACH_MASK;
+}
+
+export function baseDangerAllyBits(slot: number): number {
+  if (!teamTableOn() || SMALL_FIX.CH093 === 0 || SMALL_FIX.CH092 === 0 || slot < 0 || slot >= 4) return 0;
+  let bits = 0;
+  for (let t = 0; t < 4; t++) if (t !== slot && teamRelPair(t + 1, slot + 1) === REL_FRIEND) bits |= baseThreatTeamBit(t);
+  return bits;
 }
 
 let _bdQueue: Int32Array = new Int32Array(0);
@@ -214,6 +225,7 @@ export function buildBaseDangerField(
   blocked: Uint8Array | null,
   slot: number,
   pocketBand: number = -1,
+  allies: number = 0,
 ): BaseDangerField {
   const gc = src.gridCells;
   const gcY = src.gridCellsY;
@@ -222,7 +234,7 @@ export function buildBaseDangerField(
   const code = new Uint16Array(total);
   if (_bdQueue.length < total) _bdQueue = new Int32Array(total);
   const q = _bdQueue;
-  const hostile = baseDangerHostileBits(slot);
+  const hostile = baseDangerHostileBits(slot, allies);
   const hurts = src.hurts, hurtBit = 1 << slot;
   const useBlocked = blocked !== null && blocked.length === total;
   const UNSET_DANGER = 0;
@@ -280,7 +292,7 @@ export function buildBaseDangerField(
   return {
     src, blockedRef: useBlocked ? blocked : null, slot,
     gridCells: gc, gridCellsY: gcY, cellSize: src.cellSize, mapHalf: src.mapHalf, mapHalfY: src.mapHalfY,
-    code, dangerCells, pocketCells,
+    code, dangerCells, pocketCells, allies,
   };
 }
 

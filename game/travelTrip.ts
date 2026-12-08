@@ -3,7 +3,7 @@ import { StepAccumulator, runFixedStepFrame } from './fixedStep';
 import { spreadBots, primeReach, kindOf } from '../components/menuScene/sceneMaker';
 import { skipLifeOf, SKIP_FRESH_SHARE } from './skipTime';
 import { survives, type MatchRecord, type JourneyBot, type TripBot } from './travel';
-import { MODE_WORLDS, isWorldId } from './modeWorlds';
+import { MODE_WORLDS, isWorldId, isPlaySandbox } from './modeWorlds';
 import { MISSING_MODES } from './missingModesSwitch';
 import { SMALL_FIX } from './smallFixSwitch';
 import { dreadTeamId } from '../types';
@@ -56,6 +56,7 @@ function restorePlayer(g: any, k: Keep, forge: boolean): void {
   if (SMALL_FIX.R1028 !== 0 && typeof g.refreshPlayerEvolutionsForLevel === 'function') g.refreshPlayerEvolutionsForLevel(lv0);
   g.state.playerGrowthScale = k.growth;
   g.state.tankCurrentHealth = g.state.tankHP * g.getStatMultiplier('maxHealth');
+  if (SMALL_FIX.G1065 !== 0) g.state.tankCurrentShield = g.state.tankDisplayShield = g.state.tankShieldCapacity * g.getStatMultiplier('shieldCapacity');
   if (typeof g._sizeSlideSync === 'function') g._sizeSlideSync();
   if (SMALL_FIX.GH574 !== 0 && g.state.gracePeriodActive) { g.state._preGraceGodMode = k.god; g.updateState({ ghostMode: k.ghost }); }
   else g.updateState({ ghostMode: k.ghost, godMode: k.god });
@@ -97,7 +98,9 @@ export function* tripBuild(g: any, plan: TripPlan, rand: () => number): Generato
     }
     g.applyGameMode(cfg, true);
     if (plan.record && Number.isFinite(plan.record.seed)) g.state.mapConfig = { ...g.state.mapConfig, seed: plan.record.seed };
+    if (SMALL_FIX.G1042 !== 0 && plan.record && typeof plan.record.poolRow === 'number' && Number.isFinite(plan.record.seed)) g._poolReplay = { row: plan.record.poolRow, seed: plan.record.seed };
     g.enterTestMode();
+    if (SMALL_FIX.R1083 !== 0 && g.playSessionActive) { g._sealDebugForPlay(); if (isPlaySandbox(g.state.gameModeConfig)) g.admin.grantConductor(); }
     if (cfg.playerTeam === plan.team && g.mevMatch && g.mevMatch.sameTeamOnReturn === false) {
       const fresh = resolvePlayConfig(entry).playerTeam;
       if (fresh !== plan.team) { g.updateState({ gameModeConfig: { ...g.state.gameModeConfig, playerTeam: fresh } }); g._placePlayerAtSpawn(); }

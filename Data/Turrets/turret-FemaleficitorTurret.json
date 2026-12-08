@@ -69,7 +69,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.376914,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -353,7 +353,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.376914,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {

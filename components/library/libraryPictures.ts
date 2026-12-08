@@ -179,6 +179,9 @@ export function hasPicture(e: LibEntry, dark: boolean): boolean {
   const i = dark ? 1 : 0;
   return _pics[i].has(e.key) && _picSrc[i].get(e.key) === picSourceOf(e) && ctSolidsSame(picLayersOf(e), _picSolids[i].get(e.key) ?? null);
 }
+export function forgetPicture(key: string): void {
+  for (let i = 0; i < 2; i++) { _pics[i].delete(key); _picSrc[i].delete(key); _picSolids[i].delete(key); }
+}
 export function forgetPictures(keep: ReadonlyMap<string, LibEntry>): void {
   for (let i = 0; i < 2; i++) {
     const m = _pics[i], srcs = _picSrc[i], sols = _picSolids[i];

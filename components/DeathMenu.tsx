@@ -109,7 +109,7 @@ export const DeathMenu: React.FC<Props> = ({
 
   const deadTankConfig = useMemo(
     () => logic.getTankExportData(),
-    [logic, s.currentTankFileName, s.playerDead],
+    [logic, SMALL_FIX.R1098 !== 0 ? 0 : s.currentTankFileName, SMALL_FIX.R1098 !== 0 ? 0 : s.playerDead],
   );
   const tankTypeName = logic.playerTankDisplayName() ?? logic.resolveTankDisplayName(null);
   const gameDarkNow = useGameDark();

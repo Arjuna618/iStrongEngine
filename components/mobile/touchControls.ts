@@ -63,8 +63,15 @@ export class TouchControls {
 
   anyDown(): boolean { return this.moveId !== -1 || this.aimId !== -1 || this.manualId !== -1; }
 
-  rcWord(): string { return MOB_RC_WORDS[this.rcMode]; }
+  private _rcMatch = -1;
+  private _rcFresh(logic: GameLogic | null): void {
+    if (SMALL_FIX.G1068 === 0 || !logic || logic.matchSerial === this._rcMatch) return;
+    if (this._rcMatch !== -1) this.rcMode = MOB_RC_NEVER;
+    this._rcMatch = logic.matchSerial;
+  }
+  rcWord(): string { this._rcFresh(this._getLogic()); return MOB_RC_WORDS[this.rcMode]; }
   stepRcMode(): void {
+    this._rcFresh(this._getLogic());
     this.rcMode = (this.rcMode + 1) % MOB_RC_WORDS.length;
     const logic = this._getLogic();
     if (logic && this.aimId !== -1) this._aim(logic); else if (logic) this._sync(logic);
@@ -127,6 +134,15 @@ export class TouchControls {
     this.bits = nb;
   }
 
+  checkTank(logic: GameLogic): void {
+    if (SMALL_FIX.G1074 === 0) return;
+    if (this.aimId === -1) {
+      if (SMALL_FIX.CH101 !== 0 && this.moveId !== -1 && this._live(logic) && firesTwoWays(logic) !== this.twoWay) this._sync(logic);
+      return;
+    }
+    if (!this._live(logic)) return;
+    if (firesTwoWays(logic) !== this.twoWay) this._aim(logic);
+  }
   private _sync(logic: GameLogic): void {
     const two = firesTwoWays(logic);
     this.twoWay = two;
@@ -146,6 +162,7 @@ export class TouchControls {
   }
 
   private _aim(logic: GameLogic): void {
+    this._rcFresh(logic);
     const c = this._canvas!; const W = c.width, H = c.height;
     ringsAt(W, H, getEffectiveDPR(), _sk);
     const boxed = mobAim(this.aimX - _sk.rx, this.aimY - _sk.y, W, H, _pt);

@@ -1,3 +1,5 @@
+import { dataFileText } from './dataText';
+
 export type SourceKind = 'c' | 'd' | 'i' | 'b';
 
 export interface SourceFile {
@@ -13,6 +15,8 @@ export interface SourceFile {
   offset: number;
   length: number;
   src: string;
+  dpack: string;
+  nl: number;
 }
 
 export interface SourceFolder {
@@ -62,11 +66,13 @@ function buildProject(index: { name?: string; packs?: string[]; files?: unknown[
     const kind = r[1] as SourceKind;
     const cut = path.lastIndexOf('/');
     const dir = cut < 0 ? '' : path.slice(0, cut);
+    const dpack = kind === 'd' && typeof r[6] === 'string' ? String(r[6]) : '';
     const file: SourceFile = {
       path, name: path.slice(cut + 1), dir, kind, lang: String(r[2]),
       bytes: Number(r[3]) || 0, lines: Number(r[4]) || 0, chars: Number(r[5]) || 0,
-      pack: kind === 'c' ? Number(r[6]) : -1, offset: kind === 'c' ? Number(r[7]) : 0, length: kind === 'c' ? Number(r[8]) : 0,
-      src: kind === 'd' ? 'data/' + path.slice('Data/'.length) : kind === 'c' ? '' : String(r[6]),
+      pack: kind === 'c' ? Number(r[6]) : -1, offset: kind === 'c' || dpack ? Number(r[7]) : 0, length: kind === 'c' || dpack ? Number(r[8]) : 0,
+      src: kind === 'd' ? (dpack ? '' : 'data/' + path.slice('Data/'.length)) : kind === 'c' ? '' : String(r[6]),
+      dpack, nl: dpack ? Number(r[9]) || 0 : 0,
     };
     files.push(file);
     byPath.set(path, file);
@@ -106,6 +112,17 @@ function loadPack(project: SourceProject, i: number): Promise<string> {
   return p;
 }
 
+const dataPacks = new Map<string, Promise<string>>();
+function loadDataPack(file: string): Promise<string> {
+  let p = dataPacks.get(file);
+  if (!p) {
+    p = fetch(urlOf(file)).then(r => { if (!r.ok) throw new Error('data pack'); return r.text(); });
+    p.catch(() => dataPacks.delete(file));
+    dataPacks.set(file, p);
+  }
+  return p;
+}
+
 const dataTexts = new Map<string, Promise<string>>();
 const textsCame = new Map<string, string>();
 export function loadFileText(project: SourceProject, file: SourceFile): Promise<string> {
@@ -113,6 +130,7 @@ export function loadFileText(project: SourceProject, file: SourceFile): Promise<
   if (came !== undefined) return Promise.resolve(came);
   const keep = (t: string) => { textsCame.set(file.path, t); return t; };
   if (file.kind === 'c') return loadPack(project, file.pack).then(t => keep(t.slice(file.offset, file.offset + file.length)));
+  if (file.kind === 'd' && file.dpack) return loadDataPack(file.dpack).then(t => keep(dataFileText(t.slice(file.offset, file.offset + file.length), file.nl === 1)));
   let p = dataTexts.get(file.path);
   if (!p) {
     p = fetch(urlOf(file.src)).then(r => { if (!r.ok) throw new Error('file'); return r.text(); });

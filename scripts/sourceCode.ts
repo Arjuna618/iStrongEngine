@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { listGameFiles } from './gameFiles.ts';
+import { SMALL_FIX } from '../game/smallFixSwitch.ts';
+import { dataFileText, packJson } from '../components/source/dataText.ts';
 
 export const SOURCE_DIR = 'source-code';
 export const SOURCE_INDEX_FORMAT = 1;
@@ -17,6 +19,7 @@ const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'avif', '
 export type SourceRow =
   | [string, 'c', string, number, number, number, number, number, number]
   | [string, 'd', string, number, number, number]
+  | [string, 'd', string, number, number, number, string, number, number, number]
   | [string, 'i' | 'b', string, number, number, number, string];
 
 export interface SourceIndex { format: number; name: string; packs: string[]; files: SourceRow[] }
@@ -48,7 +51,32 @@ const hash16 = (data: string | Buffer) => crypto.createHash('sha256').update(dat
 
 export interface SourceAsset { fileName: string; source: string | Buffer }
 
+function dataPackPlaces(root: string): { texts: Map<string, string>; at: Map<string, { file: string; pos: number }> } {
+  const texts = new Map<string, string>(), at = new Map<string, { file: string; pos: number }>();
+  const pub = path.join(root, 'public'), listPath = path.join(pub, 'data-packs.json');
+  if (!fs.existsSync(listPath)) return { texts, at };
+  const list = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+  const MARK = /\{"path":("(?:[^"\\]|\\.)*"),"file":/g;
+  for (const p of list.packs || []) {
+    const text = fs.readFileSync(path.join(pub, p.file), 'utf8');
+    texts.set(p.file, text);
+    MARK.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = MARK.exec(text))) at.set(JSON.parse(m[1]), { file: p.file, pos: m.index + m[0].length });
+  }
+  return { texts, at };
+}
+function placeInPack(places: ReturnType<typeof dataPackPlaces>, filePath: string, text: string): { file: string; offset: number; length: number; nl: number } | null {
+  const a = places.at.get('data/' + filePath.slice('Data/'.length));
+  if (!a) return null;
+  const tokens = packJson(text);
+  if (!places.texts.get(a.file)!.startsWith(tokens, a.pos)) return null;
+  const nl = dataFileText(tokens, false) === text ? 0 : dataFileText(tokens, true) === text ? 1 : -1;
+  return nl < 0 ? null : { file: a.file, offset: a.pos, length: tokens.length, nl };
+}
+
 export function buildSourceCode(root: string): SourceAsset[] {
+  const places = SMALL_FIX.R359 !== 0 ? dataPackPlaces(root) : null;
   const assets: SourceAsset[] = [];
   const rows: SourceRow[] = [];
   const packs: string[] = [];
@@ -79,8 +107,9 @@ export function buildSourceCode(root: string): SourceAsset[] {
     const { lines, chars } = countText(text);
     const lang = LANG_BY_EXT[ext] ?? 'text';
     if (f.path.startsWith('Data/') && ext === 'json') {
-      rows.push([f.path, 'd', lang, buf.length, lines, chars]);
-      continue;
+      if (!places) { rows.push([f.path, 'd', lang, buf.length, lines, chars]); continue; }
+      const at = placeInPack(places, f.path, text);
+      if (at) { rows.push([f.path, 'd', lang, buf.length, lines, chars, at.file, at.offset, at.length, at.nl]); continue; }
     }
     if (packLen > 0 && packLen + text.length > PACK_CHARS) closePack();
     const row: SourceRow = [f.path, 'c', lang, buf.length, lines, chars, packs.length, packLen, text.length];

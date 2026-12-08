@@ -18,6 +18,7 @@ import { MOBILE_UI } from '../../game/mobileSwitch';
 import { useSwapStage } from '../kit/motion';
 import { SwapInPlace, SwapText, Fade } from '../kit/Collapse';
 import { glideIntoView } from '../kit/presence';
+import { escapeIsOwned } from '../shared/escapeStack';
 import { IconButton, SearchField, Segmented, SliderRow, EmptyState, Button, emptyArt, RowLabel, Tabs } from '../kit/kit';
 import { ModeDetailsArt, ModeCard, ModeMain, ModeSideBody, useModeShelf, ALL_ID, modeSearchWords, type ModeItem, type SortId } from './modeBrowser';
 import { ConfirmDialog } from '../kit/Modal';
@@ -298,6 +299,7 @@ export const PlayMenu: React.FC<Props> = ({
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (launching || showEngineConfirm || keysSuspended) return;
+      if (SMALL_FIX.R1161 !== 0 && (escapeIsOwned() || document.querySelector('[aria-modal="true"]'))) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         if (query) { setQuery(''); return; }

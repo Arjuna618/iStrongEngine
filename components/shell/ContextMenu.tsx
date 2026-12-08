@@ -14,6 +14,7 @@ function menuZoomOf(el: Element | null): number {
 import { useMenuStage } from '../kit/motion';
 import { useLeave, scrollGlide, nearestScrollTop, motionOff } from '../kit/presence';
 import { uiThemeId } from '../../utils/uiTheme';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 export interface MenuPrompt {
   title: string;
@@ -112,7 +113,9 @@ function textMenu(el: HTMLInputElement | HTMLTextAreaElement): MenuEntry[] {
 
 export function installContextMenuGuard(isEngine: () => boolean): () => void {
   _isEngine = isEngine;
-  const refuse = (e: MouseEvent) => { e.preventDefault(); if (_state.open && !_handled.has(e)) closeContextMenu(); };
+  const keepsPrompt = (e: MouseEvent): boolean => SMALL_FIX.CH108 !== 0 && _state.open && !_state.leaving && _state.prompt !== null
+    && e.target instanceof Element && e.target.closest('.k-ctx') !== null;
+  const refuse = (e: MouseEvent) => { e.preventDefault(); if (_state.open && !_handled.has(e) && !keepsPrompt(e)) closeContextMenu(); };
   const fallback = (e: MouseEvent) => {
     if (_handled.has(e) || !_isEngine()) return;
     const t = e.target as Element | null;
@@ -319,7 +322,8 @@ const PromptBox: React.FC<{ p: MenuPrompt; x: number; y: number; zoom: number; l
       <div className="k-ctx-prompt-title">{p.title}</div>
       <div className="k-ctx-prompt-row">
         <input ref={input} className="k-field k-ctx-prompt-input" value={text} maxLength={p.maxLength ?? TEXT_LIMITS.NAME} placeholder={p.placeholder}
-          onChange={e => setText(e.target.value)} spellCheck={false} />
+          onChange={e => setText(e.target.value)} spellCheck={false}
+          onKeyDown={e => { if (SMALL_FIX.G1116 !== 0 && e.key === 'Enter' && !e.nativeEvent.isTrusted) { e.preventDefault(); const fm = box.current; if (fm) { if (typeof fm.requestSubmit === 'function') fm.requestSubmit(); else fm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); } } }} />
         <button type="submit" className="k-btn k-btn-primary k-btn-sm" disabled={clean === '' && !p.initial}>{p.submit}</button>
       </div>
     </form>

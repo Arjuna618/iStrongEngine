@@ -121,3 +121,4 @@ export function clampTankDebuffs(raw: unknown): TankDebuffs | undefined {
   }
   return any ? out : undefined;
 }
+export const MC_TANKDEBUFFS_MODULE = { name: 'tankDebuffs', get: (): unknown => ({ rules: _groups, ver: _groupsVer }), set: (v: unknown): void => { const s = v as { rules: readonly TankGroupRule[]; ver: number }; setTankGroupRules(s.rules); _groupsVer = s.ver; } };

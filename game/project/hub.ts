@@ -161,7 +161,14 @@ export class ProjectHub {
     this.emit();
   }
 
+  private _addChain: Promise<unknown> = Promise.resolve();
   async addExportedFile(file: ExportFile): Promise<{ item: HubItem; renamed: boolean; existed: boolean }> {
+    if (SMALL_FIX.G1028 === 0) return this._addExportedFileNow(file);
+    const run = this._addChain.then(() => this._addExportedFileNow(file));
+    this._addChain = run.catch(() => undefined);
+    return run;
+  }
+  private async _addExportedFileNow(file: ExportFile): Promise<{ item: HubItem; renamed: boolean; existed: boolean }> {
     const contentHash = await fileContentHash(file);
     const same = this.items.find(i => i.kind === 'file' && i.deletedAt === null && i.contentHash === contentHash);
     if (same) return { item: same, renamed: false, existed: true };
@@ -249,6 +256,7 @@ export class ProjectHub {
   }
 
   private async prepareBackup(items: BackupItem[], source: string, out: PrepareResult, seenFile: Set<string>, seenProject: Set<string>): Promise<void> {
+    const inThis = new Set<string>();
     for (const it of items) {
       if (it.kind === 'project' && it.versions && it.versions.length > 0) {
         try {
@@ -271,8 +279,14 @@ export class ProjectHub {
         const file = DataRegistry.validateImport(it.file, true);
         if (!file) { out.refused.push({ file: `${source}: ${it.name}`, why: DataRegistry.lastRejectReason ?? 'It is not a file the game knows.' }); DataRegistry.lastRejectReason = null; continue; }
         const p = await this.prepareFile({ ...file, name: it.name || file.name }, it.name, source);
-        if (seenFile.has(p.contentHash)) continue;
-        seenFile.add(p.contentHash);
+        if (SMALL_FIX.G1087 !== 0) {
+          const key = p.contentHash + '|' + it.id;
+          if (seenFile.has(key) || (seenFile.has(p.contentHash) && !inThis.has(p.contentHash))) continue;
+          seenFile.add(key); seenFile.add(p.contentHash); inThis.add(p.contentHash);
+        } else {
+          if (seenFile.has(p.contentHash)) continue;
+          seenFile.add(p.contentHash);
+        }
         (p.dup ? out.duplicates : out.ready).push(p);
       }
     }

@@ -6,6 +6,7 @@ import { ToggleRow, Button, Dim } from '../kit/kit';
 import { Reveal, SwapBox } from '../kit/Collapse';
 import { CANVAS_EXTENT } from '@/game/ValueClamp';
 import { SizeRow } from './transformRows';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 export type TurretTypePart = 'type' | 'subTurrets' | 'baseSize' | 'baseShape' | 'firing' | 'targeting' | 'drawOrder';
 
 interface Props {
@@ -28,7 +29,7 @@ export function turretTypePartShows(part: TurretTypePart, t: Pick<Turret, 'turre
     case 'subTurrets': return type === 'auto' && !!opts.onEnterSubTurretMode;
     case 'baseSize': case 'baseShape': case 'targeting': return type === 'auto';
     case 'firing': return type === 'auto' || (!opts.hideAlwaysShoot && type !== 'decorative');
-    case 'drawOrder': return type !== 'decorative';
+    case 'drawOrder': return type !== 'decorative' && SMALL_FIX.CH058 === 0;
   }
 }
 
@@ -113,7 +114,7 @@ export const TurretTypeEditor: React.FC<Props> = ({
         checked={t.manualControl ?? false} onChange={v => updateT({ manualControl: v })} />
     </>) : null;
 
-    case 'drawOrder': return t.turretType !== 'decorative' ? (
+    case 'drawOrder': return t.turretType !== 'decorative' && SMALL_FIX.CH058 === 0 ? (
       <ToggleRow label="Always Above" description="Its projectiles draw over all others." help="Render projectiles above all others"
         checked={t.alwaysAbove ?? false} onChange={v => updateT({ alwaysAbove: v })} />
     ) : null;

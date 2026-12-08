@@ -1,5 +1,5 @@
 import { Vector } from "./utils/MathUtils";
-import { CM, CM_USE, cmHex } from "./utils/colorMap";
+import { CM, CM_USE, cmHex, cmRgbLive } from "./utils/colorMap";
 import type { Rarity, LabyLevel } from "@/game/ShapeRegistry";
 import { SHAPES_ARRAS, SHAPE_SCORES, SHAPE_SPAWN_PLAN } from "@/game/shapesSwitch";
 import { applySpawnProfile, SPAWN_PROFILE_DEFAULT_ID } from "@/game/spawnPlan";
@@ -10,6 +10,7 @@ import { ALL_MODES } from "@/game/allModesSwitch";
 import { SMALL_FIX } from "@/game/smallFixSwitch";
 import { AI_CATEGORY_ADDED } from "@/game/aiCategoryLists.generated";
 import { swapSideNamesTwoThree } from "@/game/mapEvents/doc";
+import { teamTableOn, teamRelPair, SIDE_BOSSES, SIDE_SHAPES, REL_FRIEND, REL_DEFAULT } from "@/game/teamTable";
 import { MODE_WORLDS, worldIdOf, worldWritesMap, type BaseLayout, type MapPool } from "@/game/modeWorlds";
 import type { TankDebuffs } from "@/game/tankDebuffs";
 import type { HfState, BotFeelConfig } from "@/game/humanFeel";
@@ -152,8 +153,25 @@ export type FacingType =
 export type HitsOwnType = 'none' | 'push' | 'drone' | 'hardWithBuffer' | 'assembler';
 
 export type StatCalculatorType = 'bullet' | 'drone' | 'trap' | 'swarm' | 'thruster' | 'necro' | 'sustained' | 'sustainedLowspeed' | 'fixedReload';
+export function reloadCalcOf(pt: { statCalculatorType?: StatCalculatorType; fixedReload?: boolean } | null | undefined): StatCalculatorType | undefined {
+  if (!pt) return undefined;
+  return SMALL_FIX.R291 !== 0 && pt.fixedReload === true && pt.statCalculatorType !== 'necro' ? 'fixedReload' : pt.statCalculatorType;
+}
 
 export type StatNamesType = 'generic' | 'drone' | 'swarm' | 'trap' | 'necro' | 'mixed' | 'smasher';
+
+export interface FoodShapeLook {
+  id: string;
+  name: string;
+  sides: number;
+  nested: number;
+  color: string;
+  colorMap?: number;
+  crasher?: boolean;
+  opacity: number;
+  anim: string;
+  solid?: string;
+}
 
 export interface ProjectileTypeConfig {
   visual: ProjectileVisual;
@@ -182,6 +200,7 @@ export interface ProjectileTypeConfig {
   friction: number;
   hitsOwnType: HitsOwnType;
   rangeDamage?: boolean;
+  fixedReload?: boolean;
   buffVsFood?: boolean;
   density: number;
   bounciness: number;
@@ -202,6 +221,9 @@ export interface ProjectileTypeConfig {
   cycleProjectilesEnabled?: boolean;
   tankAsProjectileUseAI?: boolean;
   tankAsProjectileXpToOwner?: boolean;
+  tankAsProjectileSpawnerSkills?: boolean;
+  foodShape?: FoodShapeLook;
+  foodShapeOwnLook?: boolean;
 }
 
 export interface SubTurretConfig {
@@ -545,6 +567,7 @@ export interface Turret {
   syncsSkills: boolean;
   necro: boolean;
   healer: boolean;
+  healsOnly?: boolean;
   gunStatScale: number;
   _wifiKey?: string;
   _fovKey?: string;
@@ -612,6 +635,17 @@ export function isManhuntMode(mode: GameModeType): boolean {
 
 export function isGroupsMode(mode: GameModeType): boolean {
   return mode === 'duos' || mode === 'maze-duos' || mode === 'squads' || mode === 'maze-squads';
+}
+
+export function kindMode(gm: { mode: GameModeType; playsAs?: GameModeType; preset?: string }): GameModeType {
+  return SMALL_FIX.G1275 !== 0 && gm.mode === 'scripted' && !gm.preset && gm.playsAs !== undefined && isFfaStyleMode(gm.playsAs) ? gm.playsAs : gm.mode;
+}
+export function teamToolsMode(gm: { mode: GameModeType; playsAs?: GameModeType; preset?: string }): GameModeType { return SMALL_FIX.G1304 !== 0 ? kindMode(gm) : gm.mode; }
+export function playsAsOfFile(c: { mode?: unknown; playsAs?: unknown } | null | undefined): GameModeType | undefined {
+  if (SMALL_FIX.G1275 === 0 || !c) return undefined;
+  if (typeof c.mode === 'string' && isFfaStyleMode(c.mode as GameModeType)) return c.mode as GameModeType;
+  if (c.mode === 'scripted' && typeof c.playsAs === 'string' && isFfaStyleMode(c.playsAs as GameModeType)) return c.playsAs as GameModeType;
+  return undefined;
 }
 
 export const TEAM_MODES: readonly GameModeType[] = ['tdm', 'open-tdm', 'old-dreadnoughts', 'portal-2tdm', 'portal-4tdm', 'portal-maze-4tdm', 'scripted'];
@@ -742,6 +776,11 @@ export function createDefaultTeamBotSettingsMap(): TeamBotSettingsMap {
 
 export interface HalloweenLookConfig { eyes: boolean; pumpkins: boolean; }
 
+export type TeamBehaviorWord = 'friendly' | 'everyone' | 'neutral' | 'allied';
+export type TeamRowKey = 't1' | 't2' | 't3' | 't4' | 'ffa' | 'bosses' | 'shapes';
+export interface TeamRow { name?: string; color?: string; colorMap?: number; colorFree?: string; behavior: TeamBehaviorWord; allies?: TeamRowKey[] }
+export interface TeamRules { rows: Partial<Record<TeamRowKey, TeamRow>> }
+
 export interface GameModeConfig {
   mode: GameModeType;
   teams: number;
@@ -756,6 +795,8 @@ export interface GameModeConfig {
   startingScore?: number;
   armsRace?: boolean;
   maxTanksAlive?: number;
+  teamRules?: TeamRules;
+  squads?: { on: boolean; size: number };
   world?: string;
   mapPool?: MapPool;
   stopChances?: number[];
@@ -774,6 +815,7 @@ export interface GameModeConfig {
   botPortalRest?: boolean;
   botPortalRestMin?: number;
   sandboxFfa?: boolean;
+  playsAs?: GameModeType;
 }
 
 export const BOT_PORTAL_DEFAULTS = { rethinkS: 30, rest: true, restMin: 3 } as const;
@@ -812,9 +854,46 @@ export function setTeamTwoGreen(on: boolean): void {
   _teamTwoGreen = on;
   for (const t of [TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, TEAM_NAMES] as string[][]) { const a = t[1]; t[1] = t[2]; t[2] = a; }
   swapSideNamesTwoThree();
+  if (_looksRules !== null) _writeTeamLooks(_looksRules);
+}
+const _PRISTINE_DARK: readonly string[] = TEAM_COLORS_DARK.slice(0, 4);
+const _PRISTINE_LIGHT: readonly string[] = TEAM_COLORS_LIGHT.slice(0, 4);
+const _PRISTINE_NAMES: readonly string[] = TEAM_NAMES.slice(0, 4);
+let _looksRules: TeamRules | null = null;
+let _looksMask = 15;
+const NO_OWN_SLOT = -100;
+const _ownSlot = new Int32Array([NO_OWN_SLOT, NO_OWN_SLOT, NO_OWN_SLOT, NO_OWN_SLOT]);
+export function modeTeamName(i: number): string {
+  if (!(i >= 0 && i < 4)) return '';
+  return _PRISTINE_NAMES[_teamTwoGreen && (i === 1 || i === 2) ? 3 - i : i];
+}
+export function modeTeamSlot(i: number): number {
+  if (!(i >= 0 && i < 4)) return -1;
+  return _TEAM_SLOTS[_teamTwoGreen && (i === 1 || i === 2) ? 3 - i : i];
+}
+function _writeTeamLooks(rules: TeamRules | null): void {
+  const dark = TEAM_COLORS_DARK as string[], light = TEAM_COLORS_LIGHT as string[], names = TEAM_NAMES as string[];
+  for (let i = 0; i < 4; i++) {
+    const j = _teamTwoGreen && (i === 1 || i === 2) ? 3 - i : i;
+    let d = _PRISTINE_DARK[j], l = _PRISTINE_LIGHT[j], n = _PRISTINE_NAMES[j];
+    const row = rules && (_looksMask & (1 << i)) !== 0 ? rules.rows[('t' + (i + 1)) as TeamRowKey] : undefined;
+    _ownSlot[i] = NO_OWN_SLOT;
+    if (row) {
+      if (typeof row.colorMap === 'number' && row.colorMap >= 0) { d = cmHex(row.colorMap, true, CM_USE.TANK); l = cmHex(row.colorMap, false, CM_USE.TANK); _ownSlot[i] = row.colorMap; }
+      else if (typeof row.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(row.color)) { d = row.color; l = row.color; _ownSlot[i] = cmRgbLive(row.color); }
+      if (typeof row.name === 'string' && row.name.trim() !== '') n = row.name.trim();
+    }
+    dark[i] = d; light[i] = l; names[i] = n;
+  }
+}
+export function syncTeamLooks(rules: TeamRules | null, mask = 15): void {
+  if (rules === _looksRules && mask === _looksMask) return;
+  _looksRules = rules; _looksMask = mask;
+  _writeTeamLooks(rules);
 }
 export function teamIdxSlot(idx: number): number {
   if (!(idx >= 0) || idx >= _TEAM_SLOTS.length) return -1;
+  if (idx < 4 && _ownSlot[idx] !== NO_OWN_SLOT) return _ownSlot[idx];
   if (_teamTwoGreen && (idx === 1 || idx === 2)) return _TEAM_SLOTS[3 - idx];
   return _TEAM_SLOTS[idx];
 }
@@ -840,6 +919,10 @@ export const CAMP_SHAPE = 2;
 export const CAMP_ROGUE = 4;
 export const ROGUES_TEAM = { ON: _sbG.__ISTRONG_OLD_ROGUES === 1 || _sbG.process?.env?.ISTRONG_OLD_ROGUES === '1' ? 0 : 1 };
 export function campsClash(a: number, b: number): boolean {
+  if (teamTableOn() && a !== b && (a === 1 || a === 2) && (b === 1 || b === 2)) {
+    const r = teamRelPair(a === 1 ? SIDE_BOSSES : SIDE_SHAPES, b === 1 ? SIDE_BOSSES : SIDE_SHAPES);
+    if (r !== REL_DEFAULT) return r === REL_FRIEND;
+  }
   const o = a | b;
   return o === 3 || (o & 5) === 4;
 }
@@ -850,6 +933,7 @@ export interface Bullet {
   _hit: number; _hitId: number;
   _fire: number; _fireId: number;
   _fsLag?: number;
+  _fsShare: number;
   _fsDisp?: number;
   _fsDispX?: number;
   _fsDispY?: number;
@@ -910,6 +994,14 @@ export interface Bullet {
   trapCurved: boolean;
   labyLevel: number;
   necroLabyMult: number;
+  _picTurn: number;
+  _foodSolid: string;
+  _foodLook: number;
+  _foodColor: string;
+  _foodColorMap: number | undefined;
+  _foodCrasher: boolean;
+  _foodAnim: string;
+  _lookAlpha: number;
   motionType: MotionType;
   facingType: FacingType;
   hasControllers: boolean;
@@ -1012,6 +1104,7 @@ export interface Bullet {
   _bncTicks: number;
   _bncFound: number;
   _bulletBodyLayers: BodyLayer[] | null;
+  _ringBodyAt: number;
   _bulletBodyColor: string;
   _bulletBodyColorMap: number | undefined;
   _useTankBodyAngle: boolean;
@@ -1041,6 +1134,11 @@ export interface Bullet {
   exitLayerOffX: number;
   exitLayerOffY: number;
   exitStartProgress: number;
+  exitFree: boolean;
+  exitHeading: number;
+  exitOwnDX: number;
+  exitOwnDY: number;
+  exitSpeedK: number;
   friction: number;
   hitsOwnType: HitsOwnType;
   density: number;
@@ -1052,7 +1150,11 @@ export interface Bullet {
   sourceLayerId: string;
   sourceLayerOrder: number;
   healer: boolean;
+  _healsOnly: boolean;
   necroInfect: boolean;
+  _bombGunId: string;
+  _necroPiece: Turret | null;
+
   _lnFrictionDamp: number;
   _frictionAuthored: boolean;
 
@@ -1149,6 +1251,7 @@ export interface BulletControllerData {
 
   targetEntityId: string | null;
   targetLockTick: number;
+  lockHint: number;
   leadTime: number;
   lastTargetX: number;
   lastTargetY: number;
@@ -1176,6 +1279,8 @@ export interface BulletControllerData {
   turnwise: number;
   pathAngle: number;
   pathTimer: number;
+  patrolGoalX: number;
+  patrolGoalY: number;
 
   configuredBulletSpeed: number;
 
@@ -1217,6 +1322,7 @@ export function createDefaultControllerData(behaviors: BehaviorConfig[], configu
     lagY: NaN,
     targetEntityId: null,
     targetLockTick: 0,
+    lockHint: -1,
     leadTime: 0,
     lastTargetX: 0,
     lastTargetY: 0,
@@ -1239,6 +1345,8 @@ export function createDefaultControllerData(behaviors: BehaviorConfig[], configu
     turnwise: 1,
     pathAngle: Math.random() * Math.PI * 2,
     pathTimer: 0,
+    patrolGoalX: 0,
+    patrolGoalY: 0,
     configuredBulletSpeed,
     pauseTimer: 0,
     isPaused: false,
@@ -1939,6 +2047,8 @@ export interface PlacedZone {
   behaviors?: import('./game/mapEvents/doc').Row[];
   showName?: boolean;
   clearWalls?: boolean;
+  clearRocks?: boolean;
+  modeRockClear?: boolean;
   note?: string;
   modeBase?: boolean;
   modeName?: string;
@@ -2408,6 +2518,7 @@ export interface TankConfig {
   healerAI?: boolean;
   chargeAI?: boolean;
   arenaCloserAI?: boolean;
+  bodyHeals?: boolean;
   invisible?: { fadeInRate: number; fadeOutRate: number; always?: boolean } | null;
   globalMaxAliveEnabled?: boolean;
   globalMaxAlive?: number;
@@ -3183,7 +3294,10 @@ export interface EnemyTank {
   _mevUnitK: number;
   _mevStraight: boolean;
   _mevHpK: number;
+  _mevHpDmgK: number;
+  _mevHpFragK: number;
   _mevPushWas: number;
+  _mevPushK: number;
   _mevFollowOf: string;
   _sideLeft: boolean;
   _zMind: boolean;
@@ -3243,6 +3357,7 @@ export interface EnemyTank {
   healerAI: boolean;
   chargeAI: boolean;
   arenaCloserAI: boolean;
+  bodyHeals: boolean;
   fwtTrigger: boolean;
   fgTwo: boolean;
   fgPushX: number;
@@ -3256,6 +3371,7 @@ export interface EnemyTank {
   fgIntentY: number;
   fgAutoshootYields: boolean;
   _hasHealGun?: boolean;
+  _healsOnlyBot?: boolean;
 
   ignoresWalls: boolean;
   showHealthBar: boolean;
@@ -3427,6 +3543,7 @@ export interface EnemyTank {
   sightFieldBadUntil: number;
   navBodyR?: number;
   navBulletR?: number;
+  navLastAttackId?: string | null;
   navLastAttackAt?: number;
   chaseAnchorId: string;
   chaseAnchorGap: number;
@@ -3530,6 +3647,10 @@ export interface EnemyTank {
   pursuitYieldBlockByRelease: boolean;
 
   pathScoreNextMs: number;
+  psKeepId: string;
+  psBeatId: string;
+  psBeat2Id: string;
+  psKeepUntil: number;
 
   navTrappedAt: number;
 
@@ -3574,6 +3695,7 @@ export interface EnemyTank {
   threatAimCommitId: number;
   threatAimCommitUntil: number;
   threatAtkSeenMs: number;
+  threatAtkSeenId: string;
   threatSeeShotMs: number;
   threatSeeShotId: number;
 
@@ -3754,6 +3876,7 @@ export interface GameState {
   debugFovMultiplier: number;
   dbgHudEntities: boolean;
   dbgHudJitter: boolean;
+  dbgHudCores: boolean;
   dbgHudPerf: boolean;
   dbgHudMemory: boolean;
   dbgHudDrawOps: boolean;
@@ -3817,6 +3940,7 @@ export interface GameState {
   healerAI: boolean;
   chargeAI: boolean;
   arenaCloserAI: boolean;
+  bodyHeals: boolean;
   ignoresWalls: boolean;
   showHealthBar: boolean;
   invisibleEnabled: boolean;
@@ -4107,6 +4231,7 @@ export const INITIAL_GAME_STATE: GameState = {
 
   dbgHudEntities: false,
   dbgHudJitter: false,
+  dbgHudCores: false,
   dbgHudPerf: false,
   dbgHudMemory: false,
   dbgHudDrawOps: false,
@@ -4170,6 +4295,7 @@ export const INITIAL_GAME_STATE: GameState = {
   healerAI: false,
   chargeAI: false,
   arenaCloserAI: false,
+  bodyHeals: false,
   ignoresWalls: false,
   showHealthBar: true,
   invisibleEnabled: false,
@@ -4896,6 +5022,18 @@ const AI_CONSTANTS_DEF = {
   BT_UNITFRONT: 1,
   BT_BOSSKILL: 1,
   BT_HOLDGROUND: 1,
+  BT_COVERPUSH: 1,
+  HF_BOSSPLACE: 1,
+  HF_DREADBOLD: 1,
+  HF_TEMPGROUP: 1,
+  BT_CORNERHOLD: 1,
+  HF_GROUPMORE: 1,
+  TM_CLANS: 1,
+  BT_ONEGROUP: 1,
+  BT_GOALAREA: 1,
+  BT_NOWALLFIRE: 1,
+  BT_SQUAD: 1,
+  BT_CLEARPOINT: 1,
 };
 const AI_CONST_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldaiconst(?:[=&]|$)/.test(location.search))
   || (typeof process !== 'undefined' && !!process.env && process.env.ISTRONG_OLD_AICONST === '1');
@@ -5502,6 +5640,18 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.BT_UNITFRONT = s.BT_UNITFRONT;
   this.BT_BOSSKILL = s.BT_BOSSKILL;
   this.BT_HOLDGROUND = s.BT_HOLDGROUND;
+  this.BT_COVERPUSH = s.BT_COVERPUSH;
+  this.HF_BOSSPLACE = s.HF_BOSSPLACE;
+  this.HF_DREADBOLD = s.HF_DREADBOLD;
+  this.HF_TEMPGROUP = s.HF_TEMPGROUP;
+  this.BT_CORNERHOLD = s.BT_CORNERHOLD;
+  this.HF_GROUPMORE = s.HF_GROUPMORE;
+  this.TM_CLANS = s.TM_CLANS;
+  this.BT_ONEGROUP = s.BT_ONEGROUP;
+  this.BT_GOALAREA = s.BT_GOALAREA;
+  this.BT_NOWALLFIRE = s.BT_NOWALLFIRE;
+  this.BT_SQUAD = s.BT_SQUAD;
+  this.BT_CLEARPOINT = s.BT_CLEARPOINT;
 }
 export const AI_CONSTANTS: typeof AI_CONSTANTS_DEF = AI_CONST_OFF ? AI_CONSTANTS_DEF
   : new (AiConstantsShell as unknown as { new (s: typeof AI_CONSTANTS_DEF): typeof AI_CONSTANTS_DEF })(AI_CONSTANTS_DEF);

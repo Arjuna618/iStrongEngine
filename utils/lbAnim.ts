@@ -1,5 +1,5 @@
 import { lbBlendValue, lbMaxFold, LB_BLEND_US } from './hudEase';
-
+import { SMALL_FIX } from '../game/smallFixSwitch';
 export const LB_UPDATE_SEC = 0.2;
 export const LB_CURVE_BASE = 0.85;
 export const LB_CURVE_HZ = 60;
@@ -157,11 +157,17 @@ export function lbRowPrefix(name: string, tank: string): string {
 export const LB_LABEL_MAX = LB_BAR_LEN + 4;
 export const LB_ELLIPSIS = '...';
 
-export const LB_NUM_MASKS: readonly string[] = ['8', '88', '888', '8.88k', '88.88k', '888.8k', '8.88m', '88.88m', '888.8m', '8.88b'];
+export const LB_NUM_MASKS: readonly string[] = ['8', '88', '888', '8.88k', '88.88k', '888.8k', '8.88m', '88.88m', '888.8m', '8.88b',
+  '88.88b', '888.88b', '8.88t', '88.88t', '888.88t', '8.88q', '88.88q', '888.88q'];
 
 export function lbNumShape(n: number): number {
   if (n < 1000) return n < 10 ? 0 : n < 100 ? 1 : 2;
-  if (n >= 1e9) return 9;
+  if (n >= 1e9) {
+    if (SMALL_FIX.CH111 === 0) return 9;
+    const u = n >= 1e15 ? 2 : n >= 1e12 ? 1 : 0;
+    const w = Math.floor(Math.floor(n / (u === 2 ? 1e12 : u === 1 ? 1e9 : 1e6)) / 1000);
+    return 9 + u * 3 + (w < 10 ? 0 : w < 100 ? 1 : 2);
+  }
   const m = n >= 1e6;
   const s = m ? Math.floor(n / 1000) : n;
   return (m ? 6 : 3) + (s < 10000 ? 0 : s <= 99999 ? 1 : 2);

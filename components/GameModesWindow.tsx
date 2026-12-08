@@ -8,6 +8,7 @@ import { ThemeSwitch } from './kit/ThemeSwitch';
 import { glideIntoView } from './kit/presence';
 import { Joystick, X } from './ui/icons';
 import { useEscapeClose } from './shared/useEscapeClose';
+import { keyForAnotherWindow } from './shared/escapeStack';
 import { useBackdropClose } from './shared/useBackdropClose';
 import { usePortalMenuScale, useFitScale } from '../utils/useMenuScale';
 import { windowSize } from './library/ContentLibrary';
@@ -88,6 +89,7 @@ export const GameModesWindow: React.FC<Props> = ({ current, onPick, onClose }) =
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (SMALL_FIX.R1165 !== 0 && keyForAnotherWindow(e.target, card.current)) return;
       const L = live.current;
       if (e.key === 'Enter') { if ((e.target as HTMLElement)?.tagName !== 'BUTTON' && L.canUse) { e.preventDefault(); L.use(L.picked); } return; }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;

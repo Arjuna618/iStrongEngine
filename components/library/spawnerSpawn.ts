@@ -50,7 +50,7 @@ export function spawnerSpawn(logic: GameLogic, counts: ReadonlyMap<string, numbe
     if (allowed > 0) queue.push({ shapeId: def.id, remaining: allowed });
   }
   if (queue.length > 0) {
-    logic.removeShapesForForceSpawn(totalFoodInQueue, totalCrasherInQueue);
+    if (SMALL_FIX.G1018 === 0) logic.removeShapesForForceSpawn(totalFoodInQueue, totalCrasherInQueue);
     logic.enqueueShapeSpawns(queue);
   }
   const spawnPool = (pool: 'sentry' | 'sentinel', left: number) => {

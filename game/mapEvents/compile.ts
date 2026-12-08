@@ -72,6 +72,7 @@ export interface CRule {
   idx: number; id: Id; name: string; doc: number; hidden: boolean; start: number; cond: number;
   policy: 0 | 1 | 2 | 3; perSubject: boolean; maxRuns: number; once: boolean; cooldownMs: number; everyNth: number; outlives: boolean; off: boolean;
   nLocals: number; owner: number; seq: number;
+  areaSt: 0 | 1 | 2;
 }
 export interface CTrig { rule: number; ip: number; }
 export interface CClock { rule: number; kind: 'at' | 'every'; atOff: number; firstOff: number; everyOff: number; times: number; }
@@ -133,6 +134,7 @@ function wordsOnly(rows: readonly Row[], depth: number): boolean {
   return true;
 }
 const MAX_LOCALS = 8;
+const FORM_RULE_RUNS = 2048;
 
 const EMPTY_DOC: MapEventsDoc = { v: 1, nextId: 1 };
 export function compileEvents(input: readonly CompileDoc[], opts: CompileOptions = {}): Program {
@@ -376,7 +378,7 @@ class Compiler {
   newRule(t: Partial<Rule> & { id: Id; name: string }, hidden = false): CRule {
     const run = t.run === 'single' ? 1 : t.run === 'restart' ? 2 : t.run === 'queue' ? 3 : 0;
     if (typeof t.folder === 'number' && asList<{ id: Id; off?: true }>(this.input[this.docIdx]?.doc?.folders).some(f => f && f.id === t.folder && f.off)) t = { ...t, off: true };
-    return { idx: this.p.rules.length, id: t.id, name: t.name, doc: this.docIdx, hidden, start: 0, cond: 0, policy: run as 0 | 1 | 2 | 3, perSubject: t.perSubject !== false, maxRuns: typeof t.maxRuns === 'number' && t.maxRuns > 0 ? Math.floor(t.maxRuns) : 16, once: !!t.once, cooldownMs: typeof t.cooldown === 'number' && t.cooldown > 0 ? t.cooldown * 1000 : 0, everyNth: typeof t.everyNth === 'number' && t.everyNth > 1 ? Math.floor(t.everyNth) : 0, outlives: !!t.outlives, off: !!t.off, nLocals: 0, owner: -1, seq: -1 };
+    return { idx: this.p.rules.length, id: t.id, name: t.name, doc: this.docIdx, hidden, start: 0, cond: 0, policy: run as 0 | 1 | 2 | 3, perSubject: t.perSubject !== false, maxRuns: typeof t.maxRuns === 'number' && t.maxRuns > 0 ? Math.floor(t.maxRuns) : 16, once: !!t.once, cooldownMs: typeof t.cooldown === 'number' && t.cooldown > 0 ? t.cooldown * 1000 : 0, everyNth: typeof t.everyNth === 'number' && t.everyNth > 1 ? Math.floor(t.everyNth) : 0, outlives: !!t.outlives, off: !!t.off, nLocals: 0, owner: -1, seq: -1, areaSt: 0 };
   }
 
   formTables(doc: MapEventsDoc): void {
@@ -487,7 +489,8 @@ class Compiler {
         if (fi >= 0 && p.forms[fi].type === ti) start = p.forms[fi].local;
       }
       const x = src.originX + (e.cx + 0) * src.cell, y = src.originY + (e.cy + 0) * src.cell;
-      const si = this.newSlot(ti, true, e.id, e.name, x, y, e.angle ?? 0, home, start, src.areaIdx, typeof e.showName === 'boolean' ? e.showName : null, !!e.off);
+      const _ang = e.angle ?? 0;
+      const si = this.newSlot(ti, true, e.id, e.name, x, y, SMALL_FIX.G1054 !== 0 ? _ang * Math.PI / 180 : _ang, home, start, src.areaIdx, typeof e.showName === 'boolean' ? e.showName : null, !!e.off);
       this.bind(e.id, 'entity', si);
       for (const s of asList<any>(e.spots)) {
         const fi = this.res({ id: s.form, n: '' }, 'form');
@@ -523,11 +526,14 @@ class Compiler {
         const ag = this.input[docIdx].doc!.areaGroups![gi];
         const was = this.docIdx;
         this.docIdx = docIdx;
+        let _gave = 0;
         for (const m of asList<any>(ag.members)) {
           const mz = this.res(m, 'area');
+          if (mz >= 0) _gave++;
           if (mz >= 0 && !zones.includes(mz)) zones.push(mz);
           else if (mz < 0) this.problem('dead-ref', `Area Group "${ag.name}" lists "${m?.n ?? ''}", which is gone.`, ag.id);
         }
+        if (SMALL_FIX.G1053 !== 0 && _gave === 0) { anyDead = true; this.problem('dead-ref', `${owner}: the Area Group "${ag.name}" holds no area.`, ag.id); }
         this.docIdx = was;
         continue;
       }
@@ -692,7 +698,7 @@ class Compiler {
             this.hiddenRuleMulti(`${t.name}: ${f.name} dies`, [{ k: 'body.died', a: { who: { _forms: [fi] }, _real: true } }], [
               ...(delay !== undefined ? [this.waitRow(delay)] : []),
               { id: 0, k: '_become', a: { typeForm: fi, link: f.onDeath } },
-            ], { outlives: true });
+            ], SMALL_FIX.G1015 !== 0 ? { outlives: true, maxRuns: FORM_RULE_RUNS } : { outlives: true });
           }
         }
         if (f.def.after) {
@@ -704,7 +710,7 @@ class Compiler {
             f.after = p.links.length - 1;
             f.afterHow = a.how === 'become' ? 'become' : 'morph';
             const rows: Row[] = [this.waitRow(a.seconds), { id: 0, k: '_after', a: { typeForm: fi, link: f.after } }];
-            this.hiddenRule(`${t.name}: ${f.name} in time`, 'body.born', { _forms: [fi] }, rows, {}, ['body.changed']);
+            this.hiddenRule(`${t.name}: ${f.name} in time`, 'body.born', { _forms: [fi] }, rows, SMALL_FIX.G1015 !== 0 ? { maxRuns: FORM_RULE_RUNS } : {}, ['body.changed']);
           }
         }
         const evo: { plan: number; wave: number; tank: string }[] = [];
@@ -779,8 +785,9 @@ class Compiler {
         case 'while': {
           const who = b.a.who as BodyTest | undefined;
           if (this.res(b.a.status, 'status') < 0) { this.problem('dead-ref', `Custom Area "${name}": While Inside names a status that is gone.`, b.id); break; }
-          this.hiddenRuleRaw(`${name}: while inside`, { k: 'area.entered', a: { area: zref, who } }, [{ id: 0, k: 'status.add', a: { who: { w: 'subject' }, status: b.a.status } }], this.behaviorOnIf(b));
-          this.hiddenRuleRaw(`${name}: left`, { k: 'area.left', a: { area: zref, who: SMALL_FIX.GH494 ? undefined : who } }, [{ id: 0, k: 'status.remove', a: { who: { w: 'subject' }, status: b.a.status } }]);
+          const _in1014 = this.hiddenRuleRaw(`${name}: while inside`, { k: 'area.entered', a: { area: zref, who } }, [{ id: 0, k: 'status.add', a: { who: { w: 'subject' }, status: b.a.status } }], this.behaviorOnIf(b));
+          const _out1014 = this.hiddenRuleRaw(`${name}: left`, { k: 'area.left', a: { area: zref, who: SMALL_FIX.GH494 ? undefined : who } }, [{ id: 0, k: 'status.remove', a: { who: { w: 'subject' }, status: b.a.status } }]);
+          if (SMALL_FIX.G1014 !== 0) { p.rules[_in1014].areaSt = 1; p.rules[_out1014].areaSt = 2; }
           break;
         }
         case 'stay': {
@@ -898,7 +905,9 @@ class Compiler {
     for (const row of asList<Row>(when)) if (isRow(row)) this.trigger(rule, row);
     rule.cond = this.condBlock(asList<Row>(cond), rule.name, 0);
     rule.start = this.code.length;
+    const _wasWaited = this._waited; this._waited = false;
     this.steps(asList<Row>(then), rule.name);
+    this._waited = _wasWaited;
     this.code.push(OP_END);
     rule.nLocals = this.localsNow;
     if (this.localsNow > MAX_LOCALS) { this.problem('too-many-repeats', `Map Event "${rule.name}" holds more than ${MAX_LOCALS} loops inside each other and does not run.`, rule.id); rule.off = true; }
@@ -1108,13 +1117,16 @@ class Compiler {
   }
 
   private _restStack: Row[][] = [];
+  private _waited = false;
   steps(rows: Row[], owner: string): void {
+    const outerW = this._waited;
     for (let ri = 0; ri < rows.length; ri++) {
       const row = rows[ri];
       if (!isRow(row) || row.off) continue;
       this._restStack.push(rows.slice(ri + 1));
       try { this.stepRow(row, owner); } finally { this._restStack.pop(); }
     }
+    this._waited = outerW;
   }
   private stepRow(row: Row, owner: string): void {
     {
@@ -1124,6 +1136,7 @@ class Compiler {
       if (row.a && row.a.after !== undefined) {
         const w = kindOf('step', 'wait')!;
         this.encode(w, { id: 0, k: 'wait', a: { seconds: row.a.after } }, owner);
+        if (SMALL_FIX.G1033 !== 0) this._waited = true;
       }
       switch (def.lower) {
         case 'if': this.lowerIf(row, owner); break;
@@ -1135,7 +1148,8 @@ class Compiler {
         case 'call': this.lowerCall(row, owner); break;
         case 'play': this.lowerPlay(row, owner); break;
         default: {
-          if (row.k === 'wait' || row.k === 'var.set' || row.k === 'var.add' || row.k === 'signal' || row.k === 'rule.set' || row.k === 'timer.start') this.edges(row);
+          if (row.k === 'wait' || row.k === 'var.set' || row.k === 'var.add' || row.k === 'signal' || row.k === 'rule.set' || row.k === 'timer.start') { if (!(SMALL_FIX.G1033 !== 0 && this._waited && row.k !== 'wait')) this.edges(row); }
+          if (SMALL_FIX.G1033 !== 0 && row.k === 'wait') this._waited = true;
           const at = this.encode(def, row, owner);
           if (SMALL_FIX.GH385 && at >= 0 && row.k === 'spawn' && this._restStack.some(l => (SMALL_FIX.GH573 !== 0 ? JSON.stringify(l, liveRowsOnly) : JSON.stringify(l)).includes(SMALL_FIX.G861 !== 0 ? '"w":"lastSpawned"' : '"lastSpawned"') )) this.p.spawnRead.add(at);
         }
@@ -1214,14 +1228,14 @@ class Compiler {
     const cond = this.condInline(Array.isArray(a.cond) ? a.cond as Row[] : [], owner);
     this.code.push(OP_WAITUNTIL, this.numOf(a.timeout ?? 0, owner), cond);
   }
-  callSites: { at: number; ref: Ref | undefined; doc: number; owner: string }[] = [];
+  callSites: { at: number; ref: Ref | undefined; doc: number; owner: string; rule: number; waited: boolean }[] = [];
   lowerCall(row: Row, owner: string): void {
     const a = row.a ?? {};
     const args = Array.isArray(a.args) ? a.args as unknown[] : [];
     const at = this.code.length;
     this.code.push(OP_CALL, -1, a.wait ? 1 : 0, args.length);
     for (const n of args) this.code.push(this.numOf(n, owner));
-    this.callSites.push({ at, ref: a.rule as Ref | undefined, doc: this.docIdx, owner });
+    this.callSites.push({ at, ref: a.rule as Ref | undefined, doc: this.docIdx, owner, rule: this.ruleNow ? this.ruleNow.idx : -1, waited: this._waited });
     this.edgeCall(a.rule as Ref | undefined);
   }
   lowerPlay(row: Row, owner: string): void {
@@ -1237,6 +1251,7 @@ class Compiler {
       this.docIdx = was;
       if (ri < 0) this.problem('dead-ref', `"${c.owner}": "Do A Custom Action" names "${c.ref?.n ?? ''}", which is gone.`, c.ref?.id ?? 0);
       this.code[c.at + 1] = ri;
+      if (SMALL_FIX.G1032 !== 0 && ri >= 0 && c.rule >= 0 && !(SMALL_FIX.G1033 !== 0 && c.waited)) { const set = this.edgeList.get(c.rule) ?? new Set<string>(); set.add('callr:' + ri); this.edgeList.set(c.rule, set); }
     }
   }
 
@@ -1252,6 +1267,7 @@ class Compiler {
     this.edgeList.set(rule.idx, set);
   }
   edgeCall(ref: Ref | undefined): void {
+    if (SMALL_FIX.G1032 !== 0) return;
     const rule = this.ruleNow;
     if (!rule || !ref) return;
     const set = this.edgeList.get(rule.idx) ?? new Set<string>();
@@ -1265,7 +1281,7 @@ class Compiler {
     const sigDef = kindOf('trigger', 'signal.got')!;
     for (const t of p.byKind[sigDef.op!] ?? []) add('signal:' + this.code[t.ip + 1], t.rule);
     for (const w of p.varWatches) add('var:' + w.varIdx, w.rule);
-    for (const r of p.rules) { add('call:' + r.id, r.idx); }
+    for (const r of p.rules) { add(SMALL_FIX.G1032 !== 0 ? 'callr:' + r.idx : 'call:' + r.id, r.idx); }
     const color = new Int8Array(p.rules.length);
     const hasWait = (r: number) => this.edgeList.get(r)?.has('wait') ?? false;
     const visit = (r: number, stack: number[]): void => {
@@ -1273,7 +1289,7 @@ class Compiler {
       for (const e of this.edgeList.get(r) ?? []) {
         if (e === 'wait') continue;
         for (const to of fires.get(e) ?? []) {
-          if (hasWait(r)) continue;
+          if (SMALL_FIX.G1033 === 0 && hasWait(r)) continue;
           if (color[to] === 1) {
             const at = stack.indexOf(to);
             const names = stack.slice(at).map(i => p.rules[i].name).join(', ');

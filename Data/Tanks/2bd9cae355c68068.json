@@ -354,7 +354,8 @@
       }
     ],
     "isSmasher": true,
-    "healerAI": true
+    "healerAI": true,
+    "bodyHeals": true
   },
   "source": "arras-migration"
 }

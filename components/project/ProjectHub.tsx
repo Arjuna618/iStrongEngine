@@ -1,3 +1,4 @@
+import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { TEXT_LIMITS } from '../kit/textLimits';
@@ -17,6 +18,7 @@ import { showStorageWarning } from './ProjectNotices';
 import { toast } from '../ui/Toast';
 import { LibraryGrid, type GridHost, type GridPassProvider, type GridSection, type LibraryGridHandle, type HubHost } from '../library/LibraryGrid';
 import { libraryGL } from '../library/libraryGL';
+import { forgetPicture } from '../library/libraryPictures';
 import { FrameLoop } from '../library/frameLoop';
 import { useLibraryCanvas } from '../library/libraryCanvas';
 import { windowSize } from '../library/ContentLibrary';
@@ -330,7 +332,12 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
   const removeForGood = async (it: HubItem) => {
     if (!hub) return;
     const ans = await askChoice('Delete for Good', `Delete "${it.name}" for good? This cannot be undone.`, [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'delete', primary: true }], 'cancel', undefined, Trash2);
-    if (ans === 'delete') { try { await hub.removeForGood(it.id); } catch (e) { hubFailed(e); } }
+    if (ans === 'delete') {
+      try {
+        await hub.removeForGood(it.id);
+        if (SMALL_FIX.G1072 !== 0) { decoded.current.delete(it.id); entryCache.current.delete(it.id); forgetPicture('hub:' + it.id); }
+      } catch (e) { hubFailed(e); }
+    }
   };
   const download = async (it: HubItem) => {
     if (!hub) return;
@@ -611,7 +618,7 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
       {details && hub && <HubDetails item={details} onClose={() => setDetailsId(null)} onRestoreVersion={(i, closeDetails) => { void openHubItem(details, i).then(ok => { if (ok) { closeDetails(() => setDetailsId(null)); close(); } }); }} />}
     </div>
   );
-  return createPortal(card, document.body);
+  return createPortal(<NoSettingUndo>{card}</NoSettingUndo>, document.body);
 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();

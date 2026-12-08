@@ -199,3 +199,5 @@ export const PROJECTILE_PRESET_BEHAVIORS: Record<ProjectileVisual, BehaviorConfi
     { ...DEFAULT_BEHAVIOR_CONFIG, type: 'canRepel', enabled: true },
   ],
 };
+
+export const PRIMARY_TURNS_TIP = "This turret's layer has Spin or Stationary on, so it does not turn with the tank and cannot be the primary.";

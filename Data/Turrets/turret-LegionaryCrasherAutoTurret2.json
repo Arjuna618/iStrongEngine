@@ -77,7 +77,8 @@
             "battleshipLegion",
             "spawnerLegion"
           ],
-          "cycleProjectilesEnabled": true
+          "cycleProjectilesEnabled": true,
+          "tankAsProjectileSpawnerSkills": true
         },
         "projectileBehaviors": [
           {

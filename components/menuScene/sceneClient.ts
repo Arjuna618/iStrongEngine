@@ -48,6 +48,7 @@ function fail(): void {
   if (current) { drop(current); current = null; }
   document.documentElement.classList.remove('k-msc-on');
   stopWorker(false);
+  if (SMALL_FIX.G1120 !== 0) _packs.clear();
   _subs.forEach(f => f());
 }
 
@@ -62,6 +63,7 @@ if (MENU_SCENES.ON && !MENU_SCENES_OLD && typeof window !== 'undefined' && !phon
   DataRegistry.looseTap = () => { if (SMALL_FIX.G986 !== 0) fail(); };
   DataRegistry.packTap = (file, bytes) => {
     if (SMALL_FIX.G985 !== 0 && !menuScenesSupported()) return;
+    if (SMALL_FIX.G1120 !== 0 && _status === 'off') return;
     if (worker && !_parking) post({ t: 'pack', file, bytes }, [bytes]);
     else _packs.set(file, bytes);
   };
@@ -172,7 +174,7 @@ function onWorker(m: FromWorker): void {
       _failures = 0;
       if (MOBILE_UI !== 0 && wrongShape(m.plan)) { m.light.close(); m.dark.close(); askScene(); return; }
       ready = { plan: m.plan, light: m.light, dark: m.dark, makeMs: m.makeMs };
-      if (!current) { if (_attached) show(); }
+      if (!current) { if (_attached && (SMALL_FIX.G1096 === 0 || !_hidden)) show(); }
       else maybeChange();
       return;
     }
@@ -256,6 +258,8 @@ function adoptBoot(): void {
   const take = (s: BootScene): void => {
     if (current || !host) return;
     current = { plan: s.plan, el: s.el, anim: s.anim, kind: s.kind, endAt: s.shownAt + durOf(s.plan), left: 0 };
+    if (SMALL_FIX.G1095 !== 0) { drift(current, Number(current.anim?.currentTime ?? 0)); checkTurn(); }
+    if (SMALL_FIX.G1096 !== 0 && (!_attached || _hidden)) freeze();
     arm();
   };
   if (b.scene) take(b.scene); else b.onShown = take;
@@ -283,6 +287,7 @@ function maybeChange(): void {
 function change(): void {
   if (!host || !ready || !current || _swapping) return;
   _swapping = true;
+  if (SMALL_FIX.G1097 !== 0) { const b = boot(); if (b) b.cancelled = true; }
   glass(true, GLASS_IN_MS, () => {
     if (!host || !ready || !current) { _swapping = false; if (host && SMALL_FIX.R882 !== 0) glass(false, 0); return; }
     if (SMALL_FIX.G811 !== 0 && !_attached) { _swapping = false; glass(false, GLASS_OUT_MS); return; }
@@ -332,7 +337,7 @@ function onVisibility(): void {
   const hid = document.hidden;
   if (hid === _hidden) return;
   _hidden = hid;
-  if (!current) { if (!hid) askScene(); return; }
+  if (!current) { if (!hid) { if (SMALL_FIX.G1096 !== 0 && ready && _attached) show(); else askScene(); } return; }
   if (hid) freeze(); else thaw(0);
 }
 function freeze(): void {
@@ -404,7 +409,7 @@ export const menuScenes = {
       if (!current && !boot()?.scene) {
         host.glass.classList.remove('k-msc-glass-off');
         if (!boot()) host.glass.style.opacity = '1';
-        if (ready) show();
+        if (ready && (SMALL_FIX.G1096 === 0 || !_hidden)) show();
       }
     }
     askScene();

@@ -12,6 +12,16 @@ function teamIndex(t: unknown): number {
   return typeof t === 'number' && t >= 0 && t <= 3 ? Math.floor(t) : 0;
 }
 
+export function baseOverlapsAt(zones: readonly ZoneLike[], i: number): boolean {
+  const z = zones[i];
+  if (!z || zoneBaseTeam(z) < 0) return false;
+  for (let k = 0; k < zones.length; k++) {
+    const o = zones[k];
+    if (k === i || !o || zoneBaseTeam(o) < 0) continue;
+    if (z.gx < o.gx + o.cw && z.gx + z.cw > o.gx && z.gy < o.gy + o.ch && z.gy + z.ch > o.gy) return true;
+  }
+  return false;
+}
 export function zoneBaseTeam(z: ZoneLike): number {
   if (BASE_AREAS.ON === 0) return !z.kind || z.kind === 'base' ? teamIndex(z.team) : -1;
   const bs = z.behaviors;

@@ -1,5 +1,8 @@
 import type { Turret } from '../types';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import { LOOK_SIZE } from './placedLook';
+const lookSized = (size: number, s: number): number => (SMALL_FIX.G1110 !== 0 ? Math.min(LOOK_SIZE.max, Math.max(LOOK_SIZE.min, size * s)) : size * s);
+
 export interface PresetXform { x: number; y: number; turn: number; size: number; }
 
 export const PRESET_XFORM_NONE: Readonly<PresetXform> = Object.freeze({ x: 0, y: 0, turn: 0, size: 1 });
@@ -35,9 +38,9 @@ export function presetPieceXformed(t: Turret, xf: PresetXform): Turret {
     out.autoCircleSize = (t.autoCircleSize ?? 25) * s;
     out.autoTurretLength = sizedLength(t.autoTurretLength ?? 10, s);
     out.autoTurretWidth = (t.autoTurretWidth ?? 25) * s;
-    if (t.look !== undefined) out.look = { ...t.look, size: t.look.size * s };
+    if (t.look !== undefined) out.look = { ...t.look, size: lookSized(t.look.size, s) };
     if (SMALL_FIX.G665 !== 0 && Array.isArray(t.autoSubTurrets) && t.autoSubTurrets.some(u => u.look !== undefined)) {
-      out.autoSubTurrets = t.autoSubTurrets.map(u => (u.look !== undefined ? { ...u, look: { ...u.look, size: u.look.size * s } } : u));
+      out.autoSubTurrets = t.autoSubTurrets.map(u => (u.look !== undefined ? { ...u, look: { ...u.look, size: lookSized(u.look.size, s) } } : u));
     }
   }
   return out;

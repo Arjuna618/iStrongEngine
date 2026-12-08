@@ -1,5 +1,5 @@
 import type { ExportFile, GameModeConfig, MapConfig, MultiAreaMapConfig } from '@/types';
-import { PORTAL_THINGS_WORDS } from '@/types';
+import { PORTAL_THINGS_WORDS, playsAsOfFile } from '@/types';
 import { MAZE_TYPE_CUSTOM, INITIAL_GAME_STATE, PORTAL_TIMING_DEFAULTS, createDefaultMapConfig, DEFAULT_MAP_CONFIG, DEFAULT_SHAPE_SPAWN_CONFIG, SHAPE_SPAWN_CONFIG_OF_BEFORE, SNAP_COUNTS } from '@/types';
 import { SHAPES_ARRAS, SHAPE_SCORES, SHAPE_SPAWN_PLAN } from './shapesSwitch';
 import { SPAWN_ZONE_MIN_SCALE, SPAWN_ZONE_MAX_SCALE, MAP_GRID_MIN, MAP_GRID_MAX_SIDE, MAP_SCALE_MIN, MAP_SCALE_MAX, clampGridSize, areaGapOf , cleanMapPaint } from './MapSystem';
@@ -25,15 +25,18 @@ import { MAX_TURRETS_PER_LIST, MAX_TURRET_GROUPS } from './turretLimits';
 import { AURA_RANGE } from '@/utils/aura';
 import { clampEventsDoc, keepZoneWords } from './mapEvents/clamp';
 import { clampTankDebuffs } from './tankDebuffs';
+import { cleanTeamRules, cleanSquads } from './teamRules';
 import { cleanHalloweenLook } from '../utils/halloween';
 import { cleanLayerOutline, cleanLayerSolid } from '../utils/layerOutline';
 import { cleanLayerPath, pathMatchesOutline } from '../utils/layerPath';
 import { cleanLayerPlace } from '../utils/canvasParts';
 import { clampGrowthRules } from './growthRules';
 import { STARTING_SCORE_MAX } from './vampirism';
+import { MODE_WORLDS, isWorldId } from './modeWorlds';
 import { cleanMagicMazeField } from './magicMaze';
-
-interface Range { min: number; max: number; fallback: number }
+import { cleanMapPool } from './mapPool';
+import { clampBotFeel } from './humanFeel';
+interface Range { min: number; max: number; fallback: number; below?: number }
 
 const CLAMP01_HARD_BOUNDS = 1;
 
@@ -51,7 +54,7 @@ function clampField(obj: any, field: string, r: Range): void {
   if (typeof v !== 'number' || !isFinite(v)) {
     obj[field] = r.fallback;
   } else {
-    if (v < r.min) obj[field] = r.min;
+    if (v < r.min) obj[field] = r.below !== undefined ? r.below : r.min;
     else if (v > r.max) obj[field] = r.max;
   }
 }
@@ -66,6 +69,8 @@ function clampFields(obj: any, ranges: Record<string, Range>): void {
   for (const k in ranges) clampField(obj, k, ranges[k]);
 }
 
+export const AUTO_BASE_KEPT_MIN = 0.01;
+
 const TURRET_RANGES: Record<string, Range> = {
   opacity:             { min: 0, max: 1, fallback: 1 },
   length:              { min: -CANVAS_EXTENT, max: CANVAS_EXTENT, fallback: 9.5 },
@@ -74,7 +79,7 @@ const TURRET_RANGES: Record<string, Range> = {
   yOffset:             { min: -CANVAS_EXTENT, max: CANVAS_EXTENT, fallback: 0   },
   autoTurretLength:    { min: -CANVAS_EXTENT, max: CANVAS_EXTENT, fallback: 7   },
   autoTurretWidth:     { min: 0,             max: CANVAS_EXTENT, fallback: 20  },
-  autoCircleSize:      { min: SMALL_FIX.R776 !== 0 ? 1 : 0, max: CANVAS_EXTENT, fallback: 25  },
+  autoCircleSize:      { min: SMALL_FIX.R776 !== 0 ? (SMALL_FIX.G948 !== 0 ? AUTO_BASE_KEPT_MIN : 1) : 0, max: CANVAS_EXTENT, fallback: 25, ...(SMALL_FIX.R776 !== 0 && SMALL_FIX.G948 !== 0 ? { below: 1 } : {}) },
 
   aspect:              { ...FREE, fallback: 1   },
   bps:                 { ...FREE, fallback: 2   },
@@ -312,6 +317,7 @@ if (!CLAMP01_HARD_BOUNDS) {
       if (!table[field]) continue;
       table[field].min = legacy[field][0];
       table[field].max = legacy[field][1];
+      table[field].below = undefined;
     }
   }
 }
@@ -355,11 +361,32 @@ function clampBodyLayer(l: any): void {
   if (l.color !== undefined && typeof l.color !== 'string') delete l.color;
 }
 
+function clampFoodShapeLook(pt: any): void {
+  const L = pt.foodShape;
+  if (!L || typeof L !== 'object' || Array.isArray(L)) { delete pt.foodShape; delete pt.foodShapeOwnLook; return; }
+  const out: any = {
+    id: typeof L.id === 'string' ? L.id.slice(0, 160) : '',
+    name: typeof L.name === 'string' ? L.name.slice(0, 160) : '',
+    sides: Number.isInteger(L.sides) && L.sides >= 3 && L.sides <= 16 ? L.sides : 0,
+    nested: Number.isInteger(L.nested) && L.nested >= 0 && L.nested <= 5 ? L.nested : 0,
+    color: typeof L.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(L.color) ? L.color : '',
+    opacity: typeof L.opacity === 'number' && isFinite(L.opacity) ? Math.min(1, Math.max(0.05, L.opacity)) : 1,
+    anim: typeof L.anim === 'string' && /^[a-z]{1,20}$/.test(L.anim) && L.anim !== 'none' ? L.anim : '',
+  };
+  const m = cmMapOf(L.colorMap);
+  if (m !== undefined) out.colorMap = m;
+  if (L.crasher === true) out.crasher = true;
+  if (typeof L.solid === 'string' && L.solid.length > 0 && L.solid.length <= 120) { out.solid = L.solid; out.sides = 0; out.nested = 0; }
+  pt.foodShape = out;
+  if (pt.foodShapeOwnLook !== undefined) pt.foodShapeOwnLook = pt.foodShapeOwnLook !== false;
+}
+
 function clampProjectileType(pt: any, layer: number = 1): void {
   if (!pt || typeof pt !== 'object') return;
   clampNullsTo(pt, PROJECTILE_TYPE_RANGES, 'fallback');
   clampFields(pt, PROJECTILE_TYPE_RANGES);
   if (SMALL_FIX.R301 !== 0 && pt.colorMap !== undefined) { const m = cmMapOf(pt.colorMap); if (m === undefined) delete pt.colorMap; else pt.colorMap = m; }
+  if (SMALL_FIX.FS426 !== 0 && pt.foodShape !== undefined) clampFoodShapeLook(pt);
   if (pt.customProjectileDesign) clampCustomProjectileDesign(pt.customProjectileDesign, layer);
   if (!roundCanNest(layer) && Array.isArray(pt.subTurrets) && pt.subTurrets.length > 0) {
     pt.subTurrets.length = 0;
@@ -405,6 +432,7 @@ function clampTurret(t: any, layer: number = 1, hops: number = 0): void {
     for (let i = 0; i < t.projectileBehaviors.length; i++) clampBehavior(t.projectileBehaviors[i]);
   }
   if (Array.isArray(t.visualLayers)) {
+    if (SMALL_FIX.G1214 !== 0) t.visualLayers = t.visualLayers.filter((r: any) => r && typeof r === 'object' && !Array.isArray(r));
     if (t.visualLayers.length > MAX_ARRAY_ROWS) t.visualLayers.length = MAX_ARRAY_ROWS;
     for (let i = 0; i < t.visualLayers.length; i++) clampVisualLayer(t.visualLayers[i]);
   }
@@ -443,6 +471,7 @@ const EXPLODE_RING_RANGES: Record<string, Range> = {
   arcDeg:   { min: 1,    max: 360,               fallback: 360 },
 };
 
+const _tildePieces = new WeakMap<object, string>();
 function clampExplode(t: any, layer: number): void {
   const ex = t.explode;
   if (ex === null || typeof ex !== 'object' || !Array.isArray(ex.rings)) { delete t.explode; return; }
@@ -463,7 +492,7 @@ function clampExplode(t: any, layer: number): void {
     }
     clampFields(r, EXPLODE_RING_RANGES);
     if (typeof r.count === 'number') r.count = Math.round(r.count);
-    if (SMALL_FIX.GH349 !== 0 && typeof r.fragment.id === 'string' && r.fragment.id.charCodeAt(0) === 126) r.fragment.id = 'piece' + r.fragment.id.replace(/^~+/, '');
+    if (SMALL_FIX.GH349 !== 0 && typeof r.fragment.id === 'string' && r.fragment.id.charCodeAt(0) === 126) { const was = r.fragment.id; r.fragment.id = 'piece' + was.replace(/^~+/, ''); if (SMALL_FIX.G1287 !== 0) _tildePieces.set(r.fragment, was); }
     clampTurret(r.fragment, layer + 1, 0);
   }
 }
@@ -1009,18 +1038,25 @@ function dedupeTankIdentities(data: any): void {
   for (const t of turrets) if (t && typeof t.id === 'string') allTurretIds.add(t.id);
   const seenTurretIds = new Set<string>();
   const splits = new Map<string, string[]>();
+  const baseRenamed = new Map<string, string>(), layerRenamed = new Map<string, string>(), numSplits = new Map<number, string[]>();
   const reserved = (id: string) => SMALL_FIX.GH349 !== 0 && id.charCodeAt(0) === 126;
   for (const t of turrets) {
     if (!t || typeof t !== 'object') continue;
     const id = typeof t.id === 'string' ? t.id : '';
+    const num = SMALL_FIX.G1286 !== 0 && typeof t.id === 'number' && Number.isFinite(t.id) ? t.id : null;
     if (id !== '' && !reserved(id) && !seenTurretIds.has(id)) { seenTurretIds.add(id); continue; }
     const fresh = mint(id !== '' && !reserved(id) ? id : 'turret', allTurretIds);
     t.id = fresh;
     if (reserved(id) && !seenTurretIds.has(id)) {
       seenTurretIds.add(id);
       if (data.primaryTurretId === id) data.primaryTurretId = fresh;
+      baseRenamed.set(id, fresh);
     }
     seenTurretIds.add(fresh);
+    if (num !== null) {
+      const l = numSplits.get(num);
+      if (l) l.push(fresh); else { numSplits.set(num, [fresh]); baseRenamed.set(String(num), fresh); if (data.primaryTurretId === num) data.primaryTurretId = fresh; }
+    }
     if (id !== '') {
       const list = splits.get(id);
       if (list) list.push(fresh); else splits.set(id, [fresh]);
@@ -1030,6 +1066,7 @@ function dedupeTankIdentities(data: any): void {
   const tankSub = SMALL_FIX.GH318 !== 0 ? new Set<string>() : null;
   const takenAll = new Set<string>();
   if (tankSub) for (const t of turrets) if (t && Array.isArray(t.autoSubTurrets)) for (const s of t.autoSubTurrets) if (s && typeof s.id === 'string') takenAll.add(s.id);
+  if (SMALL_FIX.G1227 !== 0 && tankSub) for (const t of turrets) if (t && typeof t.id === 'string') { tankSub.add(t.id); takenAll.add(t.id); }
   for (const t of turrets) {
     if (!t || !Array.isArray(t.autoSubTurrets)) continue;
     const takenSub = tankSub ? takenAll : new Set<string>();
@@ -1053,7 +1090,9 @@ function dedupeTankIdentities(data: any): void {
         if (t.primarySubTurretId === sid) t.primarySubTurretId = s.id;
         continue;
       }
+      const _n1429 = SMALL_FIX.G1429 !== 0 && typeof s.id === 'number' && Number.isFinite(s.id) ? s.id : null;
       s.id = mint(sid || 'sub', takenSub);
+      if (_n1429 !== null && t.primarySubTurretId === _n1429) t.primarySubTurretId = s.id;
       seenSub.add(s.id);
       if (tankSub) tankSub.add(s.id);
     }
@@ -1068,6 +1107,14 @@ function dedupeTankIdentities(data: any): void {
         if (added) for (const id of added) if (!l.turretIds.includes(id) && !extra.includes(id)) extra.push(id);
       }
       if (extra.length > 0) l.turretIds = [...l.turretIds, ...extra];
+    }
+  }
+  if (numSplits.size > 0) {
+    for (const l of layers) {
+      if (!l || !Array.isArray(l.turretIds)) continue;
+      const out: unknown[] = [];
+      for (const ref of l.turretIds) { const n = typeof ref === 'number' ? numSplits.get(ref) : undefined; if (n) { for (const id of n) if (!out.includes(id)) out.push(id); } else out.push(ref); }
+      l.turretIds = out;
     }
   }
   if (SMALL_FIX.G606 !== 0) {
@@ -1089,12 +1136,80 @@ function dedupeTankIdentities(data: any): void {
     if (id !== '' && !seenLayerIds.has(id) && !(id in Object.prototype)) { seenLayerIds.add(id); continue; }
     l.id = mint(id || 'layer', allLayerIds);
     seenLayerIds.add(l.id);
+    if (id !== '' && id !== 'main' && !seenLayerIds.has(id) && !layerRenamed.has(id)) layerRenamed.set(id, l.id);
+  }
+  if (SMALL_FIX.G1285 !== 0 && Array.isArray(data.turretGroups) && (baseRenamed.size > 0 || layerRenamed.size > 0)) {
+    let _kept1428: Set<string> | null = null;
+    if (SMALL_FIX.G1428 !== 0) { _kept1428 = new Set<string>(); for (const t of turrets) if (t && typeof t.id === 'string') _kept1428.add(t.id); }
+    for (const g of data.turretGroups) {
+      if (!g || typeof g !== 'object' || typeof g.scope !== 'string') continue;
+      if (g.scope.startsWith('base:')) { const o = g.scope.slice(5), n = baseRenamed.get(o); if (n !== undefined && !(_kept1428 !== null && _kept1428.has(o))) g.scope = 'base:' + n; }
+      else { const n = layerRenamed.get(g.scope); if (n !== undefined) g.scope = n; }
+    }
+  }
+  if (SMALL_FIX.G1203 !== 0) {
+    const guns = new Set<string>();
+    const pieces: any[] = [];
+    const walkGun = (t: any, depth: number): void => {
+      if (!t || typeof t !== 'object' || depth > 32) return;
+      if (typeof t.id === 'string') guns.add(t.id);
+      if (Array.isArray(t.autoSubTurrets)) for (const s of t.autoSubTurrets) walkGun(s, depth + 1);
+      walkRings(t, depth + 1);
+    };
+    const walkRings = (t: any, depth: number): void => {
+      const rings = t && t.explode && Array.isArray(t.explode.rings) ? t.explode.rings : null;
+      if (!rings || depth > 32) return;
+      for (const r of rings) {
+        const f = r && r.fragment;
+        if (!f || typeof f !== 'object') continue;
+        pieces.push(f);
+        walkRings(f, depth + 1);
+        if (Array.isArray(f.autoSubTurrets)) for (const s of f.autoSubTurrets) walkGun(s, depth + 1);
+      }
+    };
+    for (const t of turrets) walkGun(t, 0);
+    const taken = new Set<string>(guns);
+    for (const f of pieces) if (typeof f.id === 'string') taken.add(f.id);
+    const renamed = new Map<string, string>();
+    for (const f of pieces) {
+      if (typeof f.id !== 'string' || !guns.has(f.id)) continue;
+      let n = renamed.get(f.id);
+      if (n === undefined) { n = mint('piece_' + f.id, taken); renamed.set(f.id, n); }
+      f.id = n;
+    }
+  }
+  separateTildePieces(data);
+}
+
+function separateTildePieces(data: any): void {
+  if (SMALL_FIX.G1287 === 0) return;
+  const turrets: any[] = Array.isArray(data.turrets) ? data.turrets : [];
+  const taken = new Set<string>();
+  const byWas = new Map<string, any[]>();
+  const seen = new Set<any>();
+  const walk = (t: any, depth: number): void => {
+    if (!t || typeof t !== 'object' || depth > 32 || seen.has(t)) return;
+    seen.add(t);
+    if (typeof t.id === 'string') { const was = _tildePieces.get(t); if (was === undefined) taken.add(t.id); else { const l = byWas.get(was); if (l) l.push(t); else byWas.set(was, [t]); } }
+    if (Array.isArray(t.autoSubTurrets)) for (const s of t.autoSubTurrets) walk(s, depth + 1);
+    const rings = t.explode && Array.isArray(t.explode.rings) ? t.explode.rings : null;
+    if (rings) for (const r of rings) if (r && r.fragment) walk(r.fragment, depth + 1);
+  };
+  for (const t of turrets) walk(t, 0);
+  for (const list of byWas.values()) {
+    const id = list[0].id;
+    if (!taken.has(id)) { taken.add(id); continue; }
+    let n = 2, fresh = id + '_' + n;
+    while (taken.has(fresh)) { n++; fresh = id + '_' + n; }
+    taken.add(fresh);
+    for (const f of list) f.id = fresh;
   }
 }
 
 export function clampTankConfig(data: any): void {
   if (!data || typeof data !== 'object') return;
   clampFields(data, TANK_CONFIG_RANGES);
+  if (SMALL_FIX.G1219 !== 0 && (typeof data.tankSize !== 'number' || !Number.isFinite(data.tankSize))) data.tankSize = INITIAL_GAME_STATE.tankSize;
   if (data.turrets !== undefined && !Array.isArray(data.turrets)) delete data.turrets;
   if (data.bodyLayers !== undefined && !Array.isArray(data.bodyLayers)) delete data.bodyLayers;
   if (data.turretGroups !== undefined && !Array.isArray(data.turretGroups)) delete data.turretGroups;
@@ -1128,6 +1243,13 @@ function clampMultiAreaMapConfig(data: any): void {
   {
     const seenAreaIds = new Set<string>();
     const allAreaIds = new Set<string>(data.areas.map((a: any) => a.id));
+    if (SMALL_FIX.G1218 !== 0) {
+      for (const a of data.areas) {
+        const mc = a.mapConfig;
+        if (Array.isArray(mc.portalLinks)) for (const l of mc.portalLinks) if (l && typeof l.destinationAreaId === 'string') allAreaIds.add(l.destinationAreaId);
+        if (Array.isArray(mc.portalKinds)) for (const r of mc.portalKinds) if (r && typeof r.exitAreaId === 'string' && r.exitAreaId !== '') allAreaIds.add(r.exitAreaId);
+      }
+    }
     for (let i = 0; i < data.areas.length; i++) {
       const area = data.areas[i];
       if (area.id !== '' && !seenAreaIds.has(area.id)) { seenAreaIds.add(area.id); continue; }
@@ -1142,7 +1264,15 @@ function clampMultiAreaMapConfig(data: any): void {
   let portalRemaps: Map<string, Map<number, number>> | null = null;
   for (let i = 0; i < data.areas.length; i++) {
     const area = data.areas[i];
+    if (SMALL_FIX.G1217 !== 0) for (const k of Object.keys(AREA_CONFIG_RANGES)) if (area[k] === null) delete area[k];
     clampFields(area, AREA_CONFIG_RANGES);
+    if (SMALL_FIX.G1432B !== 0 && area.spawnRate === undefined) area.spawnRate = 50;
+    if (SMALL_FIX.G1216 !== 0 && area.botSpawnWeightByTeam !== undefined) {
+      const t = area.botSpawnWeightByTeam;
+      if (!t || typeof t !== 'object' || Array.isArray(t)) delete area.botSpawnWeightByTeam;
+      else for (const k of Object.keys(t)) if (typeof t[k] !== 'number' || !Number.isFinite(t[k])) delete t[k];
+    }
+    if (SMALL_FIX.G1216 !== 0 && area.botSpawnWeight !== undefined && (typeof area.botSpawnWeight !== 'number' || !Number.isFinite(area.botSpawnWeight))) delete area.botSpawnWeight;
     const remap = clampMapConfig(area.mapConfig);
     if (remap) (portalRemaps ??= new Map()).set(area.id, remap);
     if (area.shapeSpawnConfig !== undefined
@@ -1150,6 +1280,7 @@ function clampMultiAreaMapConfig(data: any): void {
       delete area.shapeSpawnConfig;
     }
     if (typeof area.name !== 'string') area.name = area.mapConfig.name;
+    if (SMALL_FIX.G1432 !== 0 && !area.shapeSpawnConfig) area.shapeSpawnConfig = DEFAULT_SHAPE_SPAWN_CONFIG();
     if (area.shapeSpawnConfig) clampShapeSpawnConfig(area.shapeSpawnConfig);
     if (area.gapBefore !== undefined) {
       if (typeof area.gapBefore === 'number' && Number.isFinite(area.gapBefore)) area.gapBefore = areaGapOf(area);
@@ -1288,10 +1419,13 @@ function evenOtherColours(part: any, depth: number): void {
 }
 
 function clampModeOfFile(c: GameModeConfig): void {
+  const _pa1275 = playsAsOfFile(c);
   c.mode = (SMALL_FIX.GH612 !== 0 && c.mode === 'sandbox') ? 'sandbox' : 'scripted';
+  if (_pa1275 && c.mode === 'scripted') c.playsAs = _pa1275; else delete c.playsAs;
   delete c.preset;
   delete c.overlay;
-  c.teams = Math.max(2, Math.min(4, Math.round(Number(c.teams)) || 2));
+  const _lo107 = SMALL_FIX.CH107B !== 0 && isWorldId(c.world) && MODE_WORLDS[c.world].teams === 1 ? 1 : 2;
+  c.teams = Math.max(_lo107, Math.min(4, Math.round(Number(c.teams)) || 2));
   c.playerTeam = Math.max(1, Math.min(4, Math.round(Number(c.playerTeam)) || 1));
   c.levelCap = Math.max(1, Math.min(SMALL_FIX.R994 !== 0 ? LEVEL_LIMIT : 1000, Math.round(Number(c.levelCap)) || 45));
   c.growth = c.growth === true;
@@ -1300,6 +1434,30 @@ function clampModeOfFile(c: GameModeConfig): void {
   if (c.tankDebuffs !== undefined) { const d = clampTankDebuffs(c.tankDebuffs); if (d) c.tankDebuffs = d; else delete c.tankDebuffs; }
   if (c.halloween !== undefined) { const h = cleanHalloweenLook(c.halloween); if (h) c.halloween = h; else delete c.halloween; }
   if (c.vampirism !== true) delete c.vampirism;
+  if (SMALL_FIX.G1276 !== 0) {
+    if (c.teamRules !== undefined) { const t = cleanTeamRules(c.teamRules); if (t) c.teamRules = t; else delete c.teamRules; }
+    if (c.squads !== undefined) { const q = cleanSquads(c.squads); if (q) c.squads = q; else delete c.squads; }
+  }
+  if (SMALL_FIX.CH070 !== 0) {
+    if (c.mapPool !== undefined) { const p = cleanMapPool(c.mapPool); if (p) c.mapPool = p; else delete c.mapPool; }
+    if (c.stopChances !== undefined) {
+      if (Array.isArray(c.stopChances)) c.stopChances = (c.stopChances as unknown[]).slice(0, 4).map((v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0));
+      else delete c.stopChances;
+    }
+    if (c.world !== undefined && typeof c.world !== 'string') delete c.world;
+    if (c.botFeel !== undefined) { const b = clampBotFeel(c.botFeel); if (b) c.botFeel = b; else delete c.botFeel; }
+  }
+  if (SMALL_FIX.CH070B !== 0) {
+    const o = c as unknown as Record<string, unknown>;
+    for (const [k, lo, hi, int] of [['growthMaxMultiplier', 1, 1000, false], ['growthPerLevel', 0, 1000, false], ['growthStartLevel', 0, 1000, false],
+      ['growthLevelsPerSp', 1, 100, true], ['botPortalRethinkS', 0, 600, false], ['botPortalRestMin', 0.5, 60, false]] as const) {
+      const v = o[k];
+      if (v === undefined) continue;
+      if (typeof v !== 'number' || !Number.isFinite(v)) { delete o[k]; continue; }
+      const r = int ? Math.round(v) : v;
+      o[k] = r < lo ? lo : r > hi ? hi : r;
+    }
+  }
   if (c.startingScore !== undefined) { const v = Math.round(Number(c.startingScore)); if (Number.isFinite(v) && v > 0) c.startingScore = Math.min(STARTING_SCORE_MAX, v); else delete c.startingScore; }
   if (c.growthModel !== undefined && c.growthModel !== 'simple' && c.growthModel !== 'rules') delete c.growthModel;
   if (c.growthRules !== undefined) { const r = clampGrowthRules(c.growthRules); if (r) c.growthRules = r; else delete c.growthRules; }

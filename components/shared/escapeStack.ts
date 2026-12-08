@@ -63,3 +63,10 @@ export function pressEscapeOwner(): boolean {
 export function escapeIsOwned(): boolean {
   return stack.length > 0;
 }
+
+export function keyForAnotherWindow(target: EventTarget | null, mine: Element | null): boolean {
+  const t = target as Element | null;
+  const win = t !== null && typeof t.closest === 'function' ? t.closest('[aria-modal="true"]') : null;
+  if (win !== null && win !== mine) return true;
+  return typeof document !== 'undefined' && document.querySelector('[role="alertdialog"][aria-modal="true"]') !== null;
+}

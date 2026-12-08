@@ -1,3 +1,4 @@
+import { useSettingUndo } from '../kit/settingUndo';
 import React, { useMemo } from 'react';
 import { ColorPicker } from './ColorPicker';
 import { CustomSelect } from './CustomSelect';
@@ -22,6 +23,7 @@ interface RowProps extends Props {
 }
 
 export const ColorMapControl: React.FC<RowProps> = ({ value, use, onChange, normalize, label, help, fixed }) => {
+  const change = useSettingUndo(value, onChange);
   const dark = isGameDark();
   const options = useMemo(() => cmfOptions(dark, use), [dark, use]);
   const locked = fixed != null;
@@ -34,7 +36,7 @@ export const ColorMapControl: React.FC<RowProps> = ({ value, use, onChange, norm
           <SwapInPlace swapKey={locked}>
             <div className={`flex items-center gap-2${locked ? ' k-row-disabled' : ''}`}>
               <span className="text-xs font-mono text-[var(--text-tertiary)]">{shown}</span>
-              <ColorPicker value={shown} onChange={(c) => onChange(cmfPickColor(value, normalize ? normalize(c) : c))} />
+              <ColorPicker value={shown} onChange={(c) => change(cmfPickColor(value, normalize ? normalize(c) : c))} />
             </div>
           </SwapInPlace>
         </Fade>
@@ -42,7 +44,8 @@ export const ColorMapControl: React.FC<RowProps> = ({ value, use, onChange, norm
       <Collapse open={named} gapPx={6} reveal="self">
         <CustomSelect
           value={String(cmfSlot(value))}
-          onChange={(v) => onChange(cmfPickName(value, Number(v), use))}
+          onChange={(v) => change(cmfPickName(value, Number(v), use))}
+          noUndo
           options={options}
           className="w-full"
         />

@@ -64,7 +64,7 @@ class Stream {
   spread = 0; spreadN = 0; spreadA0 = 0;
 }
 
-interface StatusRow { status: number; body: MevBody; id: string; until: number; row: number; }
+interface StatusRow { status: number; body: MevBody; id: string; until: number; row: number; aUntil: number; oUntil: number; }
 interface StayClock { stay: number; body: MevBody; id: string; ms: number; fired: boolean; repeats: number; inside: boolean; }
 interface QueuedStart { rule: number; subject: MevBody | null; subjectId: string; other: MevBody | null; otherId: string; otherSide: string; x: number; y: number; depth: number; wave: number; num: number; key: number; row: number;
   parent?: number; parentGen?: number; args?: number[] | null; skip?: number; scene?: Scene | null;
@@ -252,6 +252,18 @@ export class MapEventsVM implements NumCtx {
     this.refLookup = (d, id) => p.refIds.get(d * stride + id);
   }
 
+  mcRevive(): void {
+    for (const d of KINDS) {
+      this.runFn[d.op!] = d.run as never;
+      this.testFn[d.op!] = d.test as never;
+      this.matchFn[d.op!] = d.match;
+    }
+    const p = this.p, stride = refStride();
+    this.refLookup = (d, id) => p.refIds.get(d * stride + id);
+    this.rollCtx.readRef = (id) => this.readRef(id);
+    (this as unknown as { freeOrderIdx: (ft: { b: MevBody; id: string; tags: number[]; dead: boolean }) => void }).freeOrderIdx = (ft) => this._freeOrderIdx(ft);
+  }
+
   private blankReq(): SpawnReq {
     return { typeIdx: -1, formIdx: 0, tank: '', x: 0, y: 0, angle: 0, team: '', camp: 'none', bossTier: false, colourUse: 'file', colourSlot: 0, size: 0, sizeFactor: 1, name: '', showName: null,
       stands: false, canDie: true, seenByBots: true, onLeaderboard: true, onMinimap: true, minimapAll: false, countsAsKill: true, inWalls: false, score: 0, worthNothing: false, killLine: '', brain: 'full', orderIdx: -1, sight: 0,
@@ -427,6 +439,7 @@ export class MapEventsVM implements NumCtx {
     const d = this.numOfPlan(i, c.startDelayOff);
     this.pPhase[i] = PH_DELAY;
     this.pNextAt[i] = now + (Number.isFinite(d) ? d * 1000 : 0);
+    if (SMALL_FIX.G1210 !== 0 && this.pPausedAt[i] >= 0) this.pPausedAt[i] = now;
   }
 
   step(now: number, dtMs: number): void {
@@ -1102,7 +1115,18 @@ export class MapEventsVM implements NumCtx {
     const none = this.code[ip + 2] === 1;
     const o = this.fOther[f];
     if (!this.fOtherId[f]) return none;
-    return this.testBody(this.code[ip + 1], o && this.host.isLive(o, this.fOtherId[f]) ? o : null, this.killerRowOf(f));
+    const live = o && this.host.isLive(o, this.fOtherId[f]) ? o : null;
+    if (SMALL_FIX.G1091 !== 0 && live === null && this.fOtherSide[f] !== '') return this.testGoneBody(this.code[ip + 1], this.fOtherSide[f], this.killerRowOf(f));
+    return this.testBody(this.code[ip + 1], live, this.killerRowOf(f));
+  }
+  private testGoneBody(test: number, side: string, row: number): boolean {
+    const c = this.p.tests[test];
+    if (c.types.length > 0 && (row < 0 || !c.types.includes(this.bType[row]))) return false;
+    if (c.forms.length > 0 && (row < 0 || !c.forms.includes(this.bForm[row]))) return false;
+    if (c.tags.length > 0 && !(row >= 0 && this.rowHasAnyTag(row, c.tags))) return false;
+    if (c.groups.length > 0 && (row < 0 || !c.groups.includes(this.bGroup[row]))) return false;
+    if (c.tanks.length > 0 || c.colours.length > 0 || c.boss >= 0 || c.player >= 0) return false;
+    return c.teams.length === 0 || c.teams.includes(side);
   }
   private killerRowOf(f: number): number {
     const o = this.fOther[f];
@@ -1813,10 +1837,15 @@ export class MapEventsVM implements NumCtx {
       if (this.drawInZone(z, this.ruleRng[this.fRule[f]], 'random')) { r.x = this.px; r.y = this.py; }
     }
     if (!this.host.spotFree(r.x, r.y, r, 0, 0, r.placed && link.among.length === 0)) {
-      this.guard(`"${t.name}" cannot change here: this spot would hurt what it becomes. It waits a second.`, this.fRule[f]);
-      this.fPc[f] = ip;
-      this.pushWake(f, now + 1000);
-      return WAIT;
+      let home = false;
+      if (SMALL_FIX.R1169 !== 0 && sl && sl.placed && sl.spots.length === 0 && link.among.length === 0 && (sl.x !== r.x || sl.y !== r.y)
+        && this.host.spotFree(sl.x, sl.y, r, 0, 0, true)) { r.x = sl.x; r.y = sl.y; home = true; }
+      if (!home) {
+        this.guard(`"${t.name}" cannot change here: this spot would hurt what it becomes. It waits a second.`, this.fRule[f]);
+        this.fPc[f] = ip;
+        this.pushWake(f, now + 1000);
+        return WAIT;
+      }
     }
     r.name = this.drawName(type, row, sl ? sl.name : '');
     const b = this.host.spawnTank(r);
@@ -2087,14 +2116,22 @@ export class MapEventsVM implements NumCtx {
     const secs = st.secondsOff >= 0 ? (f >= 0 ? this.numOf(f, st.secondsOff) : this.numOwned(st.secondsOff, OWN_STATUS, SMALL_FIX.GH366 ? st.doc : 0, st.id)) : Infinity;
     if (!(secs > 0)) return;
     const until = secs === Infinity ? Infinity : this.now + secs * 1000;
+    const ar = SMALL_FIX.G1014 !== 0 && f >= 0 && this.p.rules[this.fRule[f]].areaSt === 1;
     for (const rowS of this.statuses) {
       if (rowS.status === si && rowS.id === id) {
+        if (SMALL_FIX.G1014 !== 0) {
+          const cur = ar ? rowS.aUntil : rowS.oUntil;
+          const nu = cur < 0 || st.stack === 0 ? until : st.stack === 1 ? (cur === Infinity || until === Infinity ? Infinity : cur + secs * 1000) : cur;
+          if (ar) rowS.aUntil = nu; else rowS.oUntil = nu;
+          rowS.until = rowS.aUntil > rowS.oUntil ? rowS.aUntil : rowS.oUntil;
+          return;
+        }
         if (st.stack === 0) rowS.until = until;
         else if (st.stack === 1) rowS.until = rowS.until === Infinity || until === Infinity ? Infinity : rowS.until + secs * 1000;
         return;
       }
     }
-    this.statuses.push({ status: si, body: b, id, until, row });
+    this.statuses.push({ status: si, body: b, id, until, row, aUntil: ar ? until : -1, oUntil: ar ? -1 : until });
     this.statusEffects(si, b, row, true);
   }
   private statusEffects(si: number, b: MevBody, row: number, on: boolean, relay = false, dying = false): void {
@@ -2161,12 +2198,14 @@ export class MapEventsVM implements NumCtx {
   }
   private statusesOnTankChange(row: number, b: MevBody): void {
     const list = this.statuses;
+    const inOrder = SMALL_FIX.G1292 !== 0;
     for (let i = list.length - 1; i >= 0; i--) {
       const s = list[i];
       if (s.body !== b) continue;
       if (this.p.statuses[s.status].endsOnTankChange) { this.statusEffects(s.status, b, row, false); list.splice(i, 1); if (SMALL_FIX.GH360) this.relayKinds(s.status, b, s.id); }
-      else this.statusEffects(s.status, b, row, true, true);
+      else if (!inOrder) this.statusEffects(s.status, b, row, true, true);
     }
+    if (inOrder) for (let i = 0; i < list.length; i++) { const s = list[i]; if (s.body === b) this.statusEffects(s.status, b, row, true, true); }
   }
   private relayKinds(si: number, b: MevBody, id: string): void {
     const gone = this.p.statuses[si].effects;
@@ -2213,10 +2252,15 @@ export class MapEventsVM implements NumCtx {
     const tg = this.p.targets[ti];
     if (tg && (tg.w === 'type' || tg.w === 'tag')) this.persistStatus = this.persistStatus.filter(q => !(q.status === si && q.type === (tg.w === 'type' ? tg.idx : -1) && q.tag === (tg.w === 'tag' ? tg.idx : -1)));
     this.eachTarget(f, ti);
+    const ar = SMALL_FIX.G1014 !== 0 && f >= 0 && this.p.rules[this.fRule[f]].areaSt === 2;
     for (let i = 0; i < this.tn; i++) {
       const id = this.tId[i];
       const list = this.statuses;
       for (let j = list.length - 1; j >= 0; j--) {
+        if (ar && list[j].status === si && list[j].id === id) {
+          if (list[j].aUntil < 0) continue;
+          if (list[j].oUntil > this.now) { list[j].aUntil = -1; list[j].until = list[j].oUntil; continue; }
+        }
         if (list[j].status === si && list[j].id === id) { const body = list[j].body; this.statusEffects(si, body, list[j].row, false); list.splice(j, 1); if (SMALL_FIX.GH360) this.relayKinds(si, body, id); }
       }
     }
@@ -2759,11 +2803,12 @@ export class MapEventsVM implements NumCtx {
   }
   private tagFreeB: MevBody[][] = [];
   private tagFreeId: string[][] = [];
-  private readonly freeOrderIdx = (ft: { b: MevBody; id: string; tags: number[]; dead: boolean }): void => {
+  private readonly freeOrderIdx = (ft: { b: MevBody; id: string; tags: number[]; dead: boolean }): void => this._freeOrderIdx(ft);
+  private _freeOrderIdx(ft: { b: MevBody; id: string; tags: number[]; dead: boolean }): void {
     if (ft.dead) return;
     const used = this.orderTags;
     for (let k = 0; k < used.length; k++) if (ft.tags.includes(used[k])) { this.tagFreeB[used[k]].push(ft.b); this.tagFreeId[used[k]].push(ft.id); }
-  };
+  }
   orderVal(o: number, which: number): number { return this.orderVals.length > o * 4 + which ? this.orderVals[o * 4 + which] : (which === 1 ? 1 : 0); }
   nearestOfTag(tag: number, x: number, y: number, self: MevBody): boolean {
     const rows = tag >= 0 ? this.tagRows[tag] : undefined;
@@ -2874,18 +2919,18 @@ export class MapEventsVM implements NumCtx {
     if (v >= 0) return isShapeThing(this.p.tanks[v]);
     const pick = this.p.tankPicks[-v - 1];
     if (!pick || pick.list.length === 0) return false;
-    for (let i = 0; i < pick.list.length; i++) if (!isShapeThing(pick.list[i].word)) return false;
+    for (let i = 0; i < pick.list.length; i++) if (!isShapeThing(pick.list[i].word) && (SMALL_FIX.G1027 === 0 || drawable(pick.list, i))) return false;
     return true;
   }
   private designAliveOfCard(c: CCard): boolean {
-    if (c.typeIdx < 0) return false;
+    if (c.typeIdx < 0) return SMALL_FIX.G1026 !== 0 && c.shape !== '' ? (this.designCount.get(SHAPE_CARD_KEY + c.shape) ?? 0) > 0 : false;
     const t = this.p.types[c.typeIdx];
     if (SMALL_FIX.GH517 && t.slot >= 0) {
       const v = this.slotTank[this.p.slots[t.slot].base];
       if (v >= 0) return (this.designCount.get(this.p.tanks[v]) ?? 0) > 0;
       const pick = this.p.tankPicks[-v - 1];
       if (!pick) return false;
-      for (let i = 0; i < pick.list.length; i++) if ((this.designCount.get(pick.list[i].word) ?? 0) > 0) return true;
+      for (let i = 0; i < pick.list.length; i++) if ((SMALL_FIX.G1027 === 0 || drawable(pick.list, i)) && (this.designCount.get(pick.list[i].word) ?? 0) > 0) return true;
       return false;
     }
     const tank = this.p.forms[t.forms[0]]?.def.tank;
@@ -2956,7 +3001,7 @@ export class MapEventsVM implements NumCtx {
     if (isShape) {
       b = this.host.spawnShape(card.shape, this.px, this.py, sizeF, this.pArea);
       if (!b) return BIRTH_GONE;
-      this.registerBody(b, -1, -1, -1, s.group, -1, s.spawner, '', '', s.tags.length > 0 ? s.tags.slice() : null, false);
+      this.registerBody(b, -1, -1, -1, s.group, -1, s.spawner, '', SMALL_FIX.G1026 !== 0 ? SHAPE_CARD_KEY + card.shape : '', s.tags.length > 0 ? s.tags.slice() : null, false);
     } else {
       const r = this.req;
       r.x = this.px; r.y = this.py; r.areaIdx = this.pArea;
@@ -3427,6 +3472,7 @@ export class MapEventsVM implements NumCtx {
     this.pWave[i] = n;
     if (this.pPhase[i] === PH_RUNNING) {
       this.pPhase[i] = PH_BREAK; this.pNextAt[i] = this.now;
+      if (SMALL_FIX.G1208 !== 0 && SMALL_FIX.G887 !== 0 && this.pPausedAt[i] >= 0) { const held = this.now - this.pPausedAt[i]; for (const s of this.streams) if (s.plan === i) s.next += held; }
       if (SMALL_FIX.G887 !== 0 && this.pPausedAt[i] >= 0) this.pPausedAt[i] = this.now;
     }
   }
@@ -3436,6 +3482,7 @@ export class MapEventsVM implements NumCtx {
     if (this.p.plans[i].off || ph === PH_DONE || ph === PH_STOPPED || !(n >= 1)) return '';
     const last = this.p.plans[i].def.last;
     if (typeof last === 'number' && n > last) return 'past';
+    if (SMALL_FIX.G1209 !== 0 && typeof last === 'number' && this.pWave[i] >= last) return 'past';
     this.pPick[i] = n;
     return ph === PH_RUNNING ? 'next' : 'after';
   }
@@ -3735,6 +3782,13 @@ function cmpOp(op: number, a: number, b: number): boolean {
 function g32(a: Int32Array, n: number): Int32Array { const o = new Int32Array(n); o.set(a); return o; }
 function g8(a: Uint8Array, n: number): Uint8Array { const o = new Uint8Array(n); o.set(a); return o; }
 function g64(a: Float64Array, n: number): Float64Array { const o = new Float64Array(n); o.set(a); return o; }
+const SHAPE_CARD_KEY = '\u0000shape:';
+function drawable(list: readonly { word: string; weight: number }[], i: number): boolean {
+  if (list[i].weight > 0) return true;
+  if (i !== 0) return false;
+  for (const e of list) if (e.weight > 0) return false;
+  return true;
+}
 function weightedWord(list: readonly { word: string; weight: number }[], rng: Sfc32): string {
   let total = 0;
   for (const e of list) total += e.weight;
@@ -3750,3 +3804,4 @@ function samePickList(a: readonly { word: string; weight: number }[], b: readonl
   for (let i = 0; i < a.length; i++) if (a[i].word !== b[i].word || a[i].weight !== b[i].weight) return false;
   return true;
 }
+export { Stream };

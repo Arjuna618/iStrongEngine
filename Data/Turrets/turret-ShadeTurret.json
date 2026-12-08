@@ -51,7 +51,7 @@
           "useMuzzleSize": true,
           "color": "inherit",
           "useTankColor": true,
-          "maxAlive": 2,
+          "maxAlive": 0,
           "lifetime": 0,
           "dieAtRange": false,
           "motionType": "chase",

@@ -30,12 +30,13 @@ export function buildPresetWorld(preset: string | undefined, mode?: { world?: st
 }
 
 const _shipped = new Map<string, PresetWorld | null>();
+export function shippedCacheSize(): number { return _shipped.size; }
 export function shippedFormOf(doc: MapEventsDoc | undefined, list: 'rules' | 'types' | 'plans', id: number, mode?: { world?: string; teams?: number }): unknown {
   const word = doc?.meta?.shipped;
   if (!word) return undefined;
   const key = SMALL_FIX.G732 !== 0 && mode ? word + '|' + (mode.world ?? '') + '|' + (mode.teams ?? '') : word;
   let w = _shipped.get(key);
-  if (w === undefined) { w = buildPresetWorld(word, mode); _shipped.set(key, w); }
+  if (w === undefined) { w = buildPresetWorld(word, mode); if (w !== null || SMALL_FIX.G1052 === 0) _shipped.set(key, w); }
   const was = (w?.events[list] as { id: number }[] | undefined)?.find(x => x.id === id);
   const now = (doc[list] as { id: number }[] | undefined)?.find(x => x.id === id);
   return was && JSON.stringify(was) !== JSON.stringify(now) ? was : undefined;

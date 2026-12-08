@@ -62,6 +62,8 @@ interface Props {
   onSetCircleSpinDirection?: (v: 1 | -1) => void;
   onToggleHealer?: (v: boolean) => void;
   onToggleAutoCircleHealer?: (v: boolean) => void;
+  autoCircleHealsOnly?: boolean;
+  onToggleAutoCircleHealsOnly?: (v: boolean) => void;
   onToggleCircleFixed?: (v: boolean) => void;
 
   useCustomAimDirection?: boolean;
@@ -74,6 +76,7 @@ interface Props {
 
   canMakePrimary: boolean;
   onMakePrimary: () => void;
+  primaryTip?: string;
   onUndoLast?: () => void;
   canUndoLast?: boolean;
 
@@ -148,6 +151,8 @@ export const TurretActionBar: React.FC<Props> = ({
   onSetCircleSpinSpeed,
   onSetCircleSpinDirection,
   onToggleAutoCircleHealer,
+  autoCircleHealsOnly,
+  onToggleAutoCircleHealsOnly,
   onToggleCircleFixed,
   useCustomAimDirection,
   onToggleCustomAimDirection,
@@ -157,6 +162,7 @@ export const TurretActionBar: React.FC<Props> = ({
   onSetCameraZoomDistance,
   canMakePrimary,
   onMakePrimary,
+  primaryTip,
   onUndoLast,
   canUndoLast,
   inheritMode,
@@ -183,7 +189,7 @@ export const TurretActionBar: React.FC<Props> = ({
     );
 
     case 'primary': return (
-      <ButtonTooltip text="Sets this turret as the mouse aiming reference.">
+      <ButtonTooltip text={primaryTip ?? 'Sets this turret as the mouse aiming reference.'}>
         <Button size="sm" block icon={<MousePointer2 size={14} />} onClick={onMakePrimary} disabled={!canMakePrimary}>Make Primary</Button>
       </ButtonTooltip>
     );
@@ -249,6 +255,12 @@ export const TurretActionBar: React.FC<Props> = ({
       {!hideHealerToggle && onToggleAutoCircleHealer && (
         <ToggleRow label="Healer" description="Its turrets heal teammates." help="Shows red cross. All mounted turrets heal teammates."
           checked={autoCircleHealer ?? false} onChange={onToggleAutoCircleHealer} />
+      )}
+      {!hideHealerToggle && onToggleAutoCircleHealsOnly && (
+        <Reveal when={autoCircleHealer === true}>
+          <ToggleRow label="Heals Only" description="Never hurts enemies or shapes." help="On: its bullets pass through enemies and food shapes and only heal friends, and what aims by itself (auto turrets, drones, minions) aims only at friends who need healing. Off: its bullets are real bullets that also heal friends."
+            checked={autoCircleHealsOnly !== false} onChange={onToggleAutoCircleHealsOnly} />
+        </Reveal>
       )}
       {onPatchAura && (<>
         <ToggleRow label="Aura" description="Hurts or heals inside a ring." help="A ring around this base that hurts or heals what stands inside it. It appears after the grace period."

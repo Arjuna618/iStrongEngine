@@ -4192,7 +4192,7 @@
               "color": "inherit",
               "customProjectileDesign": null,
               "density": 1,
-              "dieAtRange": true,
+              "dieAtRange": false,
               "facingType": "smoothWithMotion",
               "friction": 0,
               "growRate": 1,

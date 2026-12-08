@@ -5,7 +5,7 @@ import { usePanelMemory, isOneOf } from './kit/panelMemory';
 import { GameLogic, GRID_SPACING } from '../game/GameLogic';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import { sameProjectUndo } from './shared/sameProjectUndo';
-import { isPortalMode } from '../types';
+import { isPortalMode, teamToolsMode } from '../types';
 import { MapConfig, createDefaultMapConfig, ExportFile, LibraryItem, MultiAreaMapConfig, AreaConfig, createDefaultArea, PortalLinkConfig, PortalLevelConfig, DEFAULT_SHAPE_SPAWN_CONFIG, SpawnZoneScale, TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, TEAM_NAMES, MAZE_TYPE_CUSTOM, type CustomMapData } from '../types';
 import { isTeamModeId } from '../game/gameModeRegistry';
 import { MAZE_TYPE_NAMES, MAZE_EROSION_RANGES, MAZE_NATIVE_GRID, MAZE_MIN_GRID, mazeTypeIgnoresErosion, MAZE_EROSION_SLIDER_START } from '../game/MazeGenerator';
@@ -13,7 +13,7 @@ import { computeMapDimensions, gridCellsYOf, areaGapOf, AREA_GAP_MIN, AREA_GAP_M
 import {
   isCustomMap, touchesMapGeneration, cancelMapEditInteraction, clearMapEditSelection,
   MAP_CONFIG_NON_GENERATION_KEYS, handEditsDropFor, gridResizeShift, firstFreeName, changedOfPartial, mapHasHandWork, firstAreaAfterToggle,
-  editZones, editPortals, findPortalConflictsAtScale, rockSizeLimits, findPlacedPortal,
+  editZones, editPortals, findPortalConflictsAtScale, rockSizeLimits, findPlacedPortal, buildOwnsSeedBox,
 } from '../game/MapEditor';
 import { PortalPanel } from './shared/PortalPanel';
 import { PLACED_PORTALS } from '../game/placedPortalsSwitch';
@@ -56,6 +56,7 @@ const AREA_ROW_H = 31;
 const AREA_ROWS = 8;
 import { Shuffle, Copy, Download, Upload, Trash2, Play, Plus, Layers, SlidersHorizontal, Pencil, HdGlobalRefresh, HdSphere, HdFileManagement, HdDashboardSquareAdd, HdInboxDownload, HdPaintBrush04, HdMapFile } from './ui/icons';
 import { DataRegistry } from '../game/DataRegistry';
+import { importNameClashWords } from '../game/ShapeRegistry';
 import { importChangedNotice, PUMPKIN_ROCKS_ONLY_TIP } from './shared/labels';
 import { useToast } from './ui/Toast';
 import { ScrollArea } from './ui/ScrollArea';
@@ -64,7 +65,8 @@ import { MagicMazeSettings } from './MagicMazeSettings';
 import { MAGIC_MAZE_TYPE } from '../game/magicMaze';
 import { fireTip } from '../utils/tips';
 import { useMenuScale } from '../utils/useMenuScale';
-import { headerIcon, Segmented, Chip, RowLabel, Group } from './kit/kit';
+import { headerIcon, Segmented, Chip, RowLabel, Group, TextField } from './kit/kit';
+import { UndoText } from './kit/settingUndo';
 import { ConfirmDialog } from './kit/Modal';
 
 interface Props {
@@ -91,7 +93,7 @@ function BotSpawnAreasSection({ logic, multiArea, forceRender }: {
   forceRender: React.Dispatch<React.SetStateAction<number>>;
 }) {
   const gm = logic.state.gameModeConfig;
-  const advancedAvailable = isTeamModeId(gm.mode) && (gm.teams ?? 0) > 1;
+  const advancedAvailable = isTeamModeId(teamToolsMode(gm)) && (gm.teams ?? 0) > 1;
   const mode = (multiArea.botSpawnMode === 'advanced' && advancedAvailable) ? 'advanced' : 'simple';
   const teamCount = Math.max(2, Math.min(4, gm.teams ?? 2));
   const [teamIdx, setTeamIdx] = usePanelMemory('map.botTeam', 0, v => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 4);
@@ -192,6 +194,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
     setIsRegenerating(true);
     logic.centerMapForRegeneration();
 
+    const askedSeed = logic.state.mapConfig.seed;
     const applied = await logic.regenerateMapAsync();
 
     if (thisRegen !== regenCountRef.current) return;
@@ -202,6 +205,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
     if (!applied) return;
 
     if (isMultiArea) return;
+    if (!buildOwnsSeedBox(askedSeed, logic.state.mapConfig.seed)) return;
 
     const ms = logic.mapState;
     if (!ms) return;
@@ -230,7 +234,9 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
     me.rockSize = Math.min(lim.max, Math.max(lim.min, me.rockSize * (newScale / prev)));
   }, [logic, config.mapScale]);
 
+  const _cfgOfRender = config;
   const updateConfig = useCallback((partial: Partial<MapConfig>) => {
+    const config = SMALL_FIX.G1181 !== 0 && !activeArea ? logic.state.mapConfig : _cfgOfRender;
     { const left = changedOfPartial(partial, SMALL_FIX.R823 && !activeArea ? logic.state.mapConfig : config); if (left === null) return; partial = left; }
     if (partial.mazeType !== undefined) {
       const native = SMALL_FIX.R768 !== 0 ? Math.max(MAZE_NATIVE_GRID[partial.mazeType] || 0, MAZE_MIN_GRID[partial.mazeType] || 0) : (MAZE_NATIVE_GRID[partial.mazeType] || 0);
@@ -264,7 +270,15 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
       if (BASE_AREAS.ON !== 0 && config.mapAreas && !('mapAreas' in partial) && (_ga.w !== _gb.w || _ga.h !== _gb.h)) partial = { ...partial, mapAreas: { nextId: config.mapAreas.nextId, zones: fitZonesToGrid(config.mapAreas.zones, _ga.w, _ga.h, _gb.w, _gb.h, gridResizeShift, shiftShape) } };
       if (dx !== 0 || dy !== 0) {
         if (BASE_AREAS.ON === 0 && config.mapAreas && !('mapAreas' in partial)) partial = { ...partial, mapAreas: { nextId: config.mapAreas.nextId, zones: shiftZoneRows(config.mapAreas.zones, dx, dy) } };
-        if (config.events && !('events' in partial)) partial = { ...partial, events: shiftEventsDoc(config.events, dx, dy) };
+        if (SMALL_FIX.G1180 === 0 && config.events && !('events' in partial)) partial = { ...partial, events: shiftEventsDoc(config.events, dx, dy) };
+        if (SMALL_FIX.G1180 === 0 && SMALL_FIX.G1011 !== 0 && config.mapPortals && !('mapPortals' in partial)) partial = { ...partial, mapPortals: { nextId: config.mapPortals.nextId, portals: config.mapPortals.portals.map(p => (p.appear === 'fixed' ? { ...p, gx: p.gx + dx, gy: p.gy + dy } : p)) } };
+      }
+      if (SMALL_FIX.G1180 !== 0) {
+        const ex = gridResizeShift(_gb.w, _ga.w), ey = gridResizeShift(_gb.h, _ga.h);
+        if (ex !== 0 || ey !== 0) {
+          if (config.events && !('events' in partial)) partial = { ...partial, events: shiftEventsDoc(config.events, ex, ey) };
+          if (SMALL_FIX.G1011 !== 0 && config.mapPortals && !('mapPortals' in partial)) partial = { ...partial, mapPortals: { nextId: config.mapPortals.nextId, portals: config.mapPortals.portals.map(p => (p.appear === 'fixed' ? { ...p, gx: p.gx + ex, gy: p.gy + ey } : p)) } };
+        }
       }
     }
     if (partial.mapScale !== undefined && !('customMap' in partial)
@@ -462,6 +476,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
   }, [config.spawnZoneSync, config.spawnZoneScales, updateConfig]);
 
   const randomizeSeed = useCallback(() => {
+    logic.endMapWorldJoin();
     updateConfig({ seed: Math.floor(Math.random() * 999999) + 1 });
     fireTip('seedRandomized');
   }, [updateConfig]);
@@ -625,6 +640,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
 
     if (SMALL_FIX.R811 && replacesWork) showToast('success', `Loaded "${parsed.name || 'the map'}". Ctrl Z takes it back.`);
     if (!recordInLibrary) return;
+    if (SMALL_FIX.G1365 !== 0) { const clash = importNameClashWords(logic.state, parsed); if (clash !== null) { showToast('error', clash); return; } }
     const newItem: LibraryItem = {
       id: DataRegistry.libraryIdFor(parsed),
       name: parsed.name || 'Imported Map',
@@ -920,7 +936,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
             />
             </Reveal>
 
-            <ToggleItem
+            <Reveal when={SMALL_FIX.CR893 === 0 || (config.rockExclusionZone ?? false)}><ToggleItem
               label="Center Exclusion Zone"
               checked={config.rockExclusionZone ?? false}
               onChange={v => updateConfig({ rockExclusionZone: v })}
@@ -935,7 +951,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
                 min={1} max={100} step={1}
                 tooltip="Radius of rock free center zone."
               />
-            </Reveal>
+            </Reveal></Reveal>
           </div>
         </Reveal>
         </CollapsibleSection>
@@ -1113,7 +1129,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
         </CollapsibleSection>
         </Reveal>
 
-        <CollapsibleSection nested title="Boss Spawns" open={openFeature === 'bosses'} onToggle={o => setOpenFeature(o ? 'bosses' : null)}>
+        {SMALL_FIX.BS893 === 0 && <CollapsibleSection nested title="Boss Spawns" open={openFeature === 'bosses'} onToggle={o => setOpenFeature(o ? 'bosses' : null)}>
         <BossSpawnSettings
           config={config}
           placeKey={activeArea ? activeArea.id : ''}
@@ -1121,7 +1137,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className 
           tankLibrary={logic?.state.tankLibrary ?? []}
           logic={logic}
         />
-        </CollapsibleSection>
+        </CollapsibleSection>}
 
         <Reveal when={(BASE_AREAS.ON === 0 || configPaintsBaseTiles(config) || !!config.enableSpawnAreas) && (config.enableSpawnAreas || isCustom || configPaintsBaseTiles(config) || configBaseTeamSpan(config) > 0)}>
         <CollapsibleSection nested title="Base Protectors" open={openFeature === 'protectors'} onToggle={o => setOpenFeature(o ? 'protectors' : null)}>
@@ -1204,11 +1220,10 @@ count={multiArea.areas.length > 0 ? multiArea.areas.length : undefined}>
                   className={`k-list-row cursor-pointer${multiArea.activeAreaId === area.id ? ' k-list-row-on' : ''}`}
                 >
                   <Layers size={13} className={`k-area-ico shrink-0 ${multiArea.activeAreaId === area.id ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'}`} />
-                  <input
-                    type="text"
+                  <UndoText
                     value={area.name}
                     maxLength={TEXT_LIMITS.NAME}
-                    onChange={e => { e.stopPropagation(); renameArea(area.id, e.target.value); }}
+                    onValue={(v, e) => { e.stopPropagation(); renameArea(area.id, v); }}
                     onClick={e => e.stopPropagation()}
                     {...(SMALL_FIX.R806 ? {
                       maxLength: TEXT_LIMITS.NAME,
@@ -1295,12 +1310,11 @@ count={multiArea.areas.length > 0 ? multiArea.areas.length : undefined}>
       <CollapsibleSection title="Export / Import" icon={headerIcon(HdInboxDownload)} defaultOpen={false} handle={exportFold}>
         <div className="flex items-center gap-2">
           <RowLabel label="Map Name" help="The map's name. An exported map file is named after it." className="w-24 shrink-0" />
-          <input
-            type="text"
-            value={config.name}
+          <TextField
             maxLength={TEXT_LIMITS.NAME}
-            onChange={e => updateConfig({ name: e.target.value })}
-            className="k-field flex-1"
+            value={config.name}
+            onChange={v => updateConfig({ name: v })}
+            className="flex-1"
             placeholder="Untitled Map"
           />
         </div>

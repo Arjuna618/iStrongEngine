@@ -8,7 +8,7 @@ import { zoneShapeOf } from './mapEvents/doc';
 import { BASE_AREAS, zoneBaseTeam } from './baseAreas';
 import { PLACED_PORTALS } from './placedPortalsSwitch';
 import {
-  shapeBox, shapeCellBox, shapeOnGrid, shapeToBox, shapeTurned, regularPolyPts, ellipseAsPoints, polyArea, polyHas,
+  shapeBox, shapeCellBox, shapeOnGrid, shapeToBox, shapeTurned, shapeTurnedAbout, ptsMeanX, ptsMeanY, regularPolyPts, ellipseAsPoints, polyArea, polyHas, polyCrosses, polyFillArea,
   AREA_SIDES_MIN, AREA_SIDES_MAX, AREA_SHAPE_MAX_POINTS, type AreaShape,
 } from './areaShape';
 import { nPts, movePoints, constrainEight, sideNormal, along, nearestSide, nearestPoint, insertPoint, extrudeSide, removePoints, pointsInBox, mergeTwins } from './polyEdit';
@@ -283,8 +283,15 @@ export function refreshMapEditorVisuals(logic: GameLogic, worldX: number, worldY
     return;
   }
   if (me.zoneDragActive) {
-    const gx = snapCell(localX, mh, cs, gc);
-    const gy = snapCell(localY, mhY, cs, gcY);
+    let gx = snapCell(localX, mh, cs, gc);
+    let gy = snapCell(localY, mhY, cs, gcY);
+    if (SMALL_FIX.R1153 !== 0 && me.zoneResizeId >= 0) {
+      const dx = localX - me.zoneHandleX, dy = localY - me.zoneHandleY, t = MAP_EDIT_DRAG_THRESHOLD_PX * logic.dpr / logic.mapDesignerZoom;
+      if (!me.zoneHandleMoved && dx * dx + dy * dy >= t * t) me.zoneHandleMoved = true;
+      if (!me.zoneHandleMoved) { me.hasGhost = false; me.hasHover = false; return; }
+      gx = Math.max(0, Math.min(gc - 1, me.zoneHandleCx + Math.round(dx / cs)));
+      gy = Math.max(0, Math.min(gcY - 1, me.zoneHandleCy + Math.round(dy / cs)));
+    }
     me.zoneGx = Math.min(me.zoneAnchorGx, gx);
     me.zoneGy = Math.min(me.zoneAnchorGy, gy);
     me.zoneCw = Math.abs(gx - me.zoneAnchorGx) + 1;
@@ -818,6 +825,7 @@ function pressZoneHandle(logic: GameLogic, ref: EditAreaRef, localX: number, loc
       me.zoneAnchorGy = (c & 2) !== 0 ? q.gy : q.gy + q.ch - 1;
       me.zoneGx = q.gx; me.zoneGy = q.gy; me.zoneCw = q.cw; me.zoneCh = q.ch;
       me.zoneDragValid = true;
+      if (SMALL_FIX.R1153 !== 0) { me.zoneHandleX = localX; me.zoneHandleY = localY; me.zoneHandleCx = (c & 1) !== 0 ? q.gx + q.cw - 1 : q.gx; me.zoneHandleCy = (c & 2) !== 0 ? q.gy + q.ch - 1 : q.gy; me.zoneHandleMoved = false; }
       return true;
     }
   }
@@ -1350,12 +1358,19 @@ function pressFreePoint(logic: GameLogic, ref: EditAreaRef, localX: number, loca
   if (n >= AREA_SHAPE_MAX_POINTS) { closeFreeShape(logic); return; }
   p.push(fx, fy);
 }
+function closedSize(pts: number[]): number {
+  if (SMALL_FIX.G1043 === 0 || pts.length < 8 || !polyCrosses(pts)) return polyArea(pts);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); }
+  return polyFillArea(pts, x0, y0, x1, y1);
+}
+function tooFlat(pts: number[]): boolean { return SMALL_FIX.CH081 !== 0 && closedSize(pts) < 0.25; }
 export function closeFreeShape(logic: GameLogic): boolean {
   const me = logic.mapEditor;
   if (!me.freeActive) return false;
   const pts = me.freePts.slice(), areaId = me.freeAreaId;
   me.freeActive = false; me.freePts.length = 0; me.freeAreaId = '';
-  if (pts.length < 6 || polyArea(pts) < 0.25) { if (logic.onStateChange) logic.onStateChange(logic.state); return false; }
+  if (pts.length < 6 || closedSize(pts) < 0.25) { if (logic.onStateChange) logic.onStateChange(logic.state); return false; }
   const ok = placeShapedArea(logic, areaId, { k: 'poly', pts });
   if (logic.onStateChange) logic.onStateChange(logic.state);
   return ok;
@@ -1500,9 +1515,12 @@ function dragShapeHandle(logic: GameLogic, ps: PickedShape, fx: number, fy: numb
     me.vtxShape = shapeWithPts(orig, keepOnGrid(movePoints(orig.pts!, [i + 1, i + 2], dx, dy), st.gridCells, st.gridCellsY));
     return;
   }
-  const px = Math.max(0, Math.min(st.gridCells, snapQ(fx))), py = Math.max(0, Math.min(st.gridCellsY, snapQ(fy)));
+  if (SMALL_FIX.CH083 !== 0 && !me.vtxMoved) { me.vtxShape = orig; return; }
   const k = me.vtxDrag - VTX_BOX;
   const from = shapeBox(orig, { x0: 0, y0: 0, x1: 0, y1: 0 });
+  let px: number, py: number;
+  if (SMALL_FIX.CH083 !== 0) { boxHandleAt(from, k, _hp); px = Math.max(0, Math.min(st.gridCells, _hp.x + dx)); py = Math.max(0, Math.min(st.gridCellsY, _hp.y + dy)); }
+  else { px = Math.max(0, Math.min(st.gridCells, snapQ(fx))); py = Math.max(0, Math.min(st.gridCellsY, snapQ(fy))); }
   let x0 = from.x0, y0 = from.y0, x1 = from.x1, y1 = from.y1;
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   const left = k === 0 || k === 6 || k === 7, right = k === 2 || k === 3 || k === 4, top = k <= 2, bottom = k >= 4 && k <= 6;
@@ -1570,6 +1588,8 @@ function commitShapeEdit(logic: GameLogic): void {
       const merged = mergeTwins(next.pts!);
       if (merged.length !== next.pts!.length) { next = shapeWithPts(next, merged); me.vtxSels = []; me.vtxSel = -1; }
       if (nPts(next.pts!) < 3) return;
+      if (SMALL_FIX.CH084 !== 0 && ps.sh.k === 'poly' && samePts(next.pts!, ps.sh.pts!)) { me.vtxSels = []; me.vtxSel = -1; return; }
+      if (tooFlat(next.pts!)) return;
     }
   }
   logic.applyMapEdit(ps.ref.areaId, cfg => opShapeZone(cfg, id, next, st.gridCells, st.gridCellsY));
@@ -1580,6 +1600,7 @@ export function removePickedPoints(logic: GameLogic, which?: readonly number[]):
   if (ps === null || ps.sh.k !== 'poly') return false;
   const pts = removePoints(ps.sh.pts!, which ?? liveSels(me, ps.sh));
   if (pts === null) return false;
+  if (tooFlat(pts)) return true;
   const s2 = shapeWithPts(ps.sh, pts);
   const st = ps.ref.state, id = ps.z.id;
   logic.endMapEditStroke();
@@ -1605,6 +1626,7 @@ export function nudgePickedPoints(logic: GameLogic, dx: number, dy: number): boo
       moved = merged; me.vtxSels = []; me.vtxSel = -1;
     }
   }
+  if (tooFlat(moved)) return true;
   const s2 = shapeWithPts(ps.sh, moved);
   logic.endMapEditStroke();
   logic.applyMapEdit(ps.ref.areaId, cfg => opShapeZone(cfg, id, s2, st.gridCells, st.gridCellsY));
@@ -1675,7 +1697,8 @@ export function setPickedAreaTurn(logic: GameLogic, deg: number): boolean {
   const now = ps.sh.rot ?? 0, want = (deg * Math.PI) / 180;
   if (Math.abs(want - now) < 1e-9) return true;
   const st = ps.ref.state, id = ps.z.id;
-  const next = shapeTurned(ps.sh, want - now);
+  const next = SMALL_FIX.CH085 !== 0 && ps.sh.k === 'poly' ? shapeTurnedAbout(ps.sh, want - now, ptsMeanX(ps.sh.pts!), ptsMeanY(ps.sh.pts!)) : shapeTurned(ps.sh, want - now);
+  if (next.k === 'poly' && tooFlat(shapeOnGrid(next, st.gridCells, st.gridCellsY).pts!)) return true;
   logic.endMapEditStroke();
   logic.applyMapEdit(ps.ref.areaId, cfg => opShapeZone(cfg, id, next, st.gridCells, st.gridCellsY));
   if (logic.onStateChange) logic.onStateChange(logic.state);

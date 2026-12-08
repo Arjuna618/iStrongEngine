@@ -164,6 +164,7 @@ export const EditableValue: React.FC<EditableValueProps> = ({
           >
             <div className="k-edit-value-title">Edit Value</div>
             <NumberBox
+              undoByOwner
               ref={inputRef}
               step={spinStep}
               min={min}

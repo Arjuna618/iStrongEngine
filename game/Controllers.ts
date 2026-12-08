@@ -1,4 +1,4 @@
-import { Bullet, ControlIO, BulletControllerData, BehaviorType, BehaviorConfig, FloatingPolygon, EnemyTank, AIBehavior } from '../types';
+import { Bullet, BulletSubTurret, ControlIO, BulletControllerData, BehaviorType, BehaviorConfig, FloatingPolygon, EnemyTank, AIBehavior } from '../types';
 import { Vector } from '../utils/MathUtils';
 import { ARRAS_PARITY } from './arrasCombat';
 import { BLOCK_PUSH } from './blockSwitch';
@@ -172,6 +172,7 @@ export function executeControllers(
   if (_free) _tempIO.alt = false;
   _chaseA = 0;
 
+  let _ateHit = false;
   for (let i = 0; i < data.behaviors.length; i++) {
     const type = data.behaviors[i];
     const settings = data.settings[i];
@@ -186,6 +187,7 @@ export function executeControllers(
       _tempIO.power = 1;
       _tempIO.hasTarget = false;
       _tempIO.hasGoal = false;
+      _ateHit = false;
     }
 
     switch (type) {
@@ -198,6 +200,7 @@ export function executeControllers(
         controllerAutoTargetEnemy(bullet, data, settings, _tempIO, dtFactor, findNearestEnemy, findNearestShape, findEnemyById, findShapeById,
           _isIndependent ? false : mousePressed, _isIndependent ? false : mouseRightPressed,
           (_isIndependent && ARRAS_PARITY.OVERRIDE_MARKED === 0) ? false : autoOverride, checkLOS, _ownerReach);
+        _ateHit = data.targetEntityId !== null && _tempIO.fire && _tempIO.hasGoal;
         break;
       case 'independentProjectile':
         break;
@@ -238,7 +241,7 @@ export function executeControllers(
         controllerSpinContinuous(bullet, data, settings, _tempIO, dtFactor);
         break;
       case 'minionControl':
-        controllerMinionControl(bullet, data, settings, _tempIO, mouseWorldX, mouseWorldY, _free ? false : mousePressed, _free ? false : mouseRightPressed, dtFactor, ownerRadiusLive);
+        controllerMinionControl(bullet, data, settings, _tempIO, mouseWorldX, mouseWorldY, _free ? false : mousePressed, _free ? false : mouseRightPressed, dtFactor, ownerRadiusLive, _ateHit);
         break;
       case 'canRepel':
         break;
@@ -467,13 +470,14 @@ function applyControllerOutput(bullet: Bullet, io: ControlIO, dtFactor: number, 
     }
   }
 
-  if (!io.hasTarget && (bullet.motionType === 'chase' || bullet.motionType === 'minion')) {
+  if (!io.hasTarget && (bullet.motionType === 'chase' || bullet.motionType === 'minion') && !(SMALL_FIX.G1242 !== 0 && bullet.facingType === 'locksFacing')) {
     const vSq = bullet.velocity.x * bullet.velocity.x + bullet.velocity.y * bullet.velocity.y;
     if (vSq > 0.01) {
       const velAngle = Math.atan2(bullet.velocity.y, bullet.velocity.x);
       const targetFacing = velAngle + _shapeAlignOffset(bullet.shapeSides);
       let diff = targetFacing - bullet.facingAngle;
-      if (diff > Math.PI) diff -= Math.PI * 2;
+      if (SMALL_FIX.CH106 !== 0) diff -= Math.PI * 2 * Math.round(diff / (Math.PI * 2));
+      else if (diff > Math.PI) diff -= Math.PI * 2;
       else if (diff < -Math.PI) diff += Math.PI * 2;
       if (ARRAS_PARITY.ROUND_FACE !== 0) bullet.facingAngle += diff * roundFaceShare(dtFactor);
       else { const fallbackBlend = bullet.motionType === 'minion' ? 0.06 : 0.156; bullet.facingAngle += diff * fallbackBlend * dtFactor; }
@@ -598,7 +602,7 @@ function controllerAutoTargetEnemy(
 
         const predFactor = settings.predictionStrength / 100;
         const dist = Math.sqrt(cdistSq);
-        const bulletSpeed = data.configuredBulletSpeed > 0 ? data.configuredBulletSpeed : 5;
+        const bulletSpeed = data.configuredBulletSpeed > 0 ? data.configuredBulletSpeed : (SMALL_FIX.G1253 !== 0 ? (bullet.velocity.mag() || 5) : 5);
         const timeToImpact = dist / bulletSpeed;
         const leadTime = timeToImpact * predFactor;
 
@@ -742,6 +746,7 @@ function controllerHangNearOwner(
   io: ControlIO, dtFactor: number, ownerRadiusLive: number = 0
 ): void {
   if (io.hasGoal) return;
+  if (SMALL_FIX.G1262 !== 0 && data.orbitTimer < 0) return;
   if (bullet._invisEnabled) { io.power = 0; return; }
 
   const ownerX = bullet.ownerX;
@@ -810,6 +815,7 @@ function controllerHangNearOwnerV2(
   io: ControlIO, dtFactor: number
 ): void {
   if (io.hasGoal) return;
+  if (SMALL_FIX.G1262 !== 0 && data.orbitTimer < 0) return;
   if (bullet._invisEnabled) { io.power = 0; return; }
 
   const ownerX = bullet.ownerX;
@@ -1000,15 +1006,20 @@ function controllerPatrolCircle(
   data.pathTimer -= _fsK > 0 ? _fsK : 1;
   while (data.pathTimer <= 0) {
     data.pathTimer += 5;
+    if (SMALL_FIX.G1346 !== 0) {
+      data.patrolGoalX = bullet.position.x + 10 * Math.cos(data.pathAngle);
+      data.patrolGoalY = bullet.position.y + 10 * Math.sin(data.pathAngle);
+    } else {
     data.currentGoalX = bullet.position.x + 10 * Math.cos(data.pathAngle);
     data.currentGoalY = bullet.position.y + 10 * Math.sin(data.pathAngle);
+    }
 
     const speed = bullet.velocity.mag();
     data.pathAngle -= (speed / 90) * Math.PI / 60;
   }
 
-  io.goalX = data.currentGoalX;
-  io.goalY = data.currentGoalY;
+  io.goalX = SMALL_FIX.G1346 !== 0 ? data.patrolGoalX : data.currentGoalX;
+  io.goalY = SMALL_FIX.G1346 !== 0 ? data.patrolGoalY : data.currentGoalY;
   io.hasGoal = true;
   io.power = 0.2;
 }
@@ -1059,6 +1070,7 @@ function controllerMinionControl(
   io: ControlIO, mouseWorldX: number, mouseWorldY: number,
   mousePressed: boolean, mouseRightPressed: boolean, dtFactor: number,
   ownerRadiusLive: number = 0,
+  engaged: boolean = true,
 ): void {
   const targetDx = mouseWorldX - bullet.position.x;
   const targetDy = mouseWorldY - bullet.position.y;
@@ -1097,7 +1109,7 @@ function controllerMinionControl(
     if (Math.abs(targetDist - orbitRadius) < band) {
       io.power = 0.7;
     }
-  } else if (io.hasGoal && io.fire) {
+  } else if (io.hasGoal && io.fire && (SMALL_FIX.G1288 === 0 || engaged)) {
     const orbitRadius = (settings.orbitRadius ?? 140) * sizeFactor * toWorld;
     const enemyCenterX = io.goalX;
     const enemyCenterY = io.goalY;
@@ -1267,6 +1279,12 @@ function controllerScaleWithMaster(
   }
 }
 
+function _firesOnOwnClock(st: BulletSubTurret): boolean {
+  const td = st.turretData;
+  if (td === null || td === undefined) return !!st.config.autoFire;
+  return td.turretType !== 'auto' && !(ARRAS_PARITY.ROUND_DECOR_SILENT !== 0 && td.turretType === 'decorative') && !!td.autoFire;
+}
+
 function controllerStackGuns(
   bullet: Bullet, io: ControlIO, gameNow: number
 ): void {
@@ -1278,6 +1296,8 @@ function controllerStackGuns(
 
   for (let i = 0; i < bullet.subTurrets.length; i++) {
     const st = bullet.subTurrets[i];
+    if (SMALL_FIX.G1409C !== 0 && !_firesOnOwnClock(st)) continue;
+    if (SMALL_FIX.G1409B !== 0 && st.turretData && st.turretData.bps === 0 && _firesOnOwnClock(st)) continue;
     const timeToFire = st.nextFireTime - now;
     if (timeToFire < lowestTimeToFire) {
       lowestTimeToFire = timeToFire;

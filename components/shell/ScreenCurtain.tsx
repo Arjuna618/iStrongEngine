@@ -10,27 +10,33 @@ type CurtainPhase = 'off' | 'cover' | 'reveal';
 
 const reducedMotion = motionOff;
 
-export function useScreenCurtain(): { phase: CurtainPhase; go: (switchScreen: () => void) => void } {
+type ScreenSwitch = () => void | Promise<unknown>;
+
+export function useScreenCurtain(): { phase: CurtainPhase; go: (switchScreen: ScreenSwitch) => void } {
   const [phase, setPhase] = useState<CurtainPhase>('off');
   const busy = useRef(false);
   const timers = useRef<number[]>([]);
-  const waiting = useRef<(() => void) | null>(null);
-  const go = useCallback(function goOnce(switchScreen: () => void) {
+  const waiting = useRef<ScreenSwitch | null>(null);
+  const go = useCallback(function goOnce(switchScreen: ScreenSwitch) {
     if (busy.current) { if (SMALL_FIX.R827) waiting.current = switchScreen; return; }
-    if (reducedMotion()) { switchScreen(); return; }
+    if (reducedMotion()) { void switchScreen(); return; }
     timers.current.length = 0;
     busy.current = true;
     setPhase('cover');
     timers.current.push(window.setTimeout(() => {
-      switchScreen();
-      timers.current.push(window.setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
-        setPhase('reveal');
-        timers.current.push(window.setTimeout(() => {
-          setPhase('off'); busy.current = false;
-          const next = waiting.current;
-          if (next !== null) { waiting.current = null; goOnce(next); }
-        }, SCREEN_IN_MS));
-      })), SETTLE_MS));
+      const done: unknown = switchScreen();
+      const lift = (): void => {
+        timers.current.push(window.setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+          setPhase('reveal');
+          timers.current.push(window.setTimeout(() => {
+            setPhase('off'); busy.current = false;
+            const next = waiting.current;
+            if (next !== null) { waiting.current = null; goOnce(next); }
+          }, SCREEN_IN_MS));
+        })), SETTLE_MS));
+      };
+      if (done instanceof Promise) done.then(lift, (e: unknown) => { console.error('Screen switch failed:', e); lift(); });
+      else lift();
     }, SCREEN_OUT_MS));
   }, []);
   useEffect(() => () => { for (const id of timers.current) window.clearTimeout(id); }, []);

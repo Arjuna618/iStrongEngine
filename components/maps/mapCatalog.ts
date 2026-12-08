@@ -1,7 +1,7 @@
 import { createDefaultMapConfig, MAZE_TYPE_CUSTOM } from '../../types';
 import type { MapConfig, MultiAreaMapConfig, LibraryItem } from '../../types';
 import { MAZE_TYPE_IDS, MAZE_TYPE_NAMES, MAZE_NATIVE_GRID, clampErosion } from '../../game/MazeGenerator';
-import { builtGridOf, computeMapDimensions, areaGapOf, AREA_GAP_MAX, areasInColumn } from '../../game/MapSystem';
+import { builtGridOf, computeMapDimensions, areaGapOf, AREA_GAP_DEFAULT, areasInColumn } from '../../game/MapSystem';
 
 export const MAP_LIB_BUILD_SEED = 640;
 
@@ -62,7 +62,7 @@ export function cardAreaLayout(mac: MultiAreaMapConfig): { areas: CardArea[]; mi
   const near = mac.areaLayout === 'near';
   for (let i = 0; i < mac.areas.length; i++) {
     const a = mac.areas[i];
-    if (i > 0) x += near ? areaGapOf(a) : AREA_GAP_MAX;
+    if (i > 0) x += near ? areaGapOf(a) : AREA_GAP_DEFAULT;
     const d = computeMapDimensions(a.mapConfig);
     out.push({ id: a.id, minX: x, minY: -d.mapHalfY, maxX: x + d.mapHalf * 2, maxY: d.mapHalfY });
     x += d.mapHalf * 2;

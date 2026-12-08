@@ -1,3 +1,5 @@
+import { pushUndoAction } from './shell/undoActions';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import React, { useState } from 'react';
 import { RotateCcw } from './ui/icons';
 import { GameLogic } from '../game/GameLogic';
@@ -38,11 +40,17 @@ export const TeamBotSettingsPopup: React.FC<Props> = ({ logic, teamKey, teamLabe
       baseLevel, upgradeLogic, speedFirst, forceAutospin, forceAutoshoot,
       useHardcodedColor, aimbotStrength, turnSpeed,
     };
-    logic.setTeamBotSettings(teamKey, s);
+    saveAsStep(s);
   };
 
   const handleReset = () => {
-    logic.setTeamBotSettings(teamKey, createDefaultTeamBotSettings());
+    saveAsStep(createDefaultTeamBotSettings());
+  };
+  const saveAsStep = (s: TeamBotSettings) => {
+    const was = logic.state.teamBotSettings[teamKey];
+    logic.setTeamBotSettings(teamKey, s);
+    const now = logic.state.teamBotSettings[teamKey];
+    if (SMALL_FIX.U959 !== 0 && was && now !== was) pushUndoAction(logic, () => logic.setTeamBotSettings(teamKey, was), 'enemy', () => logic.setTeamBotSettings(teamKey, now));
   };
 
   const handleLevelChange = (value: string) => {

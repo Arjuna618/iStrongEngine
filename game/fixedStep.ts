@@ -1,3 +1,5 @@
+import { SMALL_FIX } from './smallFixSwitch';
+
 export const FIXED_STEP = {
   ON: 1 as 0 | 1,
   HZ: 60,
@@ -74,5 +76,18 @@ export function runFixedStepFrame(host: FixedStepHost, acc: StepAccumulator, fra
     host.fixedStepFramePump(frameDt);
   }
   host.fixedStepSetAhead(acc.ahead() * 1000);
+  return true;
+}
+
+export interface GraphicsHoldHost {
+  readonly state: { readonly isTestMode: boolean; readonly paused: boolean; readonly playerDead: boolean };
+  setPaused(paused: boolean): void;
+}
+
+export function holdWhileGraphicsLost(host: GraphicsHoldHost, lost: boolean): boolean {
+  if (SMALL_FIX.G1370 === 0 || !lost) return false;
+  const s = host.state;
+  if (!s.isTestMode || s.paused || s.playerDead) return false;
+  host.setPaused(true);
   return true;
 }

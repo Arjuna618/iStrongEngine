@@ -1,7 +1,9 @@
+import { NoSettingUndo, UndoRange } from './kit/settingUndo';
 import React, { useState, useRef, useCallback, useMemo } from 'react';
 import { pushUndoAction } from './shell/undoActions';
 import { GameLogic } from '../game/GameLogic';
 import { DataRegistry } from '../game/DataRegistry';
+import { importNameClashWords } from '../game/ShapeRegistry';
 import { importChangedNotice } from './shared/labels';
 import { Trash2, Settings, Bot, Power, HdList, HdAiCoEditing } from './ui/icons';
 import { openContextMenu } from './shell/ContextMenu';
@@ -13,7 +15,7 @@ import { useToast } from './ui/Toast';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import { pickWordOf } from '../game/tankByName';
 import { sameProjectUndo } from './shared/sameProjectUndo';
-import { LibraryItem, EnemyConfig, TEAM_COLORS_LIGHT, TEAM_COLORS_DARK, TEAM_NAMES, TeamEnemyConfig, TeamBotKey, isFfaStyleMode, MAX_ARENA_TANKS } from '../types';
+import { LibraryItem, EnemyConfig, TEAM_COLORS_LIGHT, TEAM_COLORS_DARK, TEAM_NAMES, TeamEnemyConfig, TeamBotKey, isFfaStyleMode, MAX_ARENA_TANKS, kindMode } from '../types';
 import { EnemyConfigPopup } from './EnemyConfigPopup';
 import { TeamBotSettingsPopup } from './TeamBotSettingsPopup';
 import { AIBehaviorCategoriesSection } from './AIBehaviorCategoriesSection';
@@ -50,8 +52,7 @@ const TeamBotsSection: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     forceUpdate(n => n + 1);
   }, [logic]);
 
-  const isFFA = isFfaStyleMode(gm.mode);
-
+  const isFFA = isFfaStyleMode(kindMode(gm));
   const rows: { key: keyof TeamEnemyConfig; label: string; color: string; max: number }[] = [];
   if (isFFA) {
     rows.push({ key: 'ffa', label: 'FFA Bots', color: 'var(--accent)', max: Math.min(60, MAX_ARENA_TANKS) });
@@ -96,13 +97,12 @@ const TeamBotsSection: React.FC<{ logic: GameLogic }> = ({ logic }) => {
                   <span className="k-value-text min-w-[24px] text-right">{val}</span>
                 </span>
               </div>
-              <input
-                type="range"
+              <UndoRange
                 min={0}
                 max={row.max}
                 step={1}
                 value={val}
-                onChange={(e) => handleSliderChange(row.key, parseInt(e.target.value))}
+                onValue={(v) => handleSliderChange(row.key, v)}
                 className="w-full"
                 style={sliderFillStyle(val, 0, row.max)}
               />
@@ -113,14 +113,14 @@ const TeamBotsSection: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       </Group>
 
       {settingsFor && (
-        <TeamBotSettingsPopup
+        <NoSettingUndo><TeamBotSettingsPopup
           key={settingsFor.key}
           logic={logic}
           teamKey={settingsFor.key}
           teamLabel={settingsFor.label}
           teamColor={settingsFor.color}
           onClose={() => { setSettingsFor(null); forceUpdate(n => n + 1); }}
-        />
+        /></NoSettingUndo>
       )}
     </>
   );
@@ -176,6 +176,8 @@ export const EnemyToolUI: React.FC<Props> = ({ logic, className }) => {
           return;
         }
 
+        if (SMALL_FIX.G1365B !== 0) { const clash = importNameClashWords(logic.state, validated); if (clash !== null) { showToast('error', clash); return; } }
+
         const newItem: LibraryItem = {
           id: DataRegistry.libraryIdFor(validated),
           name: validated.name || file.name.replace('.json', ''),
@@ -224,11 +226,17 @@ export const EnemyToolUI: React.FC<Props> = ({ logic, className }) => {
   };
 
   const handleSaveConfig = (config: EnemyConfig) => {
+    const was = SMALL_FIX.U959 !== 0 ? logic.state.enemyConfigs.find(c => c.id === config.id) : undefined;
     if (editingConfig) {
       logic.updateEnemyConfig(config.id, config);
+      const now = logic.state.enemyConfigs.find(c => c.id === config.id);
+      if (was && now) pushUndoAction(logic, () => logic.updateEnemyConfig(was.id, was), 'enemy', () => logic.updateEnemyConfig(now.id, now));
     } else {
       logic.addEnemyConfig(selectedLibraryItem ? { ...config, sourceTankWord: pickWordOf(logic.state.tankLibrary, selectedLibraryItem, false) } : config);
       fireTip('enemySaved');
+      const at = logic.state.enemyConfigs.findIndex(c => c.id === config.id);
+      const added = at >= 0 ? logic.state.enemyConfigs[at] : undefined;
+      if (SMALL_FIX.U959 !== 0 && added) pushUndoAction(logic, () => logic.removeEnemyConfig(added.id), 'enemy', () => logic.restoreEnemyConfig(added, at));
     }
     setShowConfigPopup(false);
     setSelectedLibraryItem(null);
@@ -307,7 +315,7 @@ export const EnemyToolUI: React.FC<Props> = ({ logic, className }) => {
       <AIBehaviorCategoriesSection logic={logic} />
 
       {showConfigPopup && selectedLibraryItem && (
-        <EnemyConfigPopup
+        <NoSettingUndo><EnemyConfigPopup
           libraryItem={selectedLibraryItem}
           existingConfig={editingConfig}
           onSave={handleSaveConfig}
@@ -318,7 +326,7 @@ export const EnemyToolUI: React.FC<Props> = ({ logic, className }) => {
           }}
           gameModeConfig={logic.state.gameModeConfig}
           aiBehaviorCategories={logic.state.aiBehaviorCategories.categories}
-        />
+        /></NoSettingUndo>
       )}
     </ScrollArea>
   );

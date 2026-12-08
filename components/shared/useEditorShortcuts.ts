@@ -7,7 +7,9 @@ import { type Tool, TOOL_ORDER } from '../shell/engineTools';
 import { toolStore } from '../shell/toolStore';
 import { flushDesignHistory } from '../shell/historyRecorder';
 import { turretListMarks } from './InstalledTurretsList';
-import { undoActionIn, canUndoActionIn } from '../shell/undoActions';
+import { undoActionIn, canUndoActionIn, redoActionIn, canRedoActionIn, redoActionIsNewer, noteMapUndo } from '../shell/undoActions';
+import { flushSettingUndo } from '../kit/settingUndo';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { shortcutKey } from '../../utils/shortcutKey';
 
 interface EditorShortcutDeps {
@@ -19,8 +21,12 @@ interface EditorShortcutDeps {
 }
 
 export function editorRedo(logic: GameLogic): boolean {
-  if (toolStore.get() !== 'map-designer') return false;
-  return logic.redoMapEdit();
+  const t = toolStore.get();
+  if (SMALL_FIX.U959 === 0) { if (t !== 'map-designer') return false; return logic.redoMapEdit(); }
+  if (t === 'tank' || t === 'turret') return false;
+  flushSettingUndo();
+  if (t === 'map-designer') return (redoActionIsNewer(logic, t) && redoActionIn(logic, t)) || logic.redoMapEdit() || redoActionIn(logic, t);
+  return redoActionIn(logic, t);
 }
 
 export function editorUndo(logic: GameLogic): boolean {
@@ -30,7 +36,13 @@ export function editorUndo(logic: GameLogic): boolean {
     flushDesignHistory();
     return logic.undoDesign();
   }
-  if (activeTool === 'map-designer') return undoActionIn(logic, activeTool) || logic.undoMapEdit();
+  flushSettingUndo();
+  if (activeTool === 'map-designer') {
+    if (undoActionIn(logic, activeTool)) return true;
+    if (!logic.undoMapEdit()) return false;
+    noteMapUndo();
+    return true;
+  }
   return undoActionIn(logic, activeTool);
 }
 
@@ -66,7 +78,8 @@ export function editorEditState(logic: GameLogic): { canUndo: boolean; canRedo: 
   const t = toolStore.get();
   const tankShown = logic.state.canvasEntityKind === 'tank';
   const canUndo = (t === 'turret' || t === 'tank') ? tankShown && logic.designHistory.canUndo() : t === 'map-designer' ? canUndoActionIn(logic, t) || logic.canUndoMapEdit() : canUndoActionIn(logic, t);
-  const canRedo = t === 'map-designer' && logic.canRedoMapEdit();
+  const canRedo = SMALL_FIX.U959 === 0 ? (t === 'map-designer' && logic.canRedoMapEdit())
+    : t === 'map-designer' ? (logic.canRedoMapEdit() || canRedoActionIn(logic, t)) : (t !== 'tank' && t !== 'turret' && canRedoActionIn(logic, t));
   const s = logic.state;
   const canDelete = t === 'turret'
     ? tankShown && ((s.autoSubTurretEditMode && !!s.autoSubTurretSelectedId) || (s.selectMode && !!s.selectedTurretId) || (turretListMarks.get(s.autoSubTurretEditMode ? 'base:' + s.autoSubTurretParentId : (s.activeBodyLayerId ?? 'main'))?.length ?? 0) > 0
@@ -121,9 +134,9 @@ export function useEditorShortcuts({ logic, setTool, isTestMode, enabled, onEsca
       const focused = document.activeElement;
       const typing = isTextInput(focused);
 
-      if ((e.ctrlKey || e.metaKey) && sk === 'z' && e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && ((sk === 'z' && e.shiftKey) || (SMALL_FIX.U959 !== 0 && sk === 'y' && !e.shiftKey))) {
         if (typing) return;
-        if (activeTool === 'map-designer') {
+        if (activeTool === 'map-designer' || (SMALL_FIX.U959 !== 0 && activeTool !== 'tank' && activeTool !== 'turret')) {
           e.preventDefault();
           editorRedo(logic);
         }

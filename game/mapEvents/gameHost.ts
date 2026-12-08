@@ -140,6 +140,7 @@ export interface MevEngine {
   _mevHealthShare(e: EnemyTank | null): number;
   _chatSetBotTeam(e: EnemyTank, team: string): void;
   resolveTankDisplayName(word: string): string;
+  playerTankDisplayName(): string | null;
 }
 
 
@@ -238,6 +239,7 @@ export class GameMapEventsHost implements MapEventsHost {
     return e.currentTankName || this.g.enemyTankKey(e) || this.g.madeTankWord(e);
   }
   shownNameOf(b: MevBody): string {
+    if (SMALL_FIX.G1049 !== 0 && b === this.player) return this.g.playerTankDisplayName() ?? '';
     const p = this.shape(b);
     if (p) return SHAPE_DEFINITIONS.get(p.shapeId)?.displayName ?? '';
     const w = this.tankWordOf(b);
@@ -407,6 +409,7 @@ export class GameMapEventsHost implements MapEventsHost {
     if (g.areaBounds.length > 0) {
       const i = g._areaIndexAtWorld(req.x, req.y);
       if (i >= 0) e.areaId = g.areaBounds[i].id;
+      else if (SMALL_FIX.CH100B !== 0 && req.areaIdx >= 0 && req.areaIdx < g.areaBounds.length) e.areaId = g.areaBounds[req.areaIdx].id;
     }
     if (req.graceMs > 0) g._mevGodFor(e, req.graceMs / 1000);
     if (req.team === 'zombies') g._mevJoinZombies(e);

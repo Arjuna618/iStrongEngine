@@ -1,5 +1,7 @@
+import { useSettingUndo } from '../kit/settingUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { ChevronDown, Check, Plus } from '../ui/icons';
 import { useFloatingPopup } from './useFloatingPopup';
 import { useBackdropClose } from './useBackdropClose';
@@ -19,6 +21,7 @@ interface CustomSelectProps {
   className?: string;
   disabled?: boolean;
   groups?: SelectGroup[];
+  noUndo?: boolean;
   addLabel?: string;
 }
 
@@ -88,8 +91,9 @@ const LongOptions: React.FC<{ groups?: SelectGroup[]; options: SelectOption[]; v
 };
 
 export const CustomSelect: React.FC<CustomSelectProps> = ({
-  value, onChange, options, placeholder, className, disabled, groups, addLabel,
+  value, onChange, options, placeholder, className, disabled, groups, addLabel, noUndo,
 }) => {
+  const change = useSettingUndo(value, onChange, noUndo || !!addLabel);
   const normalizedOptions = useMemo(() => normalizeOptions(options), [options]);
 
   const [menuWidth, setMenuWidth] = useState<number | undefined>(undefined);
@@ -100,6 +104,23 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     estimatedWidth: menuWidth,
     hangs: true,
   });
+
+  const _dark1107 = SMALL_FIX.G1107 !== 0 && isOpen && triggerRef.current !== null && typeof document !== 'undefined'
+    && (triggerRef.current as HTMLElement).closest('.dark') !== null && !document.documentElement.classList.contains('dark');
+  const _kc1112 = (): Record<string, string> | null => {
+    if (SMALL_FIX.G1112 === 0 || !_dark1107) return null;
+    const el = (triggerRef.current as HTMLElement).closest('.dark') as HTMLElement | null;
+    if (!el || !el.hasAttribute('data-kc-own')) return null;
+    const o: Record<string, string> = {};
+    for (let i = 0; i < el.style.length; i++) { const k = el.style[i]; if (k.startsWith('--kc-')) o[k] = el.style.getPropertyValue(k); }
+    return o;
+  };
+  const _themed1107 = (n: React.ReactNode): React.ReactNode => {
+    if (!_dark1107) return n;
+    const kc = _kc1112();
+    return kc ? <div className="dark" data-kc-own="" style={{ display: 'contents', ...kc } as React.CSSProperties}>{n}</div>
+      : <div className="dark" style={{ display: 'contents' }}>{n}</div>;
+  };
 
   const toggleAt = (el: HTMLElement) => {
     const rect = el.getBoundingClientRect();
@@ -126,7 +147,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 
   const handleSelect = (val: string) => {
     if (moving()) return;
-    onChange(val);
+    change(val);
     close();
   };
 
@@ -261,7 +282,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         </>}
       </button>
 
-      {isOpen && createPortal(
+      {isOpen && createPortal(_themed1107(
         <>
           <div className={`fixed inset-0 z-[9998]${leaving ? ' pointer-events-none' : ''}`} {...backdropProps} />
           <div
@@ -304,7 +325,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             }
             </div>
           </div>
-        </>,
+        </>),
         document.body
       )}
     </div>

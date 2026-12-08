@@ -78,7 +78,7 @@ export const MapEventsMonitor: React.FC<{ logic: GameLogic; onClose: () => void;
                     <Button size="sm" variant="secondary" onClick={() => vm.waveNext(p.index)}>Skip To Next</Button>
                     <Button size="sm" variant="secondary" onClick={() => vm.skipBreak(p.index)}>Skip This Wait</Button>
                     <Button size="sm" variant="secondary" onClick={() => (p.paused ? vm.waveResume(p.index) : vm.wavePause(p.index))}>{p.paused ? 'Resume' : 'Pause'}</Button>
-                    <NumberBox className="k-field k-ev-num" value={setTo} min={1} aria-label="Wave" onChange={e => setSetTo(Math.max(1, Number(e.target.value) || 1))} />
+                    <NumberBox keepText className="k-field k-ev-num" value={setTo} min={1} aria-label="Wave" onChange={e => setSetTo(Math.max(1, Number(e.target.value) || 1))} />
                     <Button size="sm" variant="secondary" onClick={() => vm.waveSet(p.index, setTo)}>Set Wave</Button>
                   </div>
                   <Fade when={p.specials.length > 0}>{() => (

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Trash2, HdDashboardSquareAdd, CornerDownRight, ChevronDown, Folder, FolderPlus, FolderMinus, Pencil, Tags, MousePointer2, Copy, SlidersHorizontal, MousePointerClick, Lock, EyeOff } from '../ui/icons';
 import { Turret, TURRET_NAME_MAX, TURRET_TAG_MAX } from '../../types';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import type { TurretGroup } from '../../types';
 import type { GameLogic } from '../../game/GameLogic';
-import { PROJECTILE_LABELS } from './labels';
+import { PROJECTILE_LABELS, PRIMARY_TURNS_TIP } from './labels';
 import { IconButton, EmptyState, emptyArt } from '../kit/kit';
 import { SwapInPlace, SwapText } from '../kit/Collapse';
 import { VirtualList, virtualRowAtPoint, scrollVirtualRowIntoView } from '../kit/VirtualList';
@@ -175,7 +176,8 @@ export const InstalledTurretsList: React.FC<Props> = ({
       ...(t.groupId ? [{ label: 'Remove from Group', icon: FolderMinus, onSelect: () => logic.setTurretsGroup([t.id], null) }] : []),
       'sep',
       ...(onMakePrimary ? [{ label: 'Make Primary', icon: MousePointer2,
-        disabled: primaryTurretId === t.id, onSelect: () => onMakePrimary(t.id) }] : []),
+        disabled: primaryTurretId === t.id || logic.turretTurnsWithItsLayer(t.id),
+        tip: logic.turretTurnsWithItsLayer(t.id) ? PRIMARY_TURNS_TIP : undefined, onSelect: () => onMakePrimary(t.id) }] : []),
       ...(t.turretType === 'auto' && onEditAutoTurret ? [{ label: 'Edit Sub Turrets', icon: MousePointerClick, onSelect: () => onEditAutoTurret(t.id) }] : []),
       ...(onInheritInto ? [{ label: 'Inherit Settings', icon: Copy, onSelect: () => onInheritInto(t.id) }] : []),
       'sep',
@@ -206,7 +208,7 @@ export const InstalledTurretsList: React.FC<Props> = ({
         <div className="k-tgroup" role="button" tabIndex={0}
           onClick={e => { if (onNameWords(e, '.k-tgroup-name')) return; if (folded.has(g.id)) folded.delete(g.id); else foldGroup(g.id); setFoldTick(x => x + 1); }}
           onDoubleClick={e => { if (onNameWords(e, '.k-tgroup-name')) setRenamingGroup(g.id); }}
-          onKeyDown={e => { if (e.key === 'Enter') { if (folded.has(g.id)) folded.delete(g.id); else foldGroup(g.id); setFoldTick(x => x + 1); } }}
+          onKeyDown={e => { if (SMALL_FIX.G1039 !== 0 && e.target !== e.currentTarget) return; if (e.key === 'Enter') { if (folded.has(g.id)) folded.delete(g.id); else foldGroup(g.id); setFoldTick(x => x + 1); } }}
           onContextMenu={e => openContextMenu(e, headerMenu(g, l.members.length))}>
           <button type="button" className="k-tgroup-fold" aria-label={isFolded ? 'Open group' : 'Fold group'} aria-expanded={!isFolded}
             onClick={e => { e.stopPropagation(); if (isFolded) folded.delete(g.id); else foldGroup(g.id); setFoldTick(x => x + 1); }}>

@@ -1,4 +1,5 @@
 import { shortcutKey } from '../../utils/shortcutKey';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 export interface ShortcutInfo {
   id: string;
@@ -12,8 +13,8 @@ export const SHORTCUTS: readonly ShortcutInfo[] = [
   { id: 'saveAs', keys: 'Ctrl Shift S', what: 'Save the project under a new name', where: 'Game Engine' },
   { id: 'hub', keys: 'Ctrl O', what: 'Open the Project Hub', where: 'Game Engine' },
   { id: 'undo', keys: 'Ctrl Z', what: 'Undo', where: 'Game Engine and 3D Solid Editor' },
-  { id: 'redo', keys: 'Ctrl Shift Z', what: 'Redo', where: 'Map Designer and 3D Solid Editor' },
-  { id: 'redoY', keys: 'Ctrl Y', what: 'Redo', where: '3D Solid Editor' },
+  { id: 'redo', keys: 'Ctrl Shift Z', what: 'Redo', where: SMALL_FIX.U959 !== 0 ? 'Game Mode, Enemy Tool, Map Designer, Import Export and 3D Solid Editor' : 'Map Designer and 3D Solid Editor' },
+  { id: 'redoY', keys: 'Ctrl Y', what: 'Redo', where: SMALL_FIX.U959 !== 0 ? 'Game Mode, Enemy Tool, Map Designer, Import Export and 3D Solid Editor' : '3D Solid Editor' },
   { id: 'delete', keys: 'Delete', what: 'Delete what is picked', where: 'Canvas and Map Designer' },
   { id: 'tools', keys: 'Up Down', what: 'Go to the tool above or below (when no part is picked on the canvas)', where: 'Game Engine' },
   { id: 'nudge', keys: 'Arrows', what: 'Move the picked part a little (with Shift, ten times as far)', where: 'Canvas' },

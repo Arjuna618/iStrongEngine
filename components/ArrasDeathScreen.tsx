@@ -11,6 +11,7 @@ import { mobileActive } from '../utils/mobileMode';
 import { safeInsets } from '../utils/safeArea';
 import { hudColors, hudSlot, hudMix, hudCss, HUD_SLOT, HUD_K_BAND, HUD_K_HOVER, HUD_K_PRESSED, HUD_FONT_FAMILY } from '../utils/hudArras';
 import { useLeave } from './kit/presence';
+import { escapeIsOwned } from './shared/escapeStack';
 import {
   DEATH_EASE, DEATH_DIM_FROM, DEATH_DIM_TO, DEATH_DIM_SEC, DEATH_DIM_LIGHT, DEATH_DIM_DARK, DEATH_DROP, DEATH_DROP_SEC,
   DEATH_LINE_START, DEATH_LINE_STEP, DEATH_FADE_SEC, DEATH_BLOCK_START, DEATH_SCORE_SEC, deathScoreShown, deathY, DEATH_FONT,
@@ -69,7 +70,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
     if (wave > 0) lines.push({ icon: DEATH_ICON.wave, words: `Reached wave ${deathCommas(wave)}` });
     return {
       t0,
-      stamp: deathStamp(Date.now() - Math.max(0, now - logic.tankDeathStartTime)),
+      stamp: deathStamp(SMALL_FIX.G1302 !== 0 && logic.tankDeathWallTime > 0 ? logic.tankDeathWallTime : Date.now() - Math.max(0, now - logic.tankDeathStartTime)),
       score: Math.max(0, Math.floor(s.currentXp)) + logic.shownScoreStartOf(null),
       title: deathScoreTitle(logic.playerShownName()),
       level: `Level ${SMALL_FIX.R994 !== 0 ? logic.shownLevelOf(null) : s.deathLevel}`,
@@ -107,6 +108,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || (e.code !== 'Enter' && e.code !== 'NumpadEnter') || !canRef.current) return;
+      if (SMALL_FIX.R1161B !== 0 && escapeIsOwned()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       e.preventDefault(); e.stopPropagation();
@@ -141,7 +143,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
   const bw = box.w - (mob ? safeInsets.l + safeInsets.r : 0), bh = box.h - (mob ? safeInsets.t + safeInsets.b : 0);
 
   const deadTank = useMemo(() => logic.getTankExportData(),
-    [logic, s.currentTankFileName, s.playerDead]);
+    [logic, SMALL_FIX.R1098 !== 0 ? 0 : s.currentTankFileName, SMALL_FIX.R1098 !== 0 ? 0 : s.playerDead]);
   const circ = useMemo(() => {
     const c = computeCircumcircle(deadTank.turrets, 2, deadTank.tankSides, deadTank.bodyLayers);
     const axis = Math.max(1e-3, c.radius * 2);

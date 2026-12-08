@@ -5,6 +5,8 @@ import { isRockFormation } from '../../game/rockFormationWord';
 import { ARRAS_ROCK_VARIATION } from '../../game/constants';
 import { aspectOfConfig, type MapCard } from './mapCatalog';
 import { PUMPKIN_PATCH } from '../../game/MapSystem';
+import { handEditsDropFor } from '../../game/MapEditor';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 export type RockPattern = NonNullable<MapConfig['rockPattern']>;
 
@@ -50,7 +52,8 @@ export function rockCardIsUsed(config: MapConfig, pattern: RockPattern): boolean
 }
 
 export function rockCardConfig(config: MapConfig, pattern: RockPattern): MapConfig {
-  const c = { ...config, ...(rockCardPickPatch(config, pattern) ?? {}) };
+  const _p = rockCardPickPatch(config, pattern) ?? {};
+  const c = { ...config, ..._p, ...((SMALL_FIX.G1170 !== 0 ? handEditsDropFor(config, _p) : null) ?? {}) };
   delete c.events;
   return c;
 }

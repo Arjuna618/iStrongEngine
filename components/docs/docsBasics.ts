@@ -307,7 +307,7 @@ export const DOCS_BASICS: DocCategory = {
               ['Main Menu', 'Back to the main menu. It asks first.'],
             ] },
             { t: 'kv', title: 'Edit', rows: [
-              ['Undo and Redo', 'The same as **Ctrl + Z** and **Ctrl + Shift + Z**. Redo works in the Map Designer.'],
+              ['Undo and Redo', 'The same as **Ctrl + Z** and **Ctrl + Shift + Z**. Redo works everywhere but the Tank and Canvas tools.'],
               ['Delete', 'Removes what is selected, like the **Delete** key.'],
               ['App Settings', 'Opens App Settings.'],
             ] },
@@ -347,8 +347,8 @@ export const DOCS_BASICS: DocCategory = {
               ['Ctrl + S', 'Save the open project. The first time, you give it a name. The browser never opens its own Save Page box inside the app.'],
               ['Ctrl + Shift + S', 'Save what is on screen as a new project with a new name.'],
               ['Ctrl + O', 'Open the Project Hub.'],
-              ['Ctrl + Z', 'Undo. In the Canvas tool it takes back your last whole step, whatever it was: a turret set placed in one click, a changed setting, a loaded tank. In the Map Designer it undoes the last map edit.'],
-              ['Ctrl + Shift + Z', 'Redo the last undone map edit, in the Map Designer.'],
+              ['Ctrl + Z', 'Undo. In the Canvas tool it takes back your last whole step, whatever it was: a turret set placed in one click, a changed setting, a loaded tank. In the Map Designer it undoes the last map edit. In the Game Mode tool, the Enemy Tool, the Map Designer and Import Export every setting you change is a step too: a whole slider drag, a switch, a pick, or what you typed until you left the box. App Settings and changes made during a match are not undone.'],
+              ['Ctrl + Shift + Z or Ctrl + Y', 'Redo what you just undid, in every tool but the Tank and Canvas tools.'],
               ['Delete', 'Remove what is selected: the turret or body layer you picked in the Canvas tool, or a wall, rock, team base or portal in the Map Designer.'],
               ['Escape', 'Step back one layer: leave select mode first, then close overlays, and finally open the main menu popup. In the Canvas tool it also stops placing turrets and lets go of the picked part.'],
               ['Arrow Up', 'Move to the previous tool. The keys walk the toolbar\'s order: Canvas, Game Mode, Enemy Tool, Map Designer, Import and Export, App Settings. It wraps around at both ends. In the Canvas tool, with a layer or a turret picked, the arrow keys move that part instead.'],
@@ -387,6 +387,7 @@ export const DOCS_BASICS: DocCategory = {
             { t: 'h', text: 'Leveling keys' },
             { t: 'keys', rows: [
               ['1 to 9 and 0', 'Spend skill points on stats. 1 is Body Damage, 2 is Max Health, and so on through 0 for Shield Capacity.'],
+              ['M with 1 to 9 and 0', 'Hold M and press a stat\'s number to put points into that stat until it is full or you have none left. Holding M alone spends nothing.'],
               ['Y U I H J K', 'Pick a tank from the evolution menu when it appears.'],
               ['T', 'Open or close the full class tree to browse every evolution path.'],
               ['Space', 'Skips a scene of the map, when the screen says you can. See Sequences.'],
@@ -421,7 +422,7 @@ export const DOCS_BASICS: DocCategory = {
             { t: 'kv', title: 'The buttons beside the minimap', rows: [
               ['Plus', 'Opens the menu below. The minus button at its top left closes it.'],
               ['Backtick', 'Opens a key board for the console: holding a key there is holding the backtick key with that key on a computer. Without the access the console needs, a message says you do not have it.'],
-              ['Fullscreen', 'Fills the screen and turns it sideways. It shows only while the game is not in full screen.'],
+              ['Fullscreen', 'Fills the screen and turns it sideways. It shows only while the game is not in full screen, and never where the browser cannot show a page in full screen, such as on an iPhone.'],
             ] },
             { t: 'kv', title: 'The menu', rows: [
               ['Right click mode', 'The button with the mode\'s name. A tap moves to the next mode. **Never** gives no right click. **Always** holds right click while the right stick is held. **Automatic** holds it when you push the right stick all the way out, and aims the other way. **Manual** holds it while a second finger rests on the upper left of the screen. **Double Tap** holds it when you touch the right side twice quickly and keep holding.'],
@@ -461,7 +462,7 @@ export const DOCS_BASICS: DocCategory = {
               ['Other lists', 'Areas, enemies, AI Behavior Categories, boss groups and their bosses, and the Map Library each offer the actions their own buttons have, such as Edit, Rename and Delete.'],
               ['Text boxes', 'Cut, Copy, Paste and Select All. The first time you paste, the browser may ask once whether the app may read your clipboard.'],
             ] },
-            { t: 'p', text: 'Move through the menu with the arrow keys and press **Enter**, or click. **Escape** or a click anywhere else closes it. A right click on another row while it is open opens that row\'s menu instead.' },
+            { t: 'p', text: 'Move through the menu with the arrow keys and press **Enter**, or click. **Escape** or a click anywhere else closes it. A right click on another row while it is open opens that row\'s menu instead. A right click in a box where the menu asks for a name keeps what you typed and opens Cut, Copy, Paste and Select All over it.' },
             { t: 'note', text: 'The canvas of the Map Designer keeps its own right click: it deletes what is under the cursor. In a match the right click is the second button of your tank. On the main menu and in a match no menu opens at all.' },
             { t: 'tip', text: 'On an iPad or another touch screen, press and hold for half a second to open the same menu.' },
             { t: 'links', ids: ['turret-groups', 'undo-history', 'editor-shortcuts'] },

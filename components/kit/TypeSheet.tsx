@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { TEXT_LIMITS } from './textLimits';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { createPortal } from 'react-dom';
 import { Button } from './kit';
 import { useEscapeOwner } from '../shared/escapeStack';
@@ -95,10 +96,13 @@ export const TypeSheet: React.FC = () => {
     <>
       {live && (
         <div ref={scrimRef} className={`k-type-scrim k-fade-in${open ? '' : ' pointer-events-none'}`}
+          style={SMALL_FIX.G1115 !== 0 ? { zIndex: 10001 } : undefined}
           onMouseDown={e => e.preventDefault()} onClick={() => endTypeSheet('away')} />
       )}
       <form ref={cardRef} className={`k-type-sheet${live ? '' : ' k-type-sheet-idle'}${open ? '' : ' pointer-events-none'}`} aria-hidden={open ? undefined : true}
+        style={SMALL_FIX.G1115 !== 0 ? { zIndex: 10002 } : undefined}
         onSubmit={e => { e.preventDefault(); sheetEnter(); }}
+        onKeyDown={e => { if (SMALL_FIX.G1119 !== 0 && open && e.key === 'Tab') { const fd = fieldRef.current, dn = cardRef.current?.querySelector<HTMLElement>('.k-type-sheet-done'); if (fd && dn) { e.preventDefault(); (document.activeElement === fd ? dn : fd).focus(); } } }}
         onMouseDown={e => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}>
         <label htmlFor="k-type-sheet-field" className="k-type-sheet-label k-fade">{shown?.label ?? ''}</label>
         <span className="k-type-sheet-line">

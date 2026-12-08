@@ -15,7 +15,8 @@ import {
   _edgeRockClear, LOS_ROCK_BUFFER, exactFieldView, heldWallsReach,
 } from './Navigation';
 import { SMALL_FIX } from './smallFixSwitch';
-import { shouldSkipTeamCollision, bossCampMates } from './teamCollision';
+import { shouldSkipTeamCollision, bossCampMates, guardSparesOwnSide } from './teamCollision';
+import { teamTableOn, teamRel, teamRelPair, sideOf, playerSideOf, REL_DEFAULT, REL_FRIEND, REL_FOE } from './teamTable';
 import { bossLeavesBody } from './fixedBodies';
 import { HEALTH_BASIS } from './healthBasisSwitch';
 import { btNoFear, btStandsStill } from './botTactics';
@@ -1094,8 +1095,7 @@ function _resetKnownScan(): void {
   _knownScan.distressedMate = null;
 }
 
-export type MuzzleLosFn = ((enemy: EnemyTank, tx: number, ty: number, tr: number) => boolean) | null;
-
+export type MuzzleLosFn = ((enemy: EnemyTank, tx: number, ty: number, tr: number, who?: EnemyTank) => boolean) | null;
 export type SafeGroundFn = ((attacker: EnemyTank, tx: number, ty: number, isCurrent: boolean) => boolean) | null;
 export type SpareFn = ((attacker: EnemyTank, target: EnemyTank, isCurrent: boolean) => boolean) | null;
 
@@ -1174,7 +1174,7 @@ export function findBestEnemyTankTarget(
       const tTier = target.isBossTier ? 3 : tierOfLevel(target.level, powerCeiling);
       gap = tTier - myTier;
       const _ownSide = gap > 0 && SMALL_FIX.CC053 !== 0 &&
-        (shouldSkipTeamCollision(enemy.team, enemy.aiBehavior, enemy.groupId, target.team, target.aiBehavior, target.groupId, enemy.camp, target.camp) ||
+        (shouldSkipTeamCollision(enemy.team, enemy.aiBehavior, enemy.groupId, target.team, target.aiBehavior, target.groupId, enemy.camp, target.camp, enemy.isBaseProtector === true, target.isBaseProtector === true) ||
          tapFamilyIdOf(target) === tapFamilyIdOf(enemy));
       if (gap > 0 && !_ownSide && (gap > _knownScan.threatGap ||
           (gap === _knownScan.threatGap && distSq < _knownScan.threatDistSq))) {
@@ -1215,7 +1215,7 @@ export function findBestEnemyTankTarget(
         losOffX, losOffY
       );
       eyeClear = canSee;
-      if (!canSee && muzzleLos && muzzleLos(enemy, target.position.x, target.position.y, target.size / 2)) {
+      if (!canSee && muzzleLos && muzzleLos(enemy, target.position.x, target.position.y, target.size / 2, target)) {
         canSee = true;
       }
       if (canSee) {
@@ -1426,7 +1426,10 @@ function _findCorneredTargets(
     if (dSq > rangeSq) continue;
 
     let shouldAttack = false;
-    if (enemy.aiBehavior === 'FFA') {
+    const _tmT = SMALL_FIX.CH119 !== 0 ? teamTableMay(enemy, sideOf(t.team, t.aiBehavior, t.camp), t.id, false) : -1;
+    if (_tmT >= 0) {
+      shouldAttack = _tmT === 1;
+    } else if (enemy.aiBehavior === 'FFA') {
       shouldAttack = true;
     } else if (enemy.aiBehavior === 'Team1' || enemy.aiBehavior === 'Team2' ||
                enemy.aiBehavior === 'Team3' || enemy.aiBehavior === 'Team4' || enemy.aiBehavior === 'Team5') {
@@ -1445,7 +1448,7 @@ function _findCorneredTargets(
             enemy.position.x - losOffX, enemy.position.y - losOffY,
             t.position.x - losOffX, t.position.y - losOffY,
             losOffX, losOffY)
-          && !(muzzleLos && muzzleLos(enemy, t.position.x, t.position.y, t.size / 2))) continue;
+          && !(muzzleLos && muzzleLos(enemy, t.position.x, t.position.y, t.size / 2, t))) continue;
     }
 
     if (!_tIsTrappedSrc &&
@@ -1471,7 +1474,10 @@ function _findCorneredTargets(
     const pdSq = pdx * pdx + pdy * pdy;
     if (pdSq <= rangeSq) {
       let shouldAttackPlayer = false;
-      if (enemy.camp === CAMP_ROGUE) {
+      const _tmP = teamTableMay(enemy, playerSideOf(playerTeam), playerId, true);
+      if (_tmP >= 0) {
+        shouldAttackPlayer = _tmP === 1;
+      } else if (enemy.camp === CAMP_ROGUE) {
       } else if (enemy.aiBehavior === 'Enemy' || enemy.aiBehavior === 'FFA') {
         shouldAttackPlayer = true;
       } else if (enemy.aiBehavior === 'Team1' || enemy.aiBehavior === 'Team2' ||
@@ -1480,6 +1486,7 @@ function _findCorneredTargets(
       } else if (enemy.aiBehavior === 'Neutral') {
         shouldAttackPlayer = shouldNeutralAttackTarget(enemy, playerId);
       }
+      if (shouldAttackPlayer && playerNeutralHolds(enemy)) shouldAttackPlayer = false;
       if (shouldAttackPlayer) {
         const _plTrapped = fleeSourceId === playerId;
         if (!_plTrapped &&
@@ -1675,7 +1682,33 @@ export function isTeamBehaviorOf(enemy: EnemyTank): boolean {
   return b === 'Team1' || b === 'Team2' || b === 'Team3' || b === 'Team4' || b === 'Team5';
 }
 
+let _plNeutral = false;
+export function setPlayerNeutral(on: boolean): void { _plNeutral = on; }
+export function playerNeutralHolds(enemy: EnemyTank): boolean {
+  return _plNeutral && playerNeutralBar(enemy);
+}
+export function playerNeutralBar(enemy: EnemyTank): boolean {
+  return enemy.totalPlayerDamage < aiHealthMax(enemy, HEALTH_BASIS.AGGRO) * AI_CONSTANTS.NEUTRAL_AGGRO_THRESHOLD;
+}
+
+export function teamTableMay(enemy: EnemyTank, side: number, targetId: string, isPlayer: boolean): number {
+  if (!teamTableOn()) return -1;
+  const _ms = sideOf(enemy.team, enemy.aiBehavior, enemy.camp);
+  const r = teamRel(_ms, side);
+  if (r === REL_DEFAULT) return -1;
+  if (r === REL_FRIEND) return 0;
+  if (r === REL_FOE) return enemy.isBaseProtector === true && guardSparesOwnSide(_ms, side, true, false) ? 0 : 1;
+  const done = isPlayer ? enemy.totalPlayerDamage : (enemy.damageFromTanks.get(targetId) || 0);
+  return done >= aiHealthMax(enemy, HEALTH_BASIS.AGGRO) * AI_CONSTANTS.NEUTRAL_AGGRO_THRESHOLD ? 1 : 0;
+}
+
 export function isTankMate(enemy: EnemyTank, target: EnemyTank, isTeamBehavior: boolean): boolean {
+  if (teamTableOn()) {
+    if (enemy.groupId !== 0 && target.groupId === enemy.groupId) return true;
+    const _sa = sideOf(enemy.team, enemy.aiBehavior, enemy.camp), _sb = sideOf(target.team, target.aiBehavior, target.camp);
+    const r = teamRelPair(_sa, _sb);
+    if (r !== REL_DEFAULT) return r === REL_FRIEND || (r === REL_FOE && guardSparesOwnSide(_sa, _sb, enemy.isBaseProtector === true, target.isBaseProtector === true));
+  }
   return (enemy.groupId !== 0 && target.groupId === enemy.groupId) ||
     (isTeamBehavior && target.team === enemy.team) ||
     bossCampMates(enemy.camp, target.camp);
@@ -1684,6 +1717,8 @@ export function isTankMate(enemy: EnemyTank, target: EnemyTank, isTeamBehavior: 
 export function mayAttackTank(enemy: EnemyTank, target: EnemyTank, isTeamBehavior: boolean): boolean {
   if (campsClash(enemy.camp, target.camp)) return false;
   if (bossCampMates(enemy.camp, target.camp)) return false;
+  const _tm = teamTableMay(enemy, sideOf(target.team, target.aiBehavior, target.camp), target.id, false);
+  if (_tm >= 0) return _tm === 1;
   if (enemy.aiBehavior === 'FFA') {
     return true;
   } else if (isTeamBehavior) {
@@ -1703,6 +1738,9 @@ export function mayAttackPlayer(
 ): boolean {
   if (enemy.groupId !== 0 && enemy.groupId === playerGroupId) return false;
   if (enemy.camp === CAMP_ROGUE) return false;
+  if (playerNeutralHolds(enemy)) return false;
+  const _tm = teamTableMay(enemy, playerSideOf(playerTeam), playerId, true);
+  if (_tm >= 0) return _tm === 1;
   if (enemy.aiBehavior === 'Enemy' || enemy.aiBehavior === 'FFA') return true;
   if (isTeamBehaviorOf(enemy)) return enemy.team !== playerTeam;
   if (enemy.aiBehavior === 'Neutral') return shouldNeutralAttackTarget(enemy, playerId);
@@ -1912,7 +1950,10 @@ export function determineAIStateInto(
   }
 
   let shouldAttackPlayer = false;
-  if (playerInFOV && playerPos && !isPlayerTeammate && !_frRefusedPlayer && enemy.camp !== CAMP_ROGUE) {
+  const _tmP2 = playerInFOV && playerPos && !isPlayerTeammate && !_frRefusedPlayer ? teamTableMay(enemy, playerSideOf(playerTeam), playerId, true) : -1;
+  if (_tmP2 >= 0) {
+    shouldAttackPlayer = _tmP2 === 1;
+  } else if (playerInFOV && playerPos && !isPlayerTeammate && !_frRefusedPlayer && enemy.camp !== CAMP_ROGUE) {
     if (enemy.aiBehavior === 'Enemy') {
       shouldAttackPlayer = true;
     } else if (enemy.aiBehavior === 'FFA') {
@@ -1924,7 +1965,7 @@ export function determineAIStateInto(
       shouldAttackPlayer = shouldNeutralAttackTarget(enemy, playerId);
     }
   }
-
+  if (shouldAttackPlayer && playerNeutralHolds(enemy)) shouldAttackPlayer = false;
   if (shouldAttackPlayer && playerPos &&
       !canEngageTarget(enemy, losMapState, playerPos.x, playerPos.y, losOffX, losOffY, playerId)) {
     shouldAttackPlayer = false;
@@ -1943,7 +1984,8 @@ export function determineAIStateInto(
   if (hasShapesInFOV && _ffGateBehavior && !isProvoked(enemy, gameNow) && !(enemy.hf.rcUntil > gameNow)) {
     const _ffEngaged = enemy.aiState === 'attacking' || enemy.aiState === 'following';
     const _ffSide = (AI_CONSTANTS.TM_ALLIN !== 0 && enemy._thId !== '' && gameNow < enemy._thUntil) ||
-      (AI_CONSTANTS.HF_CORNERED !== 0 && enemy.hf.cnId !== '' && gameNow < enemy.hf.cnUntil);
+      (AI_CONSTANTS.HF_CORNERED !== 0 && enemy.hf.cnId !== '' && gameNow < enemy.hf.cnUntil) ||
+      (AI_CONSTANTS.HF_DREADBOLD !== 0 && enemy.hf.dbBold);
     if (shouldAttackPlayer && !_ffSide &&
         !(_ffEngaged && enemy.currentTargetType === 'player')) {
       const _ffPTier = powerCeiling > 0 ? tierOfLevel(playerLevel, powerCeiling) : -1;
@@ -1959,6 +2001,11 @@ export function determineAIStateInto(
         tankTarget = null;
       }
     }
+  }
+
+  if (SMALL_FIX.HO924 !== 0 && enemy._healsOnlyBot === true) {
+    _fillNoTarget('roaming');
+    return _aiStateResult;
   }
 
   if (shouldAttackPlayer && tankTarget) {

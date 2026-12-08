@@ -123,7 +123,7 @@ export function buildDominationWorld(drawingKey: string, teams: number): Objecti
   return { events, mapAreas: { nextId: M.zoneNext(), zones: M.zones } };
 }
 
-export const ASSAULT = { CLOCK: 780, COMEBACK: 540, LOCKED_START: 1, FRONT_SHARE: 92, BLOCK_SHARE: 85, UNIT_SHARE: 70 } as const;
+export const ASSAULT = { CLOCK: 780, COMEBACK: 540, LOCKED_START: 1, FRONT_SHARE: 92, BLOCK_SHARE: 85, UNIT_SHARE: 70, GUARD_TEAM_SHARE: 70 } as const;
 const MARKS = (from: number): number[] => {
   const m: number[] = [];
   for (let s = from - 60; s >= 60; s -= 60) m.push(s);
@@ -198,12 +198,12 @@ export function buildAssaultWorld(drawingKey: string): ObjectiveWorld | null {
     M.rule(folderClock, 'Green\'s Clock Starts', [M.row('match.started', {})], [], [M.row('timer.start', { timer: M.ref(clock) })]),
     M.rule(folderClock, 'Green\'s Clock Ticks', [M.row('timer.tick', { timer: M.ref(clock) })], [], minuteLine()),
     M.rule(folderClock, 'Green\'s Clock Ticks Again', [M.row('timer.tick', { timer: M.ref(comeback) })], [], minuteLine()),
-    M.rule(folderWin, 'Green Holds Out', [M.row('timer.ended', { timer: M.ref(clock) })], [], greenWins(), { once: true }),
-    M.rule(folderWin, 'Green Holds Out Again', [M.row('timer.ended', { timer: M.ref(comeback) })], [], greenWins(), { once: true }),
-    M.rule(folderClock, 'Green Bases Are Down', [M.row('count.crossed', { tag: M.ref(greenHolds), n: half, dir: 'fallsTo' })], [], [
+    M.rule(folderWin, 'Green Holds Out', [M.row('timer.ended', { timer: M.ref(clock) })], SMALL_FIX.G1086 !== 0 ? [M.row('cmp', { a: { f: `{${greenHolds.id}}` }, op: 'gt', b: half })] : [], greenWins(), { once: true }),
+    M.rule(folderWin, 'Green Holds Out Again', [M.row('timer.ended', { timer: M.ref(comeback) })], SMALL_FIX.G1086 !== 0 ? [M.row('cmp', { a: { f: `{${greenHolds.id}}` }, op: 'gt', b: half })] : [], greenWins(), { once: true }),
+    M.rule(folderClock, 'Green Bases Are Down', [M.row('count.crossed', { tag: M.ref(greenHolds), n: half, dir: 'fallsTo' })], SMALL_FIX.G1088 !== 0 ? [M.row('cmp', { a: { f: `{${greenHolds.id}}` }, op: 'le', b: half })] : [], [
       M.say('GREEN bases are down.'), M.row('timer.stop', { timer: M.ref(clock) }), M.row('timer.stop', { timer: M.ref(comeback) })]),
-    M.rule(folderClock, 'Green Holds Again', [M.row('count.crossed', { tag: M.ref(greenHolds), n: half + 1, dir: 'risesTo' })], [], [M.row('timer.start', { timer: M.ref(comeback) })]),
-    M.rule(folderWin, 'Blue Wins', [M.row('count.crossed', { tag: M.ref(standing), n: 0, dir: 'fallsTo' })], [], [
+    M.rule(folderClock, 'Green Holds Again', [M.row('count.crossed', { tag: M.ref(greenHolds), n: half + 1, dir: 'risesTo' })], SMALL_FIX.G1088 !== 0 ? [M.row('cmp', { a: { f: `{${greenHolds.id}}` }, op: 'gt', b: half })] : [], [M.row('timer.start', { timer: M.ref(comeback) })]),
+    M.rule(folderWin, 'Blue Wins', [M.row('count.crossed', { tag: M.ref(standing), n: 0, dir: 'fallsTo' })], SMALL_FIX.G1088 !== 0 ? [M.row('cmp', { a: { f: `{${standing.id}}` }, op: 'eq', b: 0 })] : [], [
       M.say('BLUE HAS WON THE GAME!'), M.row('timer.stop', { timer: M.ref(clock) }), M.row('timer.stop', { timer: M.ref(comeback) }), M.row('match.end', { result: 'win', team: 'team1', then: 'closeArena' })], { once: true }),
   ];
   let lockedSay: { rule: Rule; text: string } | null = null;
@@ -226,6 +226,7 @@ export function buildAssaultWorld(drawingKey: string): ObjectiveWorld | null {
   const events: MapEventsDoc = {
     v: 1, nextId: 1,
     meta: { title: d.name, seed: 'match', shipped: `assault-${drawingKey}` },
+    ...(SMALL_FIX.TS1128 !== 0 ? { match: { teamShare: { team2: ASSAULT.GUARD_TEAM_SHARE } } } : {}),
     tags: [greenHolds, standing, blueDom], folders: [folderMap, folderLock, folderClock, folderWin, folderBots], types: [sanctuary, dominator], placed, rules,
     vars: [lockedVar, minutesVar], timers: [clock, comeback], statuses: [locked, ...roles.statuses],
   };

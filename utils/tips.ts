@@ -42,7 +42,7 @@ export const TIPS: Tip[] = [
   { id: 'ie-projectile',       trigger: 'importExportOpened', text: 'Export your tank as a projectile and fire it from another tank.' },
   { id: 'ie-turret-hidden',    trigger: 'turretExportSelected', text: 'The tank body hides while exporting turrets and returns after.' },
   { id: 'settings-sandbox',    trigger: 'settingsOpened',     text: 'Shape spawn settings live in the Map Designer under Sandbox Settings.' },
-  { id: 'quality-auto-drop',   trigger: 'autoQualityLowered', text: 'Quality was lowered to keep the game smooth. Change this in App Settings under Performance.' },
+  { id: 'quality-auto-drop',   trigger: 'autoQualityLowered', text: 'Quality was lowered to keep the game smooth. Change this in App Settings under Graphics.' },
   { id: 'settings-arrows',     trigger: 'settingsOpened',     text: 'Use the Up and Down arrow keys to switch between tools.' },
   { id: 'settings-docs',       trigger: 'settingsOpened',     text: 'The book icon at the top of the screen opens guides for every tool.' },
   { id: 'settings-debug',      trigger: 'debugEnabled',       text: 'Debug Mode adds extra tools to the pause menu during a test.' },

@@ -12,6 +12,7 @@ import { type SelectOption } from './shared/CustomSelect';
 import { Group, SelectRow, FieldRow, TextField, Button, headerIcon } from './kit/kit';
 import { Reveal, SwapInPlace, SwapText, revealFold, type FoldHandle } from './kit/Collapse';
 import { ImportButton } from './shared/ImportButton';
+import { HelpTooltip } from './shared/HelpTooltip';
 import { ScrollArea } from './ui/ScrollArea';
 import { fireTip } from '../utils/tips';
 import { routeProjectFiles, isProjectFileName, APP_FILE_ACCEPT } from './project/projectActions';
@@ -123,7 +124,7 @@ export const ImportExportUI: React.FC<Props> = ({ logic, dataRegistry, className
       }
       const targetId = makeUserShapeId(exportName);
       const clash = logic.state.tankLibrary.find(l => l.id === 'shape-' + targetId && l.fileData.type === 'FoodShape');
-      if (clash && (clash.fileData.data as FoodShapeDesign).name !== exportName.trim()) {
+      if (clash && (SMALL_FIX.R1162 !== 0 ? String((clash.fileData.data as FoodShapeDesign).name ?? '').trim() : (clash.fileData.data as FoodShapeDesign).name) !== exportName.trim()) {
         showToast('error', 'Another saved shape already uses this name. Pick a different name.');
         return;
       }
@@ -325,27 +326,27 @@ export const ImportExportUI: React.FC<Props> = ({ logic, dataRegistry, className
                 onChange={handleFileChange}
             />
 
-            <p className="k-hint">
-                Tank, turret, projectile and food shape files. Each one goes to <strong className="text-[var(--text-secondary)]">User Custom</strong> in the Content Library.
-            </p>
-
-            <ImportButton logic={logic} label="Import File" block onImportFile={() => { void handleImportClick(); }} />
+            <div className="flex items-center gap-2">
+                <span className="k-row-lead"><HelpTooltip text="Tank, turret, projectile and food shape files. Each one goes to User Custom in the Content Library." /></span>
+                <div className="flex-1 min-w-0">
+                    <ImportButton logic={logic} label="Import File" block onImportFile={() => { void handleImportClick(); }} />
+                </div>
+            </div>
         </Group>
 
         <Group title="Nexum Converter" icon={headerIcon(HdAiSwap)} count="Web Tool">
-            <p className="k-hint">
-                A free converter that moves designs both ways between iStrongEngine and Open Source Arras.
-            </p>
-
-            <a
-                href="https://istrongnexum.pages.dev/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="k-btn k-btn-primary k-btn-md w-full no-underline k-btn-door"
-            >
-                <span className="k-btn-icon"><ExternalLink size={16} /></span>
-                <span className="truncate">Open Nexum Converter</span>
-            </a>
+            <div className="flex items-center gap-2">
+                <span className="k-row-lead"><HelpTooltip text="A free converter that moves designs both ways between iStrongEngine and Open Source Arras." /></span>
+                <a
+                    href="https://istrongnexum.pages.dev/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="k-btn k-btn-primary k-btn-md flex-1 min-w-0 no-underline k-btn-door"
+                >
+                    <span className="k-btn-icon"><ExternalLink size={16} /></span>
+                    <span className="truncate">Open Nexum Converter</span>
+                </a>
+            </div>
         </Group>
 
     </ScrollArea>

@@ -13,6 +13,7 @@ import {
 import type { AreaBounds } from './MapSystem';
 import { GRID_SPACING, PORTAL_TILE_SIZE, PORTAL_EVENT_HORIZON, PORTAL_BODY_RADIUS, GEN_ROCK_SIZES } from './constants';
 import { SMALL_FIX } from './smallFixSwitch';
+import { MAZE_NATIVE_SHAPE_TYPES } from './MazeGenerator';
 import { ZONE_MORE_MAX } from './mapEvents/clamp';
 import { isPortalWorldAreaId } from './portalModes';
 
@@ -78,6 +79,7 @@ export function zoneGenWords(z: PlacedZone): unknown {
     if (SMALL_FIX.G988 !== 0) out.uid = z.uid;
   }
   if ((z as { clearWalls?: boolean }).clearWalls) out.clearWalls = true;
+  if ((z as { clearRocks?: boolean }).clearRocks) out.clearRocks = true;
   if (BASE_AREAS.ON !== 0) { const t = zoneBaseTeam(z); if (t >= 0) out.base = t; }
   return out;
 }
@@ -91,6 +93,10 @@ export function changedOfPartial(partial: Partial<MapConfig>, cfg: MapConfig): P
     if (k in out && JSON.stringify(out[k]) === JSON.stringify(was[k])) delete out[k];
   }
   return Object.keys(out).length > 0 ? (out as Partial<MapConfig>) : null;
+}
+
+export function buildOwnsSeedBox(askedSeed: number, liveSeed: number): boolean {
+  return SMALL_FIX.G1360 === 0 || askedSeed === liveSeed;
 }
 
 export function touchesMapGeneration(partial: Record<string, unknown>): boolean {
@@ -332,7 +338,9 @@ export function handEditsDropFor(live: MapConfig, partial: Partial<MapConfig>): 
   if (isCustomMap(merged)) return null;
   const mt = live.mapTweaks;
   const madeOn = mt && mt.layoutKey !== undefined ? mt.layoutKey : (!isCustomMap(live) ? mapLayoutKey(live) : null);
-  if (madeOn === null || mapLayoutKey(merged) === madeOn) return null;
+  const _flip1190 = SMALL_FIX.G1190 !== 0 && merged.enableMaze === true && merged.mazeType !== MAZE_TYPE_CUSTOM && MAZE_NATIVE_SHAPE_TYPES.has(merged.mazeType)
+    && (live.gridCellsY === undefined) !== (merged.gridCellsY === undefined);
+  if (madeOn === null || (mapLayoutKey(merged) === madeOn && !_flip1190)) return null;
   const cleared = { ...merged };
   clearMapHandEdits(cleared);
   let out: Partial<MapConfig> | null = null;
@@ -374,10 +382,10 @@ export function portalAppearOf(cfg: MapConfig, p: PlacedPortal): 'fixed' | 'map'
   if (p.appear === 'fixed' || p.appear === 'map' || p.appear === 'area') return p.appear;
   return isCustomMap(cfg) ? 'fixed' : 'map';
 }
-export function opPortalAppear(cfg: MapConfig, id: number, appear: 'fixed' | 'map' | 'area', inArea?: number): void {
+export function opPortalAppear(cfg: MapConfig, id: number, appear: 'fixed' | 'map' | 'area', inArea?: number, cell?: { gx: number; gy: number } | null): void {
   const h = portalHome(cfg);
   if (!h) return;
-  h.portals = h.portals.map(q => (q.id === id ? { ...q, appear, staticPos: appear === 'fixed', ...(appear === 'area' && typeof inArea === 'number' ? { inArea } : {}) } : q));
+  h.portals = h.portals.map(q => (q.id === id ? { ...q, appear, staticPos: appear === 'fixed', ...(appear === 'area' && typeof inArea === 'number' ? { inArea } : {}), ...(appear === 'fixed' && cell ? { gx: cell.gx, gy: cell.gy } : {}) } : q));
   if (appear !== 'area') h.portals = h.portals.map(q => { if (q.id !== id) return q; const n = { ...q }; delete n.inArea; return n; });
 }
 
@@ -404,6 +412,7 @@ export interface MapEditorState {
   focusNameOf: number;
   zoneResizeId: number;
   zoneResizeRect: number;
+  zoneHandleX: number; zoneHandleY: number; zoneHandleCx: number; zoneHandleCy: number; zoneHandleMoved: boolean;
   zoneAddTo: number;
   marks: number[];
   zoneShape: AreaToolShape;
@@ -505,6 +514,7 @@ export function createMapEditorState(): MapEditorState {
     focusNameOf: -1,
     zoneResizeId: -1,
     zoneResizeRect: -1,
+    zoneHandleX: 0, zoneHandleY: 0, zoneHandleCx: 0, zoneHandleCy: 0, zoneHandleMoved: false,
     zoneAddTo: -1,
     marks: [],
     zoneShape: 'rect', zoneSides: 6,
@@ -568,6 +578,7 @@ export function clearMapEditSelection(me: MapEditorState): void {
 
 export function setMapEditSelection(me: MapEditorState, sel: MapEditorSelection): void {
   if (!me.hasSelection || me.selection.id !== sel.id || me.selection.kind !== sel.kind || me.selection.areaId !== sel.areaId) { me.vtxMode = false; me.vtxSel = -1; me.vtxSels = []; }
+  if (SMALL_FIX.G1173 !== 0 && me.hasSelection && (me.selection.kind !== sel.kind || me.selection.areaId !== sel.areaId)) me.marks = [];
   me.selection.areaId = sel.areaId;
   me.selection.kind = sel.kind;
   me.selection.id = sel.id;
@@ -678,8 +689,10 @@ export function canPlaceWall(
   const portals = editPortals(ref.cfg);
   for (let i = 0; i < portals.length; i++) {
     const p = portals[i];
-    if (ig && ig.portalOn && p.gx === ig.portalGx && p.gy === ig.portalGy) continue;
-    if (p.gx >= gx && p.gx < gx + cw && p.gy >= gy && p.gy < gy + ch) return false;
+    let pgx = p.gx, pgy = p.gy;
+    if (SMALL_FIX.R1106 !== 0) { const c = portalCellNow(ref, p); if (c === null) continue; pgx = c.gx; pgy = c.gy; }
+    if (ig && ig.portalOn && pgx === ig.portalGx && pgy === ig.portalGy) continue;
+    if (pgx >= gx && pgx < gx + cw && pgy >= gy && pgy < gy + ch) return false;
   }
   return true;
 }
@@ -732,9 +745,11 @@ export function canPlaceRock(
   const eventHorizon = PORTAL_EVENT_HORIZON;
   for (let i = 0; i < portals.length; i++) {
     const p = portals[i];
-    if (ig && ig.portalOn && p.gx === ig.portalGx && p.gy === ig.portalGy) continue;
-    const dx = localX - cellCenterLocal(p.gx, mh, cs);
-    const dy = localY - cellCenterLocal(p.gy, mhY, cs);
+    let pgx = p.gx, pgy = p.gy;
+    if (SMALL_FIX.R1106 !== 0) { const c = portalCellNow(ref, p); if (c === null) continue; pgx = c.gx; pgy = c.gy; }
+    if (ig && ig.portalOn && pgx === ig.portalGx && pgy === ig.portalGy) continue;
+    const dx = localX - cellCenterLocal(pgx, mh, cs);
+    const dy = localY - cellCenterLocal(pgy, mhY, cs);
     const reach = size + eventHorizon;
     if (dx * dx + dy * dy < reach * reach) return false;
   }
@@ -765,8 +780,10 @@ export function canPlacePortal(
   const portals = editPortals(ref.cfg);
   for (let i = 0; i < portals.length; i++) {
     const p = portals[i];
-    if (ig && ig.portalOn && p.gx === ig.portalGx && p.gy === ig.portalGy) continue;
-    if (p.gx === gx && p.gy === gy) return false;
+    let pgx = p.gx, pgy = p.gy;
+    if (SMALL_FIX.R1106 !== 0) { const c = portalCellNow(ref, p); if (c === null) continue; pgx = c.gx; pgy = c.gy; }
+    if (ig && ig.portalOn && pgx === ig.portalGx && pgy === ig.portalGy) continue;
+    if (pgx === gx && pgy === gy) return false;
   }
   return true;
 }
@@ -939,7 +956,24 @@ export function portalBuiltAt(ref: EditAreaRef, p: PlacedPortal): { x: number; y
   const e = ref.state.portals.find(q => q.id === p.id);
   return e ? { x: e.x - ref.offX, y: e.y - ref.offY } : null;
 }
+export function portalBuiltCell(ref: EditAreaRef, p: PlacedPortal): { gx: number; gy: number } | null {
+  if (SMALL_FIX.G1012 === 0) return null;
+  const at = portalBuiltAt(ref, p);
+  const st = ref.state, cs = st.cellSize;
+  if (at === null || !(cs > 0)) return null;
+  const n = Math.max(1, st.gridCells), nY = Math.max(1, st.gridCellsY || st.gridCells);
+  return { gx: Math.max(0, Math.min(n - 1, Math.floor((at.x + st.mapHalf) / cs))), gy: Math.max(0, Math.min(nY - 1, Math.floor((at.y + st.mapHalfY) / cs))) };
+}
 
+const _pcn = { gx: 0, gy: 0 };
+function portalCellNow(ref: EditAreaRef, p: PlacedPortal): { gx: number; gy: number } | null {
+  if (PLACED_PORTALS.ON === 0 || portalAppearOf(ref.cfg, p) === 'fixed') { _pcn.gx = p.gx; _pcn.gy = p.gy; return _pcn; }
+  const at = portalBuiltAt(ref, p);
+  const st = ref.state, cs = st.cellSize;
+  if (at === null || !(cs > 0)) return null;
+  _pcn.gx = Math.floor((at.x + st.mapHalf) / cs); _pcn.gy = Math.floor((at.y + st.mapHalfY) / cs);
+  return _pcn;
+}
 function hitPortal(ref: EditAreaRef, localX: number, localY: number): boolean {
   const st = ref.state;
   const cs = st.cellSize, mh = st.mapHalf, mhY = st.mapHalfY;

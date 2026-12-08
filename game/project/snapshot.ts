@@ -1,6 +1,6 @@
 import type {
   CustomProjectileDesign, EnemyConfig, FoodShapeDesign, GameState, LibraryItem, MapConfig, MultiAreaMapConfig, OtherDesign,
-  TurretPreset, TankConfig,
+  TurretPreset, TankConfig, ShapeSpawnConfig,
 } from '../../types';
 
 export interface CanvasData {
@@ -29,7 +29,7 @@ export interface ModeData {
   respawnLevelPercent: number;
   respawnMinLevel: number;
   respawnMaxLevel: number;
-  sandboxMapMemory: { mapConfig: MapConfig; multiAreaConfig: MultiAreaMapConfig } | null;
+  sandboxMapMemory: { mapConfig: MapConfig; multiAreaConfig: MultiAreaMapConfig; shapeSpawnConfig?: ShapeSpawnConfig } | null;
 }
 
 export type EnemyConfigData = Omit<EnemyConfig, 'tankConfig'> & { tankConfig?: TankConfig; tankRef?: { libraryId: string } };

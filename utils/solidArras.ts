@@ -103,6 +103,32 @@ export function unregisterSolid(id: string): boolean {
 export function solidRegistryVersion(): number { return _hisVersion; }
 export function hisSolids(): ArrasSolid[] { return Array.from(_his.values()); }
 
+function sameSolid(a: ArrasSolid, b: ArrasSolid): boolean {
+  if (a.key !== b.key || a.code !== b.code || a.faceSides !== b.faceSides || a.vertexCount !== b.vertexCount || a.faceCount !== b.faceCount
+    || a.outMax !== b.outMax || a.circumradius !== b.circumradius) return false;
+  const same = (x: ArrayLike<number>, y: ArrayLike<number>): boolean => { if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };
+  return same(a.verts, b.verts) && same(a.faces, b.faces) && same(a.faceStart, b.faceStart) && same(a.faceLen, b.faceLen);
+}
+export const MC_SOLIDARRAS_MODULE = {
+  name: 'solidArras',
+  get: (): unknown => ({ his: Array.from(_his.values()) }),
+  set: (v: unknown): void => {
+    const his = (v as { his: ArrasSolid[] }).his;
+    const sent = new Set<string>();
+    let changed = false;
+    for (let i = 0; i < his.length; i++) {
+      const s = his[i];
+      sent.add(s.key);
+      const mine = _his.get(s.key);
+      if (mine !== undefined && sameSolid(mine, s)) continue;
+      _his.set(s.key, Object.isFrozen(s) ? s : Object.freeze(s));
+      changed = true;
+    }
+    for (const k of Array.from(_his.keys())) if (!sent.has(k)) { _his.delete(k); changed = true; }
+    if (changed) _hisVersion++;
+  },
+};
+
 export const SOLID_TURN_UNITS = 30;
 export const SOLID_STROKE_OF_BORDER = 0.6;
 export const SOLID_STILL_X = 17;

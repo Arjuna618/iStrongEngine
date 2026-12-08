@@ -27,7 +27,7 @@ const USER_SHAPE_ID_RE = /^user:[\p{L}\p{N}-]{1,48}$/u;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export const DATA_PACKS: { ON: 0 | 1 } = { ON: 1 };
-const _OLD_LOAD: boolean = typeof location !== 'undefined' && /[?&]oldload(?:[=&]|$)/.test(location.search);
+const _OLD_LOAD: boolean = SMALL_FIX.R359 === 0 && typeof location !== 'undefined' && /[?&]oldload(?:[=&]|$)/.test(location.search);
 
 export const DATA_PACK_FORMAT = 1;
 
@@ -148,7 +148,8 @@ export class DataRegistry {
       const ok = data.config && typeof data.config === 'object' && typeof data.config.mode === 'string' && typeof data.map === 'object' && data.map !== null && typeof data.map.gridCells === 'number';
       if (!ok) { DataRegistry.lastRejectReason = 'This mode file holds no rules or no map.'; return null; }
       if (data.areas !== undefined && !(data.areas && Array.isArray(data.areas.areas) && data.areas.areas.length > 0)) delete data.areas;
-      return { version: json.version ?? '1', type: 'GameMode', name: typeof json.name === 'string' ? json.name : 'Game Mode', timestamp: Number(json.timestamp) || 0, data };
+      const _gm1074: ExportFile = { version: json.version ?? '1', type: 'GameMode', name: typeof json.name === 'string' ? json.name : 'Game Mode', timestamp: Number(json.timestamp) || 0, data };
+      return SMALL_FIX.R1074 !== 0 ? sanitizeImport(_gm1074) : _gm1074;
     }
     let actualType: 'Tank' | 'TurretPreset' | 'CustomTurret' | 'CustomProjectile' | 'Map' | 'MultiAreaMap' | 'FoodShape' | 'Other' | null = null;
     if (isTank) actualType = 'Tank';
@@ -362,6 +363,7 @@ export class DataRegistry {
     try {
       const res = await fetch(BASE_URL + 'data-manifest.json');
       if (!res.ok) {
+        if (SMALL_FIX.R359 !== 0) { onProgress({ phase: 'error', loaded: 0, total: 0, errorMessage: DATA_LOAD_FAILED_TEXT }); return; }
         onProgress({ phase: 'done', loaded: 0, total: 0 });
         return;
       }

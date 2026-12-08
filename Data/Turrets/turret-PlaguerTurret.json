@@ -1,12 +1,12 @@
 {
   "version": "1.0.0",
   "type": "TurretPreset",
-  "name": "Plaguer Side Drone Turret",
+  "name": "Plaguer Turret",
   "category": "Drone/Swarm",
   "source": "arras-migration",
   "timestamp": 1793491200000,
   "data": {
-    "name": "Plaguer Side Drone Turret",
+    "name": "Plaguer Turret",
     "category": "Drone/Swarm",
     "turrets": [
       {
@@ -69,7 +69,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.791967,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -331,7 +331,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.791967,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {

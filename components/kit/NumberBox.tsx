@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { textBoxToStart } from '../shell/textFade';
 import { TEXT_LIMITS } from './textLimits';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { useSettingUndo } from './settingUndo';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -74,11 +75,23 @@ export interface NumberBoxProps extends Omit<React.InputHTMLAttributes<HTMLInput
   min?: number;
   max?: number;
   arrows?: boolean;
+  keepText?: boolean;
+  undoByOwner?: boolean;
 }
 
 export const NumberBox = React.forwardRef<HTMLInputElement, NumberBoxProps>(function NumberBox(
-  { className, step, min, max, arrows = true, disabled, onKeyDown, inputMode, maxLength, ...rest }, ref,
+  { className, step, min, max, arrows = true, disabled, onKeyDown, inputMode, maxLength, keepText, undoByOwner, ...rest }, ref,
 ) {
+  const ownChange = rest.onChange;
+  const lastEv = useRef<React.ChangeEvent<HTMLInputElement> | null>(null);
+  const earOff = SMALL_FIX.R1142 === 0 || undoByOwner === true || !ownChange;
+  const ear = useSettingUndo<string>(String(rest.value ?? ''), (v) => {
+    const e = lastEv.current; lastEv.current = null;
+    ownChange?.(e ?? ({ target: { value: v }, currentTarget: { value: v }, stopPropagation: () => {} } as unknown as React.ChangeEvent<HTMLInputElement>));
+  }, earOff);
+  const doChange = (e: React.ChangeEvent<HTMLInputElement>) => { if (earOff) { ownChange?.(e); return; } lastEv.current = e; ear(e.target.value); };
+  const [typed, setTyped] = useState<string | null>(null);
+  const keep = SMALL_FIX.R1103 !== 0 && keepText === true;
   const own = useRef<HTMLInputElement | null>(null);
   const setRef = useCallback((el: HTMLInputElement | null) => {
     own.current = el;
@@ -105,6 +118,11 @@ export const NumberBox = React.forwardRef<HTMLInputElement, NumberBoxProps>(func
   const input = (cls: string | undefined) => (
     <input
       {...rest}
+      {...(keep ? {
+        value: typed !== null ? typed : rest.value,
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => { setTyped(e.target.value); doChange(e); },
+        onBlur: (e: React.FocusEvent<HTMLInputElement>) => { setTyped(null); rest.onBlur?.(e); },
+      } : { onChange: doChange })}
       ref={setRef}
       type="text"
       inputMode={inputMode ?? 'decimal'}

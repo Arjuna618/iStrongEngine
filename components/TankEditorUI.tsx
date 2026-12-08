@@ -161,11 +161,11 @@ export const TankPartCard: React.FC<{ logic: GameLogic | null; onUpdate: () => v
 
             <Group title="Projectile Cap" level={3} collapsible defaultOpen={false} count={capBadge(s.globalMaxAliveEnabled, s.globalMaxAlive)} hidden={isProjectile}>
               <ToggleRow label="Layer Max Alive" description="One cap for its turrets."
-                help="Controls the maximum total projectiles from turrets on the main body (turrets not assigned to any body layer). When enabled, overrides per turret Max Alive for all main body turrets. Each body layer can have its own Layer Max Alive in the layer editor."
+                help="Controls the maximum total drones and minions from turrets on the main body (turrets not assigned to any body layer). Bullets, traps and swarm drones never count. When enabled, it takes the place of each main body drone and minion turret's own Max Alive. Each body layer can have its own Layer Max Alive in the layer editor."
                 checked={s.globalMaxAliveEnabled ?? false}
                 onChange={on => { if (on && !(s.globalMaxAlive ?? 0)) handleChange('globalMaxAlive', 8); handleChange('globalMaxAliveEnabled', on); }} />
               <Reveal when={(s.globalMaxAliveEnabled ?? false)}>
-                <SliderRow label="Max Alive" help="The most projectiles the main body's turrets can have out at once, all together." value={s.globalMaxAlive ?? 8} onChange={v => handleChange('globalMaxAlive', v)} min={1} max={200} step={1} />
+                <SliderRow label="Max Alive" help="The most drones and minions the main body's turrets can have out at once, all together. Bullets, traps and swarm drones never count." value={s.globalMaxAlive ?? 8} onChange={v => handleChange('globalMaxAlive', v)} min={1} max={200} step={1} />
               </Reveal>
             </Group>
 
@@ -293,7 +293,7 @@ export const TankPartsTree: React.FC<{
   const isProjectile = s.canvasIsProjectile === true;
   const layersFull = s.bodyLayers.length >= MAX_BODY_LAYERS;
   const pickLayer = (id: string | null) => {
-    if (placing) logic.setActiveBodyLayer(id);
+    if (placing) logic.movePlacingToPart(id);
     else logic.pickPart(id, true);
     onUpdate();
   };

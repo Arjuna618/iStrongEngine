@@ -4,7 +4,7 @@ import type { ExactNavGrid } from './NavExact';
 import { getExactGrid, exactCompNear, exactPumpNowMs, EXACT_IDLE_EVICT_MS } from './NavExact';
 import { SMALL_FIX } from './smallFixSwitch';
 import { wallSkips, wallSteerPad, wallSteerPadMax } from './wallTypes';
-import { MAGIC_MAZE } from './magicMaze';
+import { MAGIC_MAZE, mmOpenKind } from './magicMaze';
 
 export interface NavigationState {
   flowDirX: Float32Array;
@@ -100,6 +100,11 @@ export function ensureNavScratch(cells: number): void {
   _bfsDegree = new Uint8Array(cells);
   _regionBlocked = new Uint8Array(cells);
   _selfDist = new Uint16Array(cells);
+}
+export function growNavScratchForWorld(main: MapState | null, areas: ReadonlyArray<MapState>): void {
+  if (SMALL_FIX.R1129 === 0) return;
+  if (main && main.navigation) ensureNavScratch(main.navigation.gridCells * main.navigation.gridCellsY);
+  for (let i = 0; i < areas.length; i++) { const nav = areas[i] ? areas[i].navigation : null; if (nav) ensureNavScratch(nav.gridCells * nav.gridCellsY); }
 }
 
 const _queryResult: FlowQueryResult = { dirX: 0, dirY: 0, dist: UNREACHABLE };
@@ -712,6 +717,7 @@ function buildRegionFields(
     for (let i = 0; i < walls.length; i++) {
       const w = walls[i];
       if (!w.active) continue;
+      if (SMALL_FIX.R1058 !== 0 && mmOpenKind(w.kind)) continue;
       const wlx = w.x - rockOffX;
       const wly = w.y - rockOffY;
       const left = wlx - w.halfW;
@@ -1143,7 +1149,7 @@ export function recomputeFlowField(
   flowDist.fill(UNREACHABLE);
   for (let i = 0; i < totalCells; i++) _bfsVisited[i] = 0;
 
-  const seedIdx = _openSeedIdx(tileGrid, rockGrid, mask, gc, gcY, tgx, tgy);
+  const seedIdx = _openSeedIdx(tileGrid, rockGrid, mask, gc, gcY, tgx, tgy, 3, _owFl);
   if (seedIdx < 0) return;
 
   flowDist[seedIdx] = 0;
@@ -1294,8 +1300,10 @@ function _openSeedIdx(
   tileGrid: Uint8Array, rockGrid: Int16Array, mask: Uint8Array | null,
   gc: number, gcY: number, tgx: number, tgy: number,
   searchRadius: number = 3,
+  ow: Int8Array | null = null,
 ): number {
   const seedIdx = tgx * gcY + tgy;
+  if (ow !== null && ow[seedIdx] !== 0 && SMALL_FIX.G1129 !== 0) return seedIdx;
   const seedBlocked = mask ? mask[seedIdx] !== 0 : (tileGrid[seedIdx] === TileType.WALL || rockGrid[seedIdx] >= 0);
   if (!seedBlocked) return seedIdx;
   let bestIdx = -1;
@@ -1452,7 +1460,7 @@ function _buildDistField(
   for (let i = 0; i < totalCells; i++) _bfsVisited[i] = 0;
 
   const seedIdx = _openSeedIdx(tileGrid, rockGrid, mask, gc, gcY, tgx, tgy,
-    _exG ? Math.max(3, Math.round(3 * ms.cellSize / nav.cellSize)) : 3);
+    _exG ? Math.max(3, Math.round(3 * ms.cellSize / nav.cellSize)) : 3, _owAux);
   if (seedIdx < 0) return false;
 
   dist[seedIdx] = 0;
@@ -1696,8 +1704,12 @@ export function ensureAuxDistField(
 ): Uint16Array | null {
   const gc = nav.gridCells;
   const gcY = nav.gridCellsY;
-  const tgx = worldToGrid(srcLocalX, nav.mapHalf, nav.cellSize, gc);
-  const tgy = worldToGrid(srcLocalY, nav.mapHalfY, nav.cellSize, gcY);
+  let tgx = worldToGrid(srcLocalX, nav.mapHalf, nav.cellSize, gc);
+  let tgy = worldToGrid(srcLocalY, nav.mapHalfY, nav.cellSize, gcY);
+  if (SMALL_FIX.R1060 !== 0 && (tgx < 0 || tgy < 0)) {
+    const rx = Math.floor((srcLocalX + nav.mapHalf) / nav.cellSize), ry = Math.floor((srcLocalY + nav.mapHalfY) / nav.cellSize);
+    if (rx >= -2 && rx < gc + 2 && ry >= -2 && ry < gcY + 2) { tgx = rx < 0 ? 0 : rx >= gc ? gc - 1 : rx; tgy = ry < 0 ? 0 : ry >= gcY ? gcY - 1 : ry; }
+  }
   if (tgx < 0 || tgy < 0) return null;
   const _rbK = nav.isExactView ? nav.isExactView.K : 1;
   const _rbX = (tgx / _rbK) | 0;
@@ -1820,8 +1832,9 @@ export function buildSelfDistField(
   const tileGrid = ms.tileGrid;
   const rockGrid = ms.rockGrid;
   _selfDist.fill(UNREACHABLE, 0, totalCells);
+  const _owS = SMALL_FIX.CH090 !== 0 && mask !== null && nav.oneWayN && nav.oneWay !== undefined && nav.oneWay.length === totalCells ? nav.oneWay : null;
 
-  const seedIdx = _openSeedIdx(tileGrid, rockGrid, mask, gc, gcY, gx, gy);
+  const seedIdx = _openSeedIdx(tileGrid, rockGrid, mask, gc, gcY, gx, gy, 3, _owS);
   if (seedIdx < 0) return null;
   _selfDist[seedIdx] = 0;
   _bfsQueue[0] = seedIdx;
@@ -1839,7 +1852,8 @@ export function buildSelfDistField(
       if (nx < 0 || nx >= gc || ny < 0 || ny >= gcY) continue;
       const nFlat = nx * gcY + ny;
       if (_selfDist[nFlat] !== UNREACHABLE) continue;
-      if (mask ? mask[nFlat] !== 0 : (tileGrid[nFlat] === TileType.WALL || rockGrid[nFlat] >= 0)) continue;
+      if (_owS !== null && _owBack(_owS, nFlat, curFlat, d) < 0) continue;
+      if (!(_owS !== null && _owS[nFlat] !== 0) && (mask ? mask[nFlat] !== 0 : (tileGrid[nFlat] === TileType.WALL || rockGrid[nFlat] >= 0))) continue;
       _selfDist[nFlat] = curDist + 1;
       _bfsQueue[qTail++] = nFlat;
     }
@@ -2193,20 +2207,82 @@ export function checkShotWallsClear(
   x0: number, y0: number,
   x1: number, y1: number,
   offX: number, offY: number,
-  shotRadius: number
+  shotRadius: number,
+  exact: boolean = true,
+  minR: number = 1
 ): boolean {
   if (ms.walls.length === 0) return true;
-  const r = shotRadius > 1 ? shotRadius : 1;
+  const r = shotRadius > minR ? shotRadius : minR;
   const dx = x1 - x0, dy = y1 - y0;
   const len = Math.sqrt(dx * dx + dy * dy);
   if (len < 0.001) return !_discHitsWall(ms, x0, y0, offX, offY, r);
   const step = ms.cellSize * 0.4;
   const ux = dx / len, uy = dy / len;
   if ((ms.extraWalls !== undefined || ms.outWalls !== undefined) && _extraWallSeg(ms, x0, y0, x1, y1, r)) return false;
+  if (SMALL_FIX.R1059 !== 0 && exact) {
+    if (_discHitsWall(ms, x0, y0, offX, offY, r)) return false;
+    let px = x0, py = y0;
+    for (let s = step; s < len; s += step) {
+      const qx = x0 + ux * s, qy = y0 + uy * s;
+      if (_pieceHitsWall(ms, px, py, qx, qy, offX, offY, r)) return false;
+      px = qx; py = qy;
+    }
+    return !_pieceHitsWall(ms, px, py, x1, y1, offX, offY, r);
+  }
   for (let s = 0; s < len; s += step) {
     if (_discHitsWall(ms, x0 + ux * s, y0 + uy * s, offX, offY, r)) return false;
   }
   return !_discHitsWall(ms, x1, y1, offX, offY, r);
+}
+
+function _pieceHitsWall(
+  ms: MapState,
+  ax: number, ay: number, bx: number, by: number,
+  offX: number, offY: number,
+  r: number
+): boolean {
+  const walls = ms.walls;
+  const cs = ms.cellSize, gc = ms.gridCells, gcY = ms.gridCellsY, mh = ms.mapHalf, mhY = ms.mapHalfY, wg = ms.wallGrid;
+  const _wr = r + (SMALL_FIX.G905 !== 0 ? wallSteerPadMax() : 0);
+  const loX = ax < bx ? ax : bx, hiX = ax < bx ? bx : ax, loY = ay < by ? ay : by, hiY = ay < by ? by : ay;
+  const minCX = Math.max(0, Math.floor((loX - _wr + mh) / cs) - 1);
+  const maxCX = Math.min(gc - 1, Math.floor((hiX + _wr + mh) / cs) + 1);
+  const minCY = Math.max(0, Math.floor((loY - _wr + mhY) / cs) - 1);
+  const maxCY = Math.min(gcY - 1, Math.floor((hiY + _wr + mhY) / cs) + 1);
+  const wax = ax + offX, way = ay + offY, wbx = bx + offX, wby = by + offY;
+  const dx = wbx - wax, dy = wby - way, l2 = dx * dx + dy * dy, il2 = l2 < 1e-9 ? 0 : 1 / l2;
+  const bx0 = loX + offX, bx1 = hiX + offX, by0 = loY + offY, by1 = hiY + offY;
+  for (let cx = minCX; cx <= maxCX; cx++) {
+    for (let cy = minCY; cy <= maxCY; cy++) {
+      const wIdx = wg[cx * gcY + cy];
+      if (wIdx < 0) continue;
+      const w = walls[wIdx];
+      if (!w.active) continue;
+      if (w.kind !== undefined && wallSkips(w, wbx, wby)) continue;
+      const rr = r + (w.kind !== undefined ? wallSteerPad(w) : 0), rr2 = rr * rr;
+      const L = w.x - w.halfW, R = w.x + w.halfW, T = w.y - w.halfH, B = w.y + w.halfH;
+      if (bx0 > R + rr || bx1 < L - rr || by0 > B + rr || by1 < T - rr) continue;
+      const ex = wbx < L ? L - wbx : (wbx > R ? wbx - R : 0), ey = wby < T ? T - wby : (wby > B ? wby - B : 0);
+      if (ex * ex + ey * ey < rr2) return true;
+      if (l2 < 1e-9) continue;
+      let t0 = 0, t1 = 1;
+      if (dx !== 0) { let u = (L - wax) / dx, v = (R - wax) / dx; if (u > v) { const k = u; u = v; v = k; } if (u > t0) t0 = u; if (v < t1) t1 = v; }
+      else if (wax < L || wax > R) t1 = -1;
+      if (t0 <= t1) {
+        if (dy !== 0) { let u = (T - way) / dy, v = (B - way) / dy; if (u > v) { const k = u; u = v; v = k; } if (u > t0) t0 = u; if (v < t1) t1 = v; }
+        else if (way < T || way > B) t1 = -1;
+        if (t0 <= t1) return true;
+      }
+      for (let c = 0; c < 4; c++) {
+        const qx = (c & 1) === 0 ? L : R, qy = c < 2 ? T : B;
+        let t = ((qx - wax) * dx + (qy - way) * dy) * il2;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const nx = wax + dx * t - qx, ny = way + dy * t - qy;
+        if (nx * nx + ny * ny < rr2) return true;
+      }
+    }
+  }
+  return false;
 }
 
 function _bandStandable(mh: number, x: number, y: number, bodyRadius: number, mhY: number = mh): boolean {

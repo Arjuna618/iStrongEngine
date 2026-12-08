@@ -17,9 +17,15 @@ import { mobHud, subscribeMobTiles, subscribeMobSticks, mobY3Changed, mobHudDrag
 import type { TouchControls } from './touchControls';
 import { chatInputOpenNow } from '../ChatInput';
 import { CMD_NO_ACCESS } from '../../game/chatCommands';
-import { enterFullscreen, isFullscreen, subscribeFullscreen } from '../../utils/fullscreen';
+import { enterFullscreen, isFullscreen, subscribeFullscreen, fullscreenSupported } from '../../utils/fullscreen';
 import { hudSlideLayer } from '../../utils/hudLayer';
 import { spawnHoldStore } from '../../game/spawnTool';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
+export function mobSpendTo(logic: GameLogic, r: { id: UpgradeStat }, want: number, now: number): void {
+  if (SMALL_FIX.G1380B !== 0) logic.upgradeStat(r.id, want - now, -1, want);
+  else logic.upgradeStat(r.id, want - now);
+}
+
 const STATS: readonly UpgradeStat[] = [
   'bodyDamage', 'maxHealth', 'bulletSpeed', 'bulletHealth', 'bulletPenetration', 'bulletDamage', 'reload', 'movementSpeed', 'shieldRegen', 'shieldCapacity',
 ];
@@ -147,7 +153,7 @@ export const MobileHud: React.FC<{ logic: GameLogic; scale: number; dark: boolea
     const st = logic.state;
     const want = mobColumnLevel(yRow, r.M);
     const now = st.upgrades[r.id] ?? 0;
-    if (want > now && st.skillPoints > 0 && !st.paused) logic.upgradeStat(r.id, want - now);
+    if (want > now && st.skillPoints > 0 && !st.paused) mobSpendTo(logic, r, want, now);
   };
   const endHold = () => {
     if (d.timer !== 0) { clearTimeout(d.timer); d.timer = 0; }
@@ -278,7 +284,7 @@ export const MobileHud: React.FC<{ logic: GameLogic; scale: number; dark: boolea
           {held.on && button('spx', held.turns ? 2 * (MOB_BTN_H + MOB_BTN_GAP) : 0, 0, MOB_FULL_W, 'Cancel', () => logic.spawnerCancelHeld(true))}
           {open === 'none' && !held.on && button('plus', 0, 0, MOB_BTN_H, '+', () => setOpen('menu'))}
           {open === 'none' && !held.on && button('tick', MOB_BTN_H + MOB_BTN_GAP, 0, MOB_BTN_H, '`', () => setOpen('keys'))}
-          {open === 'none' && !held.on && !isFull && button('full', 2 * (MOB_BTN_H + MOB_BTN_GAP), 0, MOB_FULL_W, 'Fullscreen', fullscreen)}
+          {open === 'none' && !held.on && !isFull && (SMALL_FIX.R1090 === 0 || fullscreenSupported()) && button('full', 2 * (MOB_BTN_H + MOB_BTN_GAP), 0, MOB_FULL_W, 'Fullscreen', fullscreen)}
         </svg>
       </div>
       {open !== 'none' ? (

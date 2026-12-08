@@ -5,6 +5,8 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { GlobalTips } from './components/shared/HelpTooltip';
 import { installPhoneLeaveGuard } from './components/mobile/leaveWindow';
+import { mcAsked, setMcSession } from './game/mc/mcHook';
+if (mcAsked()) void import('./game/mc/mcSession').then((m) => setMcSession(m.MC)).catch(() => setMcSession(null));
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

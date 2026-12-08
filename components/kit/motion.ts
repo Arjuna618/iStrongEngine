@@ -1,6 +1,8 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { whenFoldsSettle, glide as glideProp, takeOver, isMoving, motionOff, noteMotion } from './presence';
 import { uiThemeId } from '../../utils/uiTheme';
+import { getVisualScale } from '../../utils/zoomCompensation';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 export const MENU_OUT_MS = 120;
 
@@ -34,7 +36,8 @@ export type SwapPhase = 'idle' | 'out' | 'hold' | 'in';
 const swapClassOf = (p: SwapPhase) => (p === 'out' || p === 'hold' ? 'k-swap-out' : p === 'in' ? 'k-swap-in' : '');
 
 let _veilSeq = 0;
-interface Veil { el: HTMLDivElement; boxes: HTMLElement[]; ro: ResizeObserver | null; cls: string }
+interface Veil { el: HTMLDivElement; boxes: HTMLElement[]; ro: ResizeObserver | null; cls: string;
+  pad: number; ground: HTMLElement | null }
 function inkAlpha(c: string): number {
   const s = c.trim();
   if (s === 'transparent') return 0;
@@ -51,23 +54,71 @@ function clearImage(img: string): boolean {
   if (/(hsla?|lab|lch|oklab|oklch|hwb)\(/.test(img.replace(INK_RX, ''))) return false;
   return inks.every(c => inkAlpha(c) <= 0.01);
 }
-function veilColour(box: HTMLElement): string | null {
+function veilGround(box: HTMLElement): { el: HTMLElement; colour: string } | null {
   for (let p = box.parentElement; p && p !== document.documentElement; p = p.parentElement) {
     const cs = getComputedStyle(p);
     if (!clearImage(cs.backgroundImage)) return null;
     const a = inkAlpha(cs.backgroundColor);
     if (!Number.isFinite(a)) return null;
-    if (a >= 0.99) return cs.backgroundColor;
+    if (a >= 0.99) return { el: p, colour: cs.backgroundColor };
     if (a > 0.01) return null;
   }
   return null;
 }
-function veilRect(box: HTMLElement): { l: number; t: number; w: number; h: number } | null {
+const SHADOW_PX = /(-?[\d.]+)px/g;
+function inkReach(box: HTMLElement): number {
+  let reach = 0;
+  const one = (e: Element): void => {
+    const cs = getComputedStyle(e);
+    const fs = parseFloat(cs.fontSize) || 0;
+    const sw = parseFloat(cs.getPropertyValue('-webkit-text-stroke-width')) || 0;
+    let sh = 0;
+    if (cs.textShadow && cs.textShadow !== 'none') {
+      for (const part of cs.textShadow.replace(INK_RX, '').split(',')) {
+        const n = (part.match(SHADOW_PX) ?? []).map(parseFloat);
+        const r = Math.max(Math.abs(n[0] || 0), Math.abs(n[1] || 0)) + Math.max(0, n[2] || 0);
+        if (r > sh) sh = r;
+      }
+    }
+    const r = sw * 0.5 + sh + fs * 0.125;
+    if (r > reach) reach = r;
+  };
+  one(box);
+  const all = box.getElementsByTagName('*');
+  for (let i = 0; i < all.length && i < 64; i++) one(all[i]);
+  return Math.ceil(reach * getVisualScale(box)) + 1;
+}
+function innerRect(p: HTMLElement): { l: number; t: number; r: number; b: number } {
+  const q = p.getBoundingClientRect();
+  const cs = getComputedStyle(p);
+  const k = getVisualScale(p);
+  return { l: q.left + (parseFloat(cs.borderLeftWidth) || 0) * k, t: q.top + (parseFloat(cs.borderTopWidth) || 0) * k,
+    r: q.right - (parseFloat(cs.borderRightWidth) || 0) * k, b: q.bottom - (parseFloat(cs.borderBottomWidth) || 0) * k };
+}
+const INK_RUNS_MAX = 24;
+function veilRect(box: HTMLElement, reach = 0, ground: HTMLElement | null = null): { l: number; t: number; w: number; h: number } | null {
   const r = box.getBoundingClientRect();
   let l = r.left, t = r.top, ri = r.right, b = r.bottom;
+  const grown = SMALL_FIX.VR950 !== 0;
+  if (grown && reach > 0) {
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const rg = document.createRange();
+    let runs = 0, el = l, et = t, er = ri, eb = b;
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.textContent || !n.textContent.trim()) continue;
+      if (++runs > INK_RUNS_MAX) { runs = -1; break; }
+      rg.selectNodeContents(n);
+      const q = rg.getBoundingClientRect();
+      if (q.width <= 0 || q.height <= 0) continue;
+      el = Math.min(el, q.left - reach); et = Math.min(et, q.top - reach); er = Math.max(er, q.right + reach); eb = Math.max(eb, q.bottom + reach);
+    }
+    if (runs >= 0) { l = el; t = et; ri = er; b = eb; }
+  }
+  if (grown && ground && ground.isConnected) { const g = innerRect(ground); l = Math.max(l, g.l); t = Math.max(t, g.t); ri = Math.min(ri, g.r); b = Math.min(b, g.b); }
   for (let p = box.parentElement; p && p !== document.body; p = p.parentElement) {
     const cs = getComputedStyle(p);
     if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    if (grown) { const q = innerRect(p); l = Math.max(l, q.l); t = Math.max(t, q.t); ri = Math.min(ri, q.r); b = Math.min(b, q.b); continue; }
     const q = p.getBoundingClientRect();
     l = Math.max(l, q.left); t = Math.max(t, q.top); ri = Math.min(ri, q.right); b = Math.min(b, q.bottom);
   }
@@ -85,7 +136,7 @@ function veilZ(box: HTMLElement): number {
 }
 function placeVeil(v: Veil): void {
   const box = v.boxes[0];
-  const r = box ? veilRect(box) : null;
+  const r = box ? veilRect(box, v.pad, v.ground) : null;
   const s = v.el.style;
   if (!r) { s.display = 'none'; return; }
   s.display = ''; s.left = `${r.l}px`; s.top = `${r.t}px`; s.width = `${r.w}px`; s.height = `${r.h}px`;
@@ -116,15 +167,17 @@ export function useSwapVeil(phase: SwapPhase): string {
     if (!v) {
       if (phase !== 'out' || uiThemeId() !== 'classic' || motionOff()) return;
       const box = document.getElementsByClassName(id.current)[0] as HTMLElement | undefined;
-      const colour = box ? veilColour(box) : null;
+      const ground = box ? veilGround(box) : null;
+      const colour = ground ? ground.colour : null;
       if (!box || !colour || !veilRect(box)) return;
+      const pad = SMALL_FIX.VR950 !== 0 ? inkReach(box) : 0;
       const el = document.createElement('div');
       el.className = 'k-swap-veil';
       el.setAttribute('aria-hidden', 'true');
       const s = el.style;
       s.position = 'fixed'; s.pointerEvents = 'none'; s.background = colour; s.zIndex = String(veilZ(box)); s.opacity = '0';
       document.body.appendChild(el);
-      v = { el, boxes: [], ro: null, cls: id.current };
+      v = { el, boxes: [], ro: null, cls: id.current, pad, ground: SMALL_FIX.VR950 !== 0 && ground ? ground.el : null };
       if (typeof ResizeObserver !== 'undefined') { const made = v; v.ro = new ResizeObserver(() => placeVeil(made)); }
       veil.current = v;
       holdBoxes(v);

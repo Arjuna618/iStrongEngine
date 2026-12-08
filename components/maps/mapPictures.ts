@@ -3,7 +3,7 @@ import type { MmMap, MmWorldArea } from '../minimapPicture';
 import { mmMapOf, type MazePicFile, type ModePicFile } from './mapPicData';
 import type { PicRequest, PicResponse } from './mapPictureWorker';
 import { cardAreaLayout } from './mapCatalog';
-
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 export type MapPic =
   | { kind: 'one'; map: MmMap; seedUsed: number }
   | { kind: 'world'; areas: MmWorldArea[]; minX: number; minY: number; w: number; h: number };
@@ -36,19 +36,28 @@ let builtFailed = false;
 export function builtMazePicturesFailed(): boolean { return builtFailed; }
 export function loadBuiltMazePictures(): Promise<void> {
   if (builtLoad) return builtLoad;
-  builtLoad = Promise.all([import('./mazePictures.generated.json'), import('./modePictures.generated.json')]).then(([m, n]) => {
-    const f = (m as unknown as { default: MazePicFile }).default ?? (m as unknown as MazePicFile);
+  const takeMazes = (m: unknown): void => {
+    const f = (m as { default: MazePicFile }).default ?? (m as MazePicFile);
     for (const e of f.maps) {
       const key = mazePicKey(e.type, e.seed);
       if (!built.has(key)) built.set(key, { kind: 'one', map: mmMapOf(e), seedUsed: e.seedUsed });
     }
-    const g = (n as unknown as { default: ModePicFile }).default ?? (n as unknown as ModePicFile);
+  };
+  const takeModes = (n: unknown): void => {
+    const g = (n as { default: ModePicFile }).default ?? (n as ModePicFile);
     for (const e of g.modes) {
       const key = modePicKey(e.key);
       if (!built.has(key)) built.set(key, { kind: 'one', map: mmMapOf(e), seedUsed: e.seedUsed });
     }
-    changed();
-  }).catch(() => { builtLoad = null; builtFailed = true; changed(); });
+  };
+  const files = [import('./mazePictures.generated.json'), import('./modePictures.generated.json')] as const;
+  builtLoad = SMALL_FIX.G1022 !== 0
+    ? Promise.allSettled(files).then(([m, n]) => {
+      try { if (m.status === 'fulfilled') takeMazes(m.value); if (n.status === 'fulfilled') takeModes(n.value); } catch { }
+      if (m.status !== 'fulfilled' || n.status !== 'fulfilled') { builtLoad = null; builtFailed = true; }
+      changed();
+    })
+    : Promise.all(files).then(([m, n]) => { takeMazes(m); takeModes(n); changed(); }).catch(() => { builtLoad = null; builtFailed = true; changed(); });
   return builtLoad;
 }
 

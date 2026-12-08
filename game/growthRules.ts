@@ -146,7 +146,9 @@ export function growthSkillPointsAt(rule: GrowthSkillPointsRule, level: number):
 }
 
 export function pointRunsOf(rule: GrowthSkillPointsRule): GrowthPointRun[] {
-  return rule.runs ?? [{ id: 'p1', start: Math.max(1, rule.everyLevels), every: Math.max(1, rule.everyLevels), stop: rule.stopLevel }];
+  if (rule.runs) return rule.runs;
+  if (SMALL_FIX.G1063 !== 0 && rule.stopLevel < Math.max(1, rule.everyLevels)) return [];
+  return [{ id: 'p1', start: Math.max(1, rule.everyLevels), every: Math.max(1, rule.everyLevels), stop: rule.stopLevel }];
 }
 
 export const ARRAS_POINT_RUNS: readonly Readonly<GrowthPointRun>[] = [
@@ -255,3 +257,4 @@ export function clampGrowthRules(raw: unknown): GrowthRules | undefined {
     respawn: { on: rs.on === true, keepPercent: _num(rs.keepPercent, 0, 100, 25), minScore, maxScore: Math.max(minScore, _num(rs.maxScore, 0, L.SCORE_MAX, 402171)) },
   };
 }
+export const MC_GROWTHRULES_MODULE = { name: 'growthRules', get: (): unknown => [_runSeq, _ruleSeq], set: (v: unknown): void => { const s = v as number[]; _runSeq = s[0]; _ruleSeq = s[1]; } };

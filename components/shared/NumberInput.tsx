@@ -1,3 +1,4 @@
+import { useSettingUndo } from '../kit/settingUndo';
 import React, { useState, useCallback, useRef } from 'react';
 import { NumberBox } from '../kit/NumberBox';
 
@@ -20,6 +21,7 @@ export const NumberInput: React.FC<NumberInputProps> = ({
   value, onChange, min, max, step, placeholder, className, disabled, id, arrows,
 }) => {
   const [localText, setLocalText] = useState<string | null>(null);
+  const change = useSettingUndo<number | string>(value, (x) => onChange({ target: { value: String(x), valueAsNumber: Number(x) }, currentTarget: { value: String(x), valueAsNumber: Number(x) } } as unknown as React.ChangeEvent<HTMLInputElement>));
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFocus = useCallback(() => {
@@ -29,8 +31,8 @@ export const NumberInput: React.FC<NumberInputProps> = ({
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setLocalText(e.target.value);
     const v = parseFloat(e.target.value);
-    if (isFinite(v)) onChange(e);
-  }, [onChange]);
+    if (isFinite(v)) change(v);
+  }, [change]);
 
   const handleBlur = useCallback(() => {
     setLocalText(null);
@@ -44,6 +46,7 @@ export const NumberInput: React.FC<NumberInputProps> = ({
 
   return (
     <NumberBox
+      undoByOwner
       ref={inputRef}
       id={id}
       arrows={arrows}

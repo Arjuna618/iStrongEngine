@@ -11,7 +11,7 @@ import type { EditStatsBoxes, EditStatsPreview } from '../game/GameLogic';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import { boxesOf, noTypedEdits, typeLevel, typeSkillPoints, typeStat } from './shared/editStatsBoxes';
 import type { EditStatsTyped } from './shared/editStatsBoxes';
-import { UpgradeStat, LibraryItem, TankConfig, EnemyTank, AIBehavior, StatNamesType, getStatLabel, isSmasherStatNames, AI_CONSTANTS, teamOverrideColor, isTeamMode } from '../types';
+import { UpgradeStat, LibraryItem, TankConfig, EnemyTank, AIBehavior, StatNamesType, getStatLabel, isSmasherStatNames, AI_CONSTANTS, teamOverrideColor, isTeamMode, teamToolsMode } from '../types';
 import { isGameDark } from '../utils/gameColors';
 import { isMenuTank } from '../game/evolutionTree';
 import { TankPreview } from './TankPreview';
@@ -239,7 +239,7 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
       name: myName || 'You',
       isPlayer: true,
       level: SMALL_FIX.R994 !== 0 ? logic.shownLevelOf(null) : logic.state.level,
-      behavior: gm && isTeamMode(gm.mode) && gm.playerTeam >= 1 && gm.playerTeam <= 4 ? (`Team${gm.playerTeam}` as AIBehavior) : 'FFA',
+      behavior: gm && isTeamMode(teamToolsMode(gm)) && gm.playerTeam >= 1 && gm.playerTeam <= 4 ? (`Team${gm.playerTeam}` as AIBehavior) : 'FFA',
       tier: logic.getStrengthTierName('player'),
       tankType: logic.playerTankDisplayName() ?? logic.resolveTankDisplayName(null) ?? undefined,
     });

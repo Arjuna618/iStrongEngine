@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { GameLogic } from '../../game/GameLogic';
 import { projectsEnabled } from '../../game/project/switch';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { showNotice } from './dialogs';
 import { ProjectStore, StoreBlockedError } from '../../game/project/projectStore';
 import { ProjectSession, type SessionView, type PanelsPort } from '../../game/project/session';
@@ -98,6 +99,7 @@ class ProjectSystem {
   async boot(): Promise<void> {
     const prefs = loadPersonPrefs(this.logic.state);
     if (Object.keys(prefs).length > 0) this.logic.updateState(prefs);
+    this._prefsRead = true;
     this.logic.projectMarkBuiltIns();
     if (this.store) {
       const tabs = startTabLock();
@@ -106,7 +108,7 @@ class ProjectSystem {
       tabs.subscribe(() => {
         const was = this.session.writer;
         this.session.writer = tabs.isWriter();
-        if (!was && this.session.writer && this.session.view.ready) void this.reloadFromStore();
+        if (!was && this.session.writer && this.session.view.ready) { if (SMALL_FIX.G1030 !== 0 && this.logic.projectCaptureBlocked()) this._reloadAfterMatch = true; else void this.reloadFromStore(); }
         this.refresh();
       });
       await new Promise(r => setTimeout(r, 60));
@@ -135,9 +137,12 @@ class ProjectSystem {
     try { await this.session.reloadFromStore(); } catch (e) { console.error('[project] the work could not be read again', e); }
   }
 
+  private _prefsRead = false;
+  private _reloadAfterMatch = false;
   poke(): void {
+    if (this._reloadAfterMatch && !this.logic.projectCaptureBlocked()) { this._reloadAfterMatch = false; if (this.session.writer) { void this.reloadFromStore(); return; } }
     if (this.logic.state.isTestMode) return;
-    savePersonPrefs(this.logic.state);
+    if (SMALL_FIX.R1082 === 0 || this._prefsRead) savePersonPrefs(this.logic.state);
     this.session.poke();
   }
 

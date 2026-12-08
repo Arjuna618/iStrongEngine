@@ -4,7 +4,7 @@ import type { GameLogic } from '../../game/GameLogic';
 import type { EntityType, PlacedEntity, Ref, Row, ZoneLike } from '../../game/mapEvents/doc';
 import { behaviorsOf, SIDE_WORDS, zoneShapeOf } from '../../game/mapEvents/doc';
 import { kindOf } from '../../game/mapEvents/registry';
-import { BASE_AREAS, zoneBaseTeam } from '../../game/baseAreas';
+import { BASE_AREAS, zoneBaseTeam, baseOverlapsAt } from '../../game/baseAreas';
 import { editEntities, editZones, findPlacedEntity, findPlacedZone, opDelete, opRemoveZoneRect, setMapEditSelection, clearMapEditSelection, cancelMapEditInteraction, MAP_EDIT_MAX_ENTITIES, MAP_EDIT_MAX_ZONES, MAP_READ_MAX_ZONES, type MapEditorKind } from '../../game/MapEditor';
 import { areaRefById, resolveSelection, updateSelectedZone, updateSelectedZoneArea, setPickedAreaShape, setPickedAreaTurn, togglePickedAreaPoints, setPickedAreaFill } from '../../game/MapEditorInput';
 import { fillCountOf, fillKindsOf, fillPatternOf, fillVariationOf } from '../../game/MapSystem';
@@ -72,6 +72,12 @@ const ZoneBehaviors: React.FC<{ z: ZoneLike; i: number; ctx: EvCtx }> = ({ z, i,
     const r = withIds(d, id => list.map(b => ({ ...b, id: id() })));
     return setAt(r.doc, path, r.value);
   };
+  const zonesIn = (d: unknown): ZoneLike[] => ((d as Record<string, unknown> | undefined)?.[ZONES_KEY] as ZoneLike[] | undefined) ?? [];
+  const bctx: EvCtx = SMALL_FIX.G1073 === 0 ? ctx : { ...ctx, commit: edit => ctx.commit(d => {
+    const nd = edit(d);
+    if (nd !== d && baseOverlapsAt(zonesIn(nd), i) && !baseOverlapsAt(zonesIn(d), i)) { toast('info', 'This area lies over another base. A tile can be one team\'s base only.'); return d; }
+    return nd;
+  }) };
   const add = (k: string) => ctx.commit(d => {
     const base = written(d);
     const r = withIds(base, id => ({ id: id(), k, a: SMALL_FIX.G893 !== 0 && k === 'spawn' ? { maxAlive: 0 } : {} } as Row));
@@ -82,14 +88,14 @@ const ZoneBehaviors: React.FC<{ z: ZoneLike; i: number; ctx: EvCtx }> = ({ z, i,
   const shown = shownById >= 0 || SMALL_FIX.G778 === 0 || open !== 0 || !(openAt >= 0 && openAt < list.length) ? shownById : openAt;
   return (
     <div className="k-ev-list">
-      <LongList gap={4} estimate={68} empty={<div className="k-ev-note">It only looks. Add what it does.</div>} count={list.length} rowKey={j => String(list[j].id || j)} renderRow={j => { const b = list[j]; return <BehaviorRow b={b} path={[...path, j]} ctx={ctx} onOpen={() => { setOpen(b.id); setOpenAt(j); }}
+      <LongList gap={4} estimate={68} empty={<div className="k-ev-note">It only looks. Add what it does.</div>} count={list.length} rowKey={j => String(list[j].id || j)} renderRow={j => { const b = list[j]; return <BehaviorRow b={b} path={[...path, j]} ctx={bctx} onOpen={() => { setOpen(b.id); setOpenAt(j); }}
           onRemove={() => { const thing = list[j]; ctx.commit(d => removeAt(written(d), path, j)); void thing; toast('info', `${kindOf('behavior', b.k)?.label ?? 'Behaviour'} removed. Ctrl Z brings it back.`); }} />; }} />
       <EvSelect add="Add A Behaviour" groups={groupsOfKinds('behavior')} onChange={add} />
       {shown >= 0 ? (
         <Modal title={`${kindOf('behavior', list[shown].k)?.label ?? 'Behaviour'} in ${z.name ?? 'this area'}`} size="lg" onClose={() => setOpen(null)}>
           {list[shown].k === 'spawn' || list[shown].k === 'food'
-            ? <RowFields family="behavior" row={list[shown]} path={[...path, shown]} ctx={{ ...ctx, commit: edit => ctx.commit(d => edit(written(d))) }} />
-            : <Group><RowFields family="behavior" row={list[shown]} path={[...path, shown]} ctx={{ ...ctx, commit: edit => ctx.commit(d => edit(written(d))) }} /></Group>}
+            ? <RowFields family="behavior" row={list[shown]} path={[...path, shown]} ctx={{ ...bctx, commit: edit => bctx.commit(d => edit(written(d))) }} />
+            : <Group><RowFields family="behavior" row={list[shown]} path={[...path, shown]} ctx={{ ...bctx, commit: edit => bctx.commit(d => edit(written(d))) }} /></Group>}
         </Modal>
       ) : null}
     </div>
@@ -143,6 +149,7 @@ const AreaInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; z: PlacedZone; are
           <ColorMapSwitch value={look} use={CM_USE.GENERAL} compact onChange={v => put({ color: v.color, colorMap: v.colorMap, colorFree: v.colorFree })} />
           <SliderRow label="Opacity" value={Math.round(look.opacity * 100)} onChange={v => put({ opacity: v / 100 })} min={0} max={100} step={1} suffix="%" tooltip="How solid the area looks in a match. In the Map Designer an invisible one still shows its outline and its name." />
           <ToggleRow label="Show Name" help="Its name, drawn on the area in a match." checked={z.showName === true} onChange={v => put({ showName: v })} />
+          {SMALL_FIX.CR893 !== 0 && <ToggleRow label="Clear Rocks Under It" help="No rock of the map's own rock scatter is placed on this area when the map is built." checked={(z as { clearRocks?: boolean }).clearRocks === true} onChange={v => put({ clearRocks: v || undefined } as Partial<typeof z>)} />}
           <ToggleRow label="Clear Walls Under It" help="Any wall this area covers is taken away when the map is built, so a new roll of the maze never stands on it." checked={(z as { clearWalls?: boolean }).clearWalls === true} onChange={v => put({ clearWalls: v || undefined } as Partial<typeof z>)} />
         </Group>
       </Reveal>
@@ -159,7 +166,8 @@ const AreaInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; z: PlacedZone; are
             <SliderRow label="Sides" value={sh?.sides ?? 6} onChange={v => { setPickedAreaShape(logic, 'poly', v); onUpdate(); }} min={AREA_SIDES_MIN} max={AREA_SIDES_MAX} step={1} tooltip="A regular polygon of this many sides, drawn in its box again (a turn it had starts over)." />
           )}</Reveal>
           <Reveal when={sh !== null}>{() => (
-            <SliderRow label="Turn" value={turnDeg} onChange={v => { setPickedAreaTurn(logic, v); onUpdate(); }} min={-180} max={180} step={1} suffix="deg" tooltip="Turns the shape round the middle of its box." />
+            <SliderRow label="Turn" value={turnDeg} onChange={v => { setPickedAreaTurn(logic, v); onUpdate(); }} min={-180} max={180} step={1} suffix="deg"
+              tooltip={SMALL_FIX.R1155 !== 0 && SMALL_FIX.CH085 !== 0 && sh?.k === 'poly' ? 'Turns the shape round the middle of its points.' : 'Turns the shape round the middle of its box.'} />
           )}</Reveal>
           <Reveal when={sh !== null}>{() => (
             <ToggleRow label="Edit Points" help="Shows its points on the map instead of its box. Click a point to pick it, Shift and click to pick more, or draw a box round them, then drag them together (Shift keeps the move straight). Drag a side to move it, Alt and drag a side to pull a new piece out of it, click a side to add a point. Alt and click a point, or press Delete, to take points away; the arrow keys nudge the picked ones. A double click on the area does the same. An ellipse becomes points first." checked={logic.mapEditor.vtxMode} onChange={() => { togglePickedAreaPoints(logic); onUpdate(); }} />
@@ -244,7 +252,7 @@ const AreaFillCard: React.FC<{ logic: GameLogic; z: PlacedZone; areaId: string; 
             options={[{ value: 'map', label: 'The Map\'s Seed' }, { value: 'fixed', label: 'A Fixed Seed' }]}
             onChange={v => { if (v === 'map') { const f = { ...fill! }; delete f.seed; put(f); } else patch({ seed: (cfg.seed >>> 0) % 1000000 }); }} />
           <Reveal when={fixed}>{() => (
-            <FieldRow label="Seed" help="The roll of its maze or rocks."><NumberBox className="k-field k-ev-num" value={fill!.seed ?? 0} min={0} onChange={x => { const n = num(x.target.value); if (n !== undefined && n >= 0) patch({ seed: Math.floor(n) }); }} /></FieldRow>
+            <FieldRow label="Seed" help="The roll of its maze or rocks."><NumberBox keepText className="k-field k-ev-num" value={fill!.seed ?? 0} min={0} onChange={x => { const n = num(x.target.value); if (n !== undefined && n >= 0) patch({ seed: Math.floor(n) }); }} /></FieldRow>
           )}</Reveal>
         </div>
       )}</Reveal>
@@ -273,7 +281,7 @@ export const EntityInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; e: Placed
   const second = type?.forms[1];
   const isGuard = type?.brain === 'guard';
   const becomes = !!form0?.onDeath && form0.onDeath.to !== 'none';
-  const bothWays = !!second?.onDeath;
+  const bothWays = SMALL_FIX.G1055 !== 0 ? !!form0 && second?.onDeath?.to === form0.id : !!second?.onDeath;
   const plans = ctx.doc?.plans?.length ?? 0;
   const sharedBy = (ctx.doc?.placed ?? []).filter(x => x.type?.id === e.type?.id).length;
   const events = (ctx.doc?.rules ?? []).filter(r => r.owner?.id === e.id || (type && JSON.stringify(r.when).includes(`"id":${type.id},`)));
@@ -341,7 +349,7 @@ export const EntityInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; e: Placed
         <FieldRow stacked label="Evolve At Waves" help="At these waves of a Wave Plan it changes tank, for the bodies born from then on."><div className="k-ev-stack">
         <LongList gap={4} estimate={40} count={form0.evolve?.length ?? 0} rowKey={j => String(form0.evolve![j].id)} renderRow={j => { const ev = form0.evolve![j]; return (
             <div className="k-ev-b-row">
-              <NumberBox className="k-field k-ev-num" value={ev.wave} min={1} title="At Wave" onChange={x => { const n = num(x.target.value); if (n !== undefined) ctx.commit(d => setAt(d, ['types', ti, 'forms', 0, 'evolve', j, 'wave'], n)); }} />
+              <NumberBox keepText className="k-field k-ev-num" value={ev.wave} min={1} title="At Wave" onChange={x => { const n = num(x.target.value); if (n !== undefined) ctx.commit(d => setAt(d, ['types', ti, 'forms', 0, 'evolve', j, 'wave'], n)); }} />
               <TankField value={ev.tank} ctx={ctx} onChange={w => ctx.commit(d => setAt(d, ['types', ti, 'forms', 0, 'evolve', j, 'tank'], w))} />
               <IconButton size="sm" label="Remove" onClick={() => ctx.commit(d => removeAt(d, ['types', ti, 'forms', 0, 'evolve'], j))}><Trash2 size={13} /></IconButton>
             </div>
@@ -359,7 +367,7 @@ export const EntityInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; e: Placed
         <Reveal when={type.onMinimap !== false}><ToggleRow label="On Everyone's Minimap" help="Every player sees it on the minimap in its colour, whatever its side, as a boss. Off: as a tank of its side." checked={type.minimapAll === true} onChange={v => putType('minimapAll', v)} /></Reveal>
         <SelectRow label="Show Name" help="Its name, drawn over it in a match." value={e.showName === undefined ? '' : e.showName ? 'yes' : 'no'} options={[{ value: '', label: 'As Its Type' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} onChange={v => putRow('showName', v === '' ? undefined : v === 'yes')} />
         <FieldRow label="Size" help="How big it is. Empty: its file's."><NumberBox className="k-field k-ev-num" value={form0.size ?? ''} min={1} placeholder="Its File's" onChange={x => ctx.commit(d => setAt(d, ['types', ti, 'forms', 0, 'size'], num(x.target.value)))} /></FieldRow>
-        <FieldRow label="Turned (degrees)" help="The way it faces when it is born."><NumberBox className="k-field k-ev-num" value={e.angle ?? 0} onChange={x => putRow('angle', num(x.target.value) ?? 0)} /></FieldRow>
+        <FieldRow label="Turned (degrees)" help="The way it faces when it is born."><NumberBox keepText className="k-field k-ev-num" value={e.angle ?? 0} onChange={x => putRow('angle', num(x.target.value) ?? 0)} /></FieldRow>
         <SelectRow label="Home Area" help="A rule can say: the home area of this one." value={String(e.home?.id ?? '')} options={[{ value: '', label: 'None' }, ...choicesOf('area', ctx).map(x => ({ value: String(x.id), label: x.name }))]} onChange={v => { const hit = choicesOf('area', ctx).find(x => String(x.id) === v); putRow('home', hit ? { id: hit.id, n: hit.name } : undefined); }} />
       </Group>
       <FieldRow label="Map Events About It" help="The Map Events that name this one or its Entity Type.">
@@ -422,7 +430,7 @@ export const MapObjectsCard: React.FC<{ logic: GameLogic; areaId: string; onUpda
     return () => { gone = true; window.clearTimeout(t); };
   }, [selKey]);
   const mods = useRef({ ctrl: false, shift: false });
-  const noteMods = (e: React.MouseEvent) => { mods.current.ctrl = e.ctrlKey || e.metaKey; mods.current.shift = e.shiftKey; };
+  const noteMods = (e: React.MouseEvent | React.KeyboardEvent) => { mods.current.ctrl = e.ctrlKey || e.metaKey; mods.current.shift = e.shiftKey; };
   const pick = (kind: MapEditorKind, id: number) => {
     const ids = kind === 'zone' ? zones.map(z => z.id) : placed.map(e => e.id);
     if (SMALL_FIX.R1014 !== 0 && me.hasSelection && me.selection.areaId !== areaId) { clearMapEditSelection(me); me.marks = []; }
@@ -489,11 +497,11 @@ export const MapObjectsCard: React.FC<{ logic: GameLogic; areaId: string; onUpda
         <div key={tab} className="k-ev-list k-ev-obj-list popup-scrollbar">
           {tab === 'areas'
             ? <LongList gap={4} estimate={68} empty={<div className="k-ev-note">Draw one with the Custom Area tool, on the map.</div>} reveal={selZone ? String(selZone.id) : null} count={shownZones.length} rowKey={i => String(shownZones[i].id)} renderRow={i => { const z = shownZones[i]; return (
-                  <div onMouseDownCapture={noteMods}><PickRow title={z.name ?? (zoneBaseTeam(z as unknown as ZoneLike) >= 0 ? 'Team Base' : 'Custom Area')} facts={zoneFacts(z)} selected={(!!selZone && selZone.id === z.id) || me.marks.includes(z.id)} onPick={() => pick('zone', z.id)}
+                  <div onMouseDownCapture={noteMods} onKeyDownCapture={SMALL_FIX.G1172 !== 0 ? noteMods : undefined}><PickRow title={z.name ?? (zoneBaseTeam(z as unknown as ZoneLike) >= 0 ? 'Team Base' : 'Custom Area')} facts={zoneFacts(z)} selected={(!!selZone && selZone.id === z.id) || me.marks.includes(z.id)} onPick={() => pick('zone', z.id)}
                     actions={<RowMenu onMirror={() => mirror('zone', z.id)} onDuplicate={() => duplicate('zone', z.id)} onRemove={() => remove('zone', z.id, z.name ?? 'Custom Area', z.uid !== undefined ? usedBy(ctx.doc, ctx.zones, z.uid) : 0)} />} /></div>
                 ); }} />
             : <LongList gap={4} estimate={68} empty={<div className="k-ev-note">Place one with the Map Entity tool, on the map.</div>} reveal={selEntity ? String(selEntity.id) : null} count={shownPlaced.length} rowKey={i => String(shownPlaced[i].id)} renderRow={i => { const e = shownPlaced[i]; return (
-                  <div onMouseDownCapture={noteMods}><PickRow title={e.name} facts={[{ key: 't', text: e.type?.n ?? '' }, ...(e.off ? [{ key: 'off', text: 'Off' }] : [])]} selected={(!!selEntity && selEntity.id === e.id) || me.marks.includes(e.id)} onPick={() => pick('entity', e.id)}
+                  <div onMouseDownCapture={noteMods} onKeyDownCapture={SMALL_FIX.G1172 !== 0 ? noteMods : undefined}><PickRow title={e.name} facts={[{ key: 't', text: e.type?.n ?? '' }, ...(e.off ? [{ key: 'off', text: 'Off' }] : [])]} selected={(!!selEntity && selEntity.id === e.id) || me.marks.includes(e.id)} onPick={() => pick('entity', e.id)}
                     actions={<RowMenu onMirror={() => mirror('entity', e.id)} onDuplicate={() => duplicate('entity', e.id)} onRemove={() => remove('entity', e.id, e.name, usedBy(ctx.doc, ctx.zones, e.id))} />} /></div>
                 ); }} />}
         </div>

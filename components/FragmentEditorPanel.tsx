@@ -122,6 +122,8 @@ export const FragmentEditorPanel: React.FC<Props> = ({
           onSectionToggle={(v) => { ss.projectileType = v; onSectionChange(); }}
           healerToggle={frag.healer ?? false}
           onToggleHealer={(v) => write(() => ({ healer: v }))}
+          healsOnlyToggle={frag.healsOnly !== false}
+          onToggleHealsOnly={(v) => write(() => ({ healsOnly: v ? undefined : false }))}
           fragmentMode={true}
           roundLayer={layer}
           logic={logic}

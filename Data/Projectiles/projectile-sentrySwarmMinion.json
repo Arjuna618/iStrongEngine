@@ -59,7 +59,7 @@
           "useTankColor": true,
           "maxAlive": 0,
           "lifetime": 3.15,
-          "dieAtRange": true,
+          "dieAtRange": false,
           "motionType": "swarm",
           "facingType": "smoothWithMotion",
           "growRate": 1,

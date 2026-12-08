@@ -1,4 +1,7 @@
-interface ZipFile { path: string; kind: 'c' | 'd' | 'i' | 'b'; src: string; pack: number; offset: number; length: number }
+import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { dataFileText } from './dataText';
+
+interface ZipFile { path: string; kind: 'c' | 'd' | 'i' | 'b'; src: string; pack: number; offset: number; length: number; dpack?: string; nl?: number }
 interface Job { base: string; name: string; packs: string[]; files: ZipFile[] }
 
 const CRC = (() => {
@@ -18,7 +21,7 @@ function crc32(b: Uint8Array): number {
 
 const canDeflate = typeof CompressionStream !== 'undefined';
 async function deflate(b: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([b]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const stream = new Blob([b as BlobPart]).stream().pipeThrough(new CompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
@@ -42,12 +45,25 @@ self.onmessage = async (e: MessageEvent<Job>) => {
   try {
     const enc = new TextEncoder();
     const packs: (string | null)[] = job.packs.map(() => null);
+    const packLoads: (Promise<string> | null)[] = job.packs.map(() => null);
     const packOf = async (i: number) => {
+      if (SMALL_FIX.G1166 !== 0) {
+        let p = packLoads[i];
+        if (p === null) { p = (async () => { const r = await fetch(job.base + job.packs[i]); if (!r.ok) throw new Error('pack'); return r.text(); })(); packLoads[i] = p; }
+        return p;
+      }
       if (packs[i] === null) { const r = await fetch(job.base + job.packs[i]); if (!r.ok) throw new Error('pack'); packs[i] = await r.text(); }
       return packs[i] as string;
     };
+    const dataLoads = new Map<string, Promise<string>>();
+    const dataPackOf = (file: string): Promise<string> => {
+      let p = dataLoads.get(file);
+      if (!p) { p = (async () => { const r = await fetch(url(job.base, file)); if (!r.ok) throw new Error('data pack'); return r.text(); })(); dataLoads.set(file, p); }
+      return p;
+    };
     const bytesOf = async (f: ZipFile): Promise<Uint8Array> => {
       if (f.kind === 'c') { const t = await packOf(f.pack); return enc.encode(t.slice(f.offset, f.offset + f.length)); }
+      if (f.kind === 'd' && f.dpack) { const t = await dataPackOf(f.dpack); return enc.encode(dataFileText(t.slice(f.offset, f.offset + f.length), f.nl === 1)); }
       return fetchBytes(url(job.base, f.src));
     };
 

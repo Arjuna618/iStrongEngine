@@ -1,3 +1,4 @@
+import { NoSettingUndo } from './kit/settingUndo';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Eye, EyeOff, Globe, Gauge, Bot, FlaskConical, SearchX, Lightbulb, ArrowLeft, type AppIcon,
@@ -50,6 +51,7 @@ const HUD_ROWS: RowDef[] = [
   { key: 'dbgHudEntities', label: 'Entity Counts', icon: DvEntityCounts, hint: 'Live food and projectile totals, per area on multi area maps.' },
   { key: 'dbgHudPerf', label: 'Frame Timings', icon: DvFrameTimings, hint: 'Milliseconds spent on AI, collisions and projectiles.' },
   { key: 'dbgHudJitter', label: 'Jitter', icon: DvJitter, hint: 'How uneven the recent frame times were.' },
+  { key: 'dbgHudCores', label: 'Cores', icon: DvFrameTimings, hint: 'How many CPU cores the game uses right now: 2 when it thinks on a second core, 1 with the reason when it does not.' },
   { key: 'dbgHudMemory', label: 'Memory', icon: DvMemory, hint: 'Heap use and map cache count. Chrome only.' },
   { key: 'dbgHudDrawOps', label: 'Draw Ops / LOD', icon: DvDrawOps, hint: 'Estimated draw calls and the detail level mix.' },
   { key: 'dbgHudWaves', label: 'Map Events', icon: DvDrawOps, hint: 'The wave of this match, what holds it, and how many bodies its Map Events have.' },
@@ -419,7 +421,7 @@ export const DebugVisibilityPopup: React.FC<Props> = ({ logic, onClose }) => {
     </div>
   );
 
-  return (
+  return (<NoSettingUndo>
     <Modal title="Debug Visibility" icon={<Eye size={18} />} onClose={onClose} width={DV_WIDTH} fit surface="content" phoneFull
       bodyClassName="k-modal-body-flush flex flex-col"
       footer={(close) => { frameClose.current = close; return <>
@@ -446,5 +448,5 @@ export const DebugVisibilityPopup: React.FC<Props> = ({ logic, onClose }) => {
       </div>
       )}
     </Modal>
-  );
+  </NoSettingUndo>);
 };

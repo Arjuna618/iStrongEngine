@@ -1,3 +1,4 @@
+import { useSettingUndo } from '../kit/settingUndo';
 import React, { useState, useRef, useEffect, useContext } from 'react';
 import { panelMemory, usePanelScope, usePanelsVersion } from '../kit/panelMemory';
 import { cardStartsOpen } from '../kit/panelFolds';
@@ -65,6 +66,7 @@ export function SliderRow({ label, value, onChange, min, max, step = 1, suffix =
   const [dragValue, setDragValue] = useState<number | null>(null);
   const isDragging = useRef(false);
   const latestRef = useRef(value);
+  const change = useSettingUndo(value, onChange);
 
   const showValue = dragValue !== null ? dragValue : value;
 
@@ -84,7 +86,7 @@ export function SliderRow({ label, value, onChange, min, max, step = 1, suffix =
         <span className="k-value">
           <EditableValue
             value={showValue}
-            onChange={v => onChange(v)}
+            onChange={v => change(v)}
             min={min}
             max={max}
             displayValue={displayText}
@@ -108,7 +110,7 @@ export function SliderRow({ label, value, onChange, min, max, step = 1, suffix =
             setDragValue(v);
             onPreview?.(v);
           } else {
-            onChange(v);
+            change(v);
           }
         }}
         onPointerUp={() => {
@@ -117,7 +119,7 @@ export function SliderRow({ label, value, onChange, min, max, step = 1, suffix =
             const final = latestRef.current;
             setDragValue(null);
             onPreview?.(null);
-            if (final !== value) onChange(final);
+            if (final !== value) change(final);
           }
         }}
         onLostPointerCapture={() => {
@@ -126,7 +128,7 @@ export function SliderRow({ label, value, onChange, min, max, step = 1, suffix =
             const final = latestRef.current;
             setDragValue(null);
             onPreview?.(null);
-            if (final !== value) onChange(final);
+            if (final !== value) change(final);
           }
         }}
         className="w-full"

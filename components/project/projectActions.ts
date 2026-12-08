@@ -267,7 +267,10 @@ export function keepExportCopy(file: ExportFile): void {
   if (!hub) return;
   void hub.addExportedFile(file).then(r => {
     if (!r.existed && r.renamed) toast('info', `Kept in the Project Hub as "${r.item.name}"`);
-  }).catch(e => console.error('[project] the exported file could not be kept', e));
+  }).catch(e => {
+    console.error('[project] the exported file could not be kept', e);
+    if (SMALL_FIX.G1085 !== 0) toast('error', 'Your file was saved, but its copy could not be kept in the Project Hub: this browser refused the storage.');
+  });
 }
 
 export async function backupAll(): Promise<boolean> {

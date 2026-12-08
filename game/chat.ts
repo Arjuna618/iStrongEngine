@@ -51,11 +51,18 @@ export class ChatRecord {
   closeBox(nowReal: number): void { if (this.boxOpen) { this.boxOpen = false; this.boxSince = nowReal; this._notify(); } }
 
   private _subs: (() => void)[] = [];
-  readonly subscribe = (fn: () => void): (() => void) => {
+  readonly subscribe = (fn: () => void): (() => void) => this._subscribe(fn);
+  private _subscribe(fn: () => void): () => void {
     this._subs.push(fn);
     return () => { const i = this._subs.indexOf(fn); if (i >= 0) this._subs.splice(i, 1); };
-  };
+  }
   readonly isOpen = (): boolean => this.boxOpen;
+  mcRevive(): void {
+    this._subs = [];
+    const self = this as unknown as { subscribe: (fn: () => void) => () => void; isOpen: () => boolean };
+    self.subscribe = (fn) => this._subscribe(fn);
+    self.isOpen = () => this.boxOpen;
+  }
   private _notify(): void { const s = this._subs.slice(); for (let i = 0; i < s.length; i++) s[i](); }
 
   reset(): void {

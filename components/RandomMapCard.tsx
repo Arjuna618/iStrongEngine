@@ -25,7 +25,7 @@ const RowOf: React.FC<{ row: MapPoolRow; percent: number; missing: boolean; onSh
       <span className="k-row-label truncate block">{row.name}</span>
       {missing ? <span className="k-row-desc block">Missing</span> : null}
     </span>
-    <NumberBox className="k-field k-ev-num" value={row.share} min={0} max={SHARE_MAX} aria-label="Share" title="This map's share of the total" onChange={e => { const n = Number(e.target.value); onShare(Number.isFinite(n) ? Math.max(0, Math.min(SHARE_MAX, n)) : 0); }} />
+    <NumberBox keepText className="k-field k-ev-num" value={row.share} min={0} max={SHARE_MAX} aria-label="Share" title="This map's share of the total" onChange={e => { const n = Number(e.target.value); onShare(Number.isFinite(n) ? Math.max(0, Math.min(SHARE_MAX, n)) : 0); }} />
     <span className="k-play-tag tabular-nums"><SwapText>{`${percent} %`}</SwapText></span>
     <IconButton aria-label={`Remove ${row.name}`} title="Remove" onClick={onRemove}><X size={14} /></IconButton>
   </div>
@@ -36,7 +36,7 @@ export const RandomMapCard: React.FC<{ logic: GameLogic; config: GameModeConfig;
   const flag = useOpenFlag(), rockFlag = useOpenFlag();
   const [, again] = useState(0);
   const library = logic.state.tankLibrary as LibraryItem[];
-  const mapLibrary = useMemo(() => (library || []).filter(it => it.fileData && (it.fileData.type === 'Map' || it.fileData.type === 'MultiAreaMap')), [library]);
+  const mapLibrary = useMemo(() => (library || []).filter(it => it.fileData && (it.fileData.type === 'Map' || it.fileData.type === 'MultiAreaMap')), [library, SMALL_FIX.R1163 !== 0 ? logic.libraryRev : 0]);
   const has = (id: string | undefined) => !!id && mapLibrary.some(it => it.id === id);
   const shares = mapPoolShares(pool.rows, r => r.kind !== 'file' || has(r.file));
   const setRows = (rows: MapPoolRow[]) => onChange({ ...pool, rows });
@@ -60,7 +60,7 @@ export const RandomMapCard: React.FC<{ logic: GameLogic; config: GameModeConfig;
   const remove = (r: MapPoolRow) => {
     const at = pool.rows.indexOf(r);
     setRows(pool.rows.filter(x => x !== r));
-    const back = () => { const now = logic.state.gameModeConfig.mapPool ?? pool; const rows = now.rows.slice(); rows.splice(at, 0, r); onChange({ ...now, rows }); };
+    const back = () => { const now = logic.state.gameModeConfig.mapPool ?? pool; const rows = now.rows.slice(); const clash = SMALL_FIX.G1123 !== 0 && rows.some(x => x.id === r.id); rows.splice(at, 0, clash ? { ...r, id: rows.reduce((a, x) => Math.max(a, x.id), 0) + 1 } : r); onChange({ ...now, rows }); };
     toast('success', `Removed "${r.name}" from the list. Ctrl Z brings it back.`);
     pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, toast, back) : back);
   };

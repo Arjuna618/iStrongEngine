@@ -1,7 +1,7 @@
 import type { MapState, WallEntity } from '../types';
 import { TileType } from '../types';
 import { SMALL_FIX } from './smallFixSwitch';
-import { type MagicLattice, spotKind, mmRandom, mmOpenKind } from './magicMaze';
+import { type MagicLattice, spotKind, mmSeedA, mmStepA, mmValueOf, mmOpenKind } from './magicMaze';
 
 export interface MMHost {
   cellsChanged(ms: MapState, c0: number, c1: number, c2: number): void;
@@ -15,7 +15,7 @@ export class MagicMover {
   readonly L: MagicLattice;
   readonly offX: number;
   readonly offY: number;
-  private readonly rnd: () => number;
+  private rngA: number;
   private readonly occ: Int32Array;
   readonly wi: Int32Array;
   readonly n: number;
@@ -43,7 +43,7 @@ export class MagicMover {
 
   constructor(ms: MapState, L: MagicLattice, offX: number, offY: number, now: number) {
     this.ms = ms; this.L = L; this.offX = offX; this.offY = offY;
-    this.rnd = mmRandom(L.seed ^ 0x2f6b9d1);
+    this.rngA = mmSeedA(L.seed ^ 0x2f6b9d1);
     const nx = L.nx, ny = L.ny, gcY = ms.gridCellsY;
     this.occ = new Int32Array(nx * ny).fill(-2);
     this.gridSnap = new Int16Array(nx * ny);
@@ -92,7 +92,12 @@ export class MagicMover {
 
   setPace(on: boolean, perMinute: number, slideS: number, restS: number, still: readonly number[] | null): void {
     this.on = on && perMinute > 0;
+    const wasPer = this.perMs;
     this.perMs = perMinute > 0 ? perMinute / 60000 : 0;
+    if (SMALL_FIX.G1064 !== 0 && wasPer > 0 && this.perMs > 0 && wasPer !== this.perMs && this.next) {
+      const now = this.lastNow, f = wasPer / this.perMs;
+      for (let k = 0; k < this.n; k++) if (this.st[k] === 0 && Number.isFinite(this.next[k]) && this.next[k] > now) this.next[k] = now + (this.next[k] - now) * f;
+    }
     const was = this.slideMs;
     this.slideMs = Math.max(500, Math.min(10000, slideS * 1000));
     if (SMALL_FIX.G679 !== 0 && was > 0 && this.slideMs !== was) {
@@ -104,9 +109,11 @@ export class MagicMover {
   }
   isOn(): boolean { return this.on; }
 
+  private _rnd(): number { this.rngA = mmStepA(this.rngA); return mmValueOf(this.rngA); }
+
   private _wait(): number {
     if (!(this.perMs > 0)) return Infinity;
-    const u = this.rnd();
+    const u = this._rnd();
     return -Math.log(1 - u * 0.999999) / this.perMs;
   }
 
@@ -146,7 +153,7 @@ export class MagicMover {
       const t = a * ny + b, m = (i + (DI[d] >> 1)) * ny + (j + (DJ[d] >> 1));
       if (this.occ[t] !== -1 || L.floor[m] === 255) continue;
       seen++;
-      if (this.rnd() * seen < 1) pick = d;
+      if (this._rnd() * seen < 1) pick = d;
     }
     if (pick < 0) { this.next[k] = now + this._wait(); return; }
     const t = (i + DI[pick]) * ny + (j + DJ[pick]), m = (i + (DI[pick] >> 1)) * ny + (j + (DJ[pick] >> 1));

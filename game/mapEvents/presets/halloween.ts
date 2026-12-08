@@ -276,6 +276,10 @@ export function buildHalloweenWorld(): HalloweenWorld {
       row('forEach', { who: { w: 'homeMates' }, wait: false, do: [
         whenForm([greenShutsB], hiddenB), whenForm([greenShuts, yellowShuts], yellowOpens), whenForm([redOpen, lockGone], redLocked),
       ] }),
+      ...(SMALL_FIX.G1167 !== 0 ? [
+        row('wait', { seconds: swap * 2 }),
+        row('forEach', { who: { w: 'homeMates' }, wait: false, do: [whenForm([lockGone], redLocked)] }),
+      ] : []),
     ]),
     rule('Halloween: a broken lock opens its door', [row('body.died', { who: { forms: [ref(redLocked)] }, cause: 'hit' })], [], [
       row('area.behaviors', { homeOf: SUB, kind: 'door', on: false }),

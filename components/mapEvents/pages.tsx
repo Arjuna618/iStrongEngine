@@ -2,7 +2,8 @@ import { shortcutKey } from '../../utils/shortcutKey';
 import React, { useMemo, useState } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
 import type { AreaGroup, EntityType, MapEventsDoc, Named, PlacedEntity, Rule, Sequence, StatusDef, TimerDef, VarDef, WavePlan, ZoneLike } from '../../game/mapEvents/doc';
-import { behaviorsOf } from '../../game/mapEvents/doc';
+import { behaviorsOf, SIDE_WORDS } from '../../game/mapEvents/doc';
+import { SliderRow } from '../shared/mapDesignerControls';
 import type { Problem } from '../../game/mapEvents/compile';
 import type { Lint } from '../../game/mapEvents/problems';
 import { kindOf } from '../../game/mapEvents/registry';
@@ -25,6 +26,8 @@ import { addFilledRow, ChipsField, choicesOf, Facts, factsFrom, groupsOfKinds, L
 import { shownNameOfWord } from '../../game/tankByName';
 import { EntityTypePage } from './typePage';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { keyForAnotherWindow } from '../shared/escapeStack';
+import { BossSpawnSettings } from '../shared/BossSpawnSettings';
 import { WaveEditor } from './waveEditor';
 import { ChevronDown, Copy, MevAreas, MevEntities, MevEvents, MevProblems, MevSequences, MevStatuses, MevTimers, MevTypes, MevVars, MevWaves, MoreHorizontal, Pencil, Plus, Trash2, FolderPlus, Tag, Skull, MessageSquareWarning, SearchX } from '../ui/icons';
 
@@ -237,6 +240,7 @@ export const EventsPage: React.FC<{ ctx: EvCtx; search: string; focus?: number |
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (SMALL_FIX.G772 !== 0 && door.current !== null && door.current.closest('[inert]') !== null) return;
+      if (SMALL_FIX.R1165B !== 0 && keyForAnotherWindow(e.target, door.current !== null ? door.current.closest('[aria-modal="true"]') : null)) return;
       const { ctx: c, current: id, rules: list } = live.current;
       const i = id === null ? -1 : list.findIndex(r => r.id === id);
       const mod = e.ctrlKey || e.metaKey, key = shortcutKey(e).toLowerCase();
@@ -506,7 +510,7 @@ export const MessagesPage: React.FC<{ ctx: EvCtx; search: string; go: (page: str
             {m.rule !== undefined
               ? <button type="button" className="k-ev-msg-where k-ev-msg-go" onClick={() => go('events', m.rule)} title="Open this Map Event">{m.where}</button>
               : <span className="k-ev-msg-where">{m.where}</span>}
-            <TextField value={tokensToNames(m.text, names)} onChange={v => ctx.commit(d => setAt(d, [...m.path, m.field], tokensToIds(v, ctx.doc)))} />
+            <TextField value={tokensToNames(m.text, names)} onChange={v => ctx.commit(d => setAt(d, [...m.path, m.field], tokensToIds(v, ctx.doc, m.text)))} />
           </div>
         );
       }} />
@@ -708,22 +712,38 @@ export const SequencesPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
   );
 };
 
+const TEAM_SHARE_KEYS = ['team1', 'team2', 'team3', 'team4'] as const;
+const MatchBossSpawns: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
+  const cfg = ctx.logic.mapEventsView(ctx.areaId)?.cfg;
+  if (!cfg) return null;
+  return (
+    <div className="pt-1">
+      <BossSpawnSettings config={cfg} placeKey={ctx.areaId} tankLibrary={ctx.logic.state.tankLibrary}
+        updateConfig={(p) => { if (ctx.logic.applyMapBossWords(ctx.areaId, p)) ctx.refresh?.(); }} logic={ctx.logic} historyOwnsUndo />
+    </div>
+  );
+};
 export const MatchPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
   const m = ctx.doc?.match ?? {};
   const put = (k: string, v: unknown) => ctx.commit(d => setAt(d, ['match', k], v));
   const has = (k: 'ambientBosses' | 'ambientSentries' | 'ambientSentinels' | 'ambientCrashers' | 'food') => m[k] !== false;
   const swaps = m.treeSwaps ?? [], adds = m.treeAdds ?? [];
+  const shareTeams = (() => { const t = ctx.logic.state.gameModeConfig.teams; return t >= 2 && t <= 4 ? t : 4; })();
+  const putShare = (k: typeof TEAM_SHARE_KEYS[number], v: number) => { const n: Record<string, number | undefined> = { ...(m.teamShare ?? {}) }; if (v >= 100) delete n[k]; else n[k] = Math.max(10, Math.round(v)); put('teamShare', n); };
   return (
     <ScrollArea className="k-ev-scroll"><div className="k-ev-list-box k-ev-cols">
       <div className="k-ev-page">
         <Group title="What Comes By Itself">
           <ToggleRow label="This Mode's Bosses" help="The bosses this mode brings by itself. Off: only what a Map Event spawns." checked={has('ambientBosses')} onChange={v => put('ambientBosses', v ? undefined : false)} />
+          {SMALL_FIX.BS893 !== 0 && <Reveal when={has('ambientBosses')}>{() => <MatchBossSpawns ctx={ctx} />}</Reveal>}
           <ToggleRow label="This Mode's Sentries" help="The sentries this mode brings by itself. Off: only what a Map Event spawns." checked={has('ambientSentries')} onChange={v => put('ambientSentries', v ? undefined : false)} />
           <ToggleRow label="This Mode's Sentinels" help="The sentinels this mode brings by itself. Off: only what a Map Event spawns." checked={has('ambientSentinels')} onChange={v => put('ambientSentinels', v ? undefined : false)} />
           <ToggleRow label="This Mode's Crashers" help="The crashers this mode brings by itself. Off: only what a Map Event spawns." checked={has('ambientCrashers')} onChange={v => put('ambientCrashers', v ? undefined : false)} />
           <ToggleRow label="Food Shapes" help="The shapes that appear by themselves. Off: none." checked={has('food')} onChange={v => put('food', v ? undefined : false)} />
           <Reveal when={has('food')}><FieldRow stacked label="Shapes Appear Only In" help="A Custom Area, the box round it. None: all over the map."><RefField of="area" optional value={m.foodIn} ctx={ctx} onChange={v => put('foodIn', v)} /></FieldRow></Reveal>
           <SelectRow label="Team Bots" help="As The Mode Says: the team bots this mode brings. None: no team bots." value={m.teamBots ?? 'mode'} options={[{ value: 'mode', label: 'As The Mode Says' }, { value: 'off', label: 'None' }]} onChange={v => put('teamBots', v === 'mode' ? undefined : v)} />
+          <ToggleRow label="Team Sizes" help="On: each team takes only a share of the bots this mode brings, as a hard limit. A team of 10 at 70 percent never holds more than 7. Off: every team is full." checked={!!m.teamShare} onChange={v => put('teamShare', v ? {} : undefined)} />
+          <Reveal when={!!m.teamShare}>{() => <div>{TEAM_SHARE_KEYS.slice(0, shareTeams).map((k, i) => <div key={k}><SliderRow label={`${SIDE_WORDS[i].shown} Team`} tooltip="The share of this team's bots that may be in the match at once." value={m.teamShare![k] ?? 100} min={10} max={100} step={5} suffix="%" onChange={v => putShare(k, v)} /></div>)}</div>}</Reveal>
         </Group>
         <Group title="Score">
           <ToggleRow label="A Kill Pays Its Whole Score" help="On: a kill pays the whole score of what it killed. Off: the usual share." checked={!!m.fullScoreOnKills} onChange={v => put('fullScoreOnKills', v || undefined)} />

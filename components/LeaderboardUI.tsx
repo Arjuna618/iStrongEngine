@@ -4,7 +4,7 @@ import { partOpacityOf, PartScratch } from '../utils/partOpacity';
 import { sortInPlace } from '../utils/sortInPlace';
 import { GameLogic } from '../game/GameLogic';
 import { AT_ON_LEADERBOARD } from '../game/adminPanel';
-import { Turret, BodyLayer, TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, isFfaStyleMode } from '../types';
+import { Turret, BodyLayer, TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, isFfaStyleMode, kindMode } from '../types';
 import { darkenColor, getRealSizeFactor } from '../utils/p5Utils';
 import { getEffectiveDPR } from '../utils/zoomCompensation';
 import { useNewArrasHudScale } from '../utils/useGuiScale';
@@ -51,7 +51,7 @@ import { motionOff } from './kit/presence';
 import { MOB_BOARD_TITLE } from '../utils/mobileArras';
 import { hudSlideLayer } from '../utils/hudLayer';
 import { hudSlideStep } from '../utils/hudArras';
-
+import { hc, hcIg, hcCap, hcCapPath, HcKept, HcText, hudCanvasRegister, useHudCanvasOn, useHudNone } from './hudCanvas';
 const LB_LAYER_REST_MS = 200;
 
 function lbLayerTeam(index: number, palette: readonly string[]): string | undefined {
@@ -137,6 +137,10 @@ interface LbRowView extends LbRow {
   pShape: number;
   pFitGen: number;
   pHid: boolean;
+  cvText: HcText | null;
+  cvIcon: HcKept | null;
+  cvIconE: LeaderboardEntry | null;
+  cvIconSolid: string;
 }
 
 function lbMakeRow(e: LeaderboardEntry): LbRowView {
@@ -148,6 +152,7 @@ function lbMakeRow(e: LeaderboardEntry): LbRowView {
     textRef: React.createRef<HTMLDivElement>(),
     pRowEl: null, pX: NaN, pY: NaN, pFillEl: null, pFill: NaN, pTextEl: null, pN: NaN, pPrefix: null, pLabel: '',
     pShape: -1, pFitGen: -1, pHid: false,
+    cvText: null, cvIcon: null, cvIconE: null, cvIconSolid: '',
   };
 }
 
@@ -274,7 +279,7 @@ function lbNewView(): LbView {
   return v;
 }
 
-const TankPreviewMini: React.FC<{
+interface LbIconProps {
   tankColor: string;
   tankSides: number;
   tankShapeDepth?: number;
@@ -282,8 +287,6 @@ const TankPreviewMini: React.FC<{
   turrets: Turret[];
   tankSize: number;
   previewSize: number;
-  left: number;
-  top: number;
   iconSize: number;
   isDark?: boolean;
   themeV?: number;
@@ -291,14 +294,34 @@ const TankPreviewMini: React.FC<{
   isHealer?: boolean;
   teamColorOverride?: boolean;
   layerTeamColor?: string;
-}> = ({ tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, left, top, iconSize, isDark, themeV, bodyLayers, isHealer, teamColorOverride, layerTeamColor }) => {
+}
+
+const TankPreviewMini: React.FC<LbIconProps & { left: number; top: number }> = (props) => {
+  const { tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, left, top, iconSize, isDark, themeV, bodyLayers, isHealer, teamColorOverride, layerTeamColor } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const solidKey = ctSolidKey(bodyLayers);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (canvas) paintLbIcon(canvas, props);
+  }, [tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, themeV, bodyLayers, isHealer, teamColorOverride, layerTeamColor, solidKey]);
 
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{
+        position: 'absolute',
+        left,
+        top,
+        width: previewSize,
+        height: previewSize,
+      }}
+    />
+  );
+};
+
+export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
+  const { tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, bodyLayers, isHealer, teamColorOverride, layerTeamColor } = p;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -639,21 +662,7 @@ const TankPreviewMini: React.FC<{
     }
 
     ctx.restore();
-  }, [tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, themeV, bodyLayers, isHealer, teamColorOverride, layerTeamColor, solidKey]);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        position: 'absolute',
-        left,
-        top,
-        width: previewSize,
-        height: previewSize,
-      }}
-    />
-  );
-};
+}
 
 const LeaderboardRow = React.memo(function LeaderboardRow({
   row, s, isDark, themeV, leaving, tankColor, barColor, tankSides, tankShapeDepth, tankShapeCurved, turrets,
@@ -769,7 +778,117 @@ const LeaderboardRow = React.memo(function LeaderboardRow({
   );
 });
 
+const _lbCv: { view: LbView | null; shown: boolean } = { view: null, shown: false };
+const _lbTitleTx = new HcText();
+let _lbIconScratch: HTMLCanvasElement | null = null;
+
+function _lbIconPic(r: LbRowView, s: number): HcKept {
+  let pic = r.cvIcon;
+  if (pic === null) pic = r.cvIcon = new HcKept();
+  const e = r.entry;
+  let stale = !pic.live;
+  if (r.cvIconE !== e) {
+    const p = r.cvIconE;
+    const solid = ctSolidKey(e.bodyLayers);
+    if (p === null || p.tankColor !== e.tankColor || p.tankSides !== e.tankSides || p.tankShapeDepth !== e.tankShapeDepth
+        || p.tankShapeCurved !== e.tankShapeCurved || p.turrets !== e.turrets || p.tankSize !== e.tankSize || p.bodyLayers !== e.bodyLayers
+        || p.isHealer !== e.isHealer || p.teamColorOverride !== e.teamColorOverride || p.layerTeamColor !== e.layerTeamColor
+        || solid !== r.cvIconSolid) stale = true;
+    r.cvIconE = e; r.cvIconSolid = solid;
+  }
+  if (stale) {
+    if (_lbIconScratch === null) _lbIconScratch = document.createElement('canvas');
+    const box = LB_ICON_BOX * s;
+    paintLbIcon(_lbIconScratch, {
+      tankColor: e.tankColor, tankSides: e.tankSides, tankShapeDepth: e.tankShapeDepth, tankShapeCurved: e.tankShapeCurved,
+      turrets: e.turrets, tankSize: e.tankSize, previewSize: box, iconSize: LB_ICON_SIZE * s, isDark: hc.dark, themeV: hc.themeV,
+      bodyLayers: e.bodyLayers, isHealer: e.isHealer, teamColorOverride: e.teamColorOverride, layerTeamColor: e.layerTeamColor,
+    });
+    const D = box * hc.dpr;
+    const c = pic.begin(D, D);
+    if (c !== null) {
+      c.drawImage(_lbIconScratch, 0, 0, _lbIconScratch.width, _lbIconScratch.height, 0, 0, D, D);
+      pic.end();
+    }
+  }
+  return pic;
+}
+
+function drawLeaderboardCanvas(ctx: CanvasRenderingContext2D, logic: GameLogic): void {
+  const v = _lbCv.view;
+  if (v === null || !_lbCv.shown) {
+    if (v !== null) v.lastMs = hc.nowMs;
+    logic.leaderboardBottomCss = 0;
+    return;
+  }
+  if (v.raf !== 0) { cancelAnimationFrame(v.raf); v.raf = 0; }
+  const s = v.scale, dpr = hc.dpr, k = s * dpr;
+  const nowMs = hc.nowMs;
+  lbStep(v.board, nowMs > v.lastMs ? (nowMs - v.lastMs) / 1000 : 0, LB_PITCH * s, LB_SLIDE * s);
+  v.lastMs = nowMs;
+  const board = v.board, held = board.held;
+  const max = lbFoldValues(board, Math.floor(nowMs * 1000));
+  const pub = v.pub;
+  if (pub && pub.lbShownMax !== max) {
+    pub.lbShownMax = max;
+    if (pub.onLbShownMax) pub.onLbShownMax();
+  }
+  const rowFont = lbFontPx(LB_ROW_FONT, s);
+  if (rowFont !== _lbRulerPx) lbRulerFor(rowFont);
+  const x0 = hc.W - LB_ROOT_W * k;
+  const R = LB_ROOT_W;
+  const outlineLeft = R - LB_BAR_RIGHT - LB_BAR_LEN - LB_OUTLINE_H / 2;
+  const outlineW = LB_BAR_LEN + LB_OUTLINE_H;
+  const trackLeft = R - LB_BAR_RIGHT - LB_BAR_LEN - LB_TRACK_H / 2;
+  const trackW = LB_BAR_LEN + LB_TRACK_H;
+  const centerX = R - LB_BAR_RIGHT - LB_BAR_LEN / 2;
+  const iconLeft = outlineLeft - LB_ICON_GAP - LB_ICON_BOX / 2;
+  const ro = LB_OUTLINE_H / 2, rt = LB_TRACK_H / 2;
+  const titleFont = lbFontPx(LB_TITLE_FONT, s);
+  _lbTitleTx.draw(ctx, 'Leaderboard', x0 + (centerX + LB_SLIDE * lbTitleOff(board)) * k, (LB_TITLE_TOP + LB_TITLE_H / 2) * k,
+    titleFont * dpr, (titleFont + 1) / 4.5 * dpr, hcIg.text, hcIg.stroke, 'center');
+  const labelPx = rowFont * dpr, labelLw = (rowFont + 1) / 4.5 * dpr;
+  let slots = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < held.length; i++) {
+      const r = held[i];
+      if (r.leaving !== (pass === 0)) continue;
+      if (!r.leaving && r.rankTo + 1 > slots) slots = r.rankTo + 1;
+      if (r.rank > v.maxRows - 0.5) continue;
+      const ox = x0 + LB_SLIDE * r.off * k;
+      if (ox + iconLeft * k >= hc.W) continue;
+      const cy = (LB_ROW_Y + LB_PITCH * r.rank) * k;
+      _lbIconPic(r, s).draw(ctx, ox + iconLeft * k, cy - LB_ICON_BOX / 2 * k);
+      hcCap(ctx, ox + (outlineLeft + ro) * k, ox + (outlineLeft + outlineW - ro) * k, cy, ro * k, hcIg.stroke);
+      const ta = ox + (trackLeft + rt) * k, tb = ox + (trackLeft + trackW - rt) * k;
+      ctx.save();
+      hcCapPath(ctx, ta, tb, cy, rt * k);
+      ctx.clip();
+      ctx.fillStyle = hcIg.empty;
+      ctx.fillRect(ta - rt * k - 1, cy - rt * k - 1, tb - ta + 2 * rt * k + 2, 2 * rt * k + 2);
+      const fx = (lbFillFrac(r.shown, max) - 1) * LB_BAR_LEN * k;
+      hcCap(ctx, ta + fx, tb + fx, cy, rt * k, r.entry.barColor);
+      ctx.restore();
+      const n = lbShownWhole(r.shown);
+      if (n !== r.pN || r.prefix !== r.pPrefix || r.pFitGen !== _lbFitGen || r.pLabel === '') {
+        const shape = lbNumShape(lbShownWhole(r.now > r.old ? r.now : r.old));
+        if (shape !== r.pShape || r.pFitGen !== _lbFitGen) lbRefit(r, shape, s);
+        r.pLabel = r.entry.fixedLabel ?? r.prefix + lbAbbrev(n);
+        r.pN = n; r.pPrefix = r.prefix;
+        r.pTextEl = null;
+      }
+      let tx = r.cvText;
+      if (tx === null) tx = r.cvText = new HcText();
+      tx.draw(ctx, r.pLabel, ox + centerX * k, cy, labelPx, labelLw, hcIg.text, hcIg.stroke, 'center');
+    }
+  }
+  logic.leaderboardBottomCss = slots > 0 ? (LB_ROW_Y + LB_OUTLINE_H / 2 + LB_PITCH * (slots - 1)) * s : 0;
+}
+hudCanvasRegister(drawLeaderboardCanvas, null);
+
 export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
+  const cvHud = useHudCanvasOn();
+  const noHud = useHudNone();
   const boardScale = useNewArrasHudScale();
   useLayoutEffect(() => {
     const m = mobRoot.current;
@@ -915,8 +1034,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
     }
 
     const _teamPalette = isDark ? TEAM_COLORS_DARK : TEAM_COLORS_LIGHT;
-    const _ffaStyle = isFfaStyleMode(logic.state.gameModeConfig.mode);
-
+    const _ffaStyle = isFfaStyleMode(kindMode(logic.state.gameModeConfig));
     const _pIdx = logic.playerColorTeamIndex();
     const _pIcon = lbIconColorIndex(_pIdx, _ffaStyle);
     const _pBar = lbBarColorIndex(_pIdx, _ffaStyle);
@@ -988,6 +1106,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
   const view = viewRef.current;
   view.scale = boardScale;
   view.pub = logic ?? null;
+  _lbCv.view = view; _lbCv.shown = shown && cvHud;
   if (entries !== view.applied) {
     view.applied = entries;
     if (!shown) {
@@ -1005,6 +1124,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
   }
 
   useLayoutEffect(() => {
+    if (cvHud || noHud) return;
     const now = performance.now();
     const blending = lbPaint(view, Math.floor(now * 1000));
     if ((blending || lbMoving(view.board)) && view.raf === 0) {
@@ -1012,7 +1132,10 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
       view.raf = requestAnimationFrame(view.frame);
     }
   });
-  useEffect(() => () => { if (view.raf !== 0) { cancelAnimationFrame(view.raf); view.raf = 0; } }, [view]);
+  useEffect(() => () => {
+    if (view.raf !== 0) { cancelAnimationFrame(view.raf); view.raf = 0; }
+    if (_lbCv.view === view) { _lbCv.view = null; _lbCv.shown = false; }
+  }, [view]);
   useLayoutEffect(() => {
     let n = 0;
     if (shown) { const held = view.board.held; for (let i = 0; i < held.length; i++) { const r = held[i]; if (!r.leaving && r.rankTo + 1 > n) n = r.rankTo + 1; } }
@@ -1020,7 +1143,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
   });
   useEffect(() => () => { mobHud.boardRows = 0; }, []);
 
-  if (!shown) return null;
+  if (!shown || cvHud || noHud) return null;
 
   const s = boardScale;
   const held = view.board.held;

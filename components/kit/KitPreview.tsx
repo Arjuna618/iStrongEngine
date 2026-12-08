@@ -7,6 +7,12 @@ import {
   Box, CanvasTool, Joystick, Bot, Map as MapIcon, House, FolderDown, Settings, Play, BookText, Moon, Plus, Trash2,
   Copy, Download, Upload, RotateCcw, Layers, Eye, Shapes, Search, Star, X, ChevronDown, Lightbulb, Bug,
 } from '../ui/icons';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { classicPalettes, uiPaletteSync } from '../../utils/uiTheme';
+function _ownPalette1112(dark: boolean): Record<string, unknown> {
+  if (SMALL_FIX.G1112 === 0) return {};
+  return { 'data-kc-own': '', style: classicPalettes()[dark ? 'dark' : 'light'] as React.CSSProperties };
+}
 
 function Rail() {
   const top = [Box, CanvasTool, Joystick, Bot, MapIcon];
@@ -126,7 +132,7 @@ function ModalSample() {
 
 function Column({ dark }: { dark: boolean }) {
   return (
-    <div className={dark ? 'dark' : ''}>
+    <div className={dark ? 'dark' : ''} {..._ownPalette1112(dark)}>
       <div className="bg-[var(--surface-canvas)] text-[var(--text-primary)] p-4 space-y-4" style={{ width: 1180 }}>
         <div className="flex items-center gap-2 text-[13px] font-semibold"><Lightbulb size={16} /> {dark ? 'Dark mode' : 'Light mode'}</div>
         <div className="flex h-[860px] rounded-[14px] overflow-hidden border border-[var(--alpha-card-border)]">
@@ -144,7 +150,7 @@ function Column({ dark }: { dark: boolean }) {
 }
 
 export default function KitPreview() {
-  useEffect(() => { document.documentElement.classList.remove('dark'); }, []);
+  useEffect(() => { document.documentElement.classList.remove('dark'); if (SMALL_FIX.G1112 !== 0) uiPaletteSync(); }, []);
   return (
     <div className="min-h-screen bg-[var(--surface-deep)] p-6 flex gap-6 items-start overflow-auto" data-uikit>
       <Column dark={false} />

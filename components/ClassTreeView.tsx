@@ -2,7 +2,7 @@ import { shortcutKey } from '../utils/shortcutKey';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import React, { useRef, useEffect, useState } from 'react';
 import { TEXT_LIMITS } from './kit/textLimits';
-import { escapeIsOwned } from './shared/escapeStack';
+import { escapeIsOwned, keyForAnotherWindow } from './shared/escapeStack';
 import type { GameLogic } from '../game/GameLogic';
 import {
   matchTreeGroups, EVOLUTION_TREE, ICON_COLOR_ORDER,
@@ -296,13 +296,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     window.addEventListener('resize', place);
 
     const fonts = (document as any).fonts;
-    if (!glr.atlas.fontReady) {
-      if (fonts && typeof fonts.load === 'function') {
-        fonts.load(`bold ${CT_BAR_FONT}px Ubuntu`).then(() => { glr.atlas.fontReady = true; }, () => { glr.atlas.fontReady = true; });
-      } else {
-        glr.atlas.fontReady = true;
-      }
-    }
+    glr.atlas.askFontOnMount(fonts ?? null);
 
     let running = true;
     let raf = 0;
@@ -359,11 +353,12 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       const at = glr.atlas;
       if (at.fontPx !== atlasFont || at.strokePx !== atlasStroke || at.ink !== ink) {
         at.reset(atlasFont, atlasStroke, ink, _pendingNames ? [..._pendingNames] : SMALL_FIX.G984 !== 0 ? at.allNames() : [...at.cells.keys()]);
+        at.askFontFor(fonts ?? null);
         _pendingNames = null;
       } else if (_pendingNames) {
         let missing = false;
         for (const nm of _pendingNames) if (!at.cells.has(nm)) { missing = true; break; }
-        if (missing) at.reset(atlasFont, atlasStroke, ink, [...at.cells.keys(), ..._pendingNames]);
+        if (missing) { at.reset(atlasFont, atlasStroke, ink, [...at.cells.keys(), ..._pendingNames]); at.askFontFor(fonts ?? null); }
         _pendingNames = null;
       }
       const nameT = ctNameT(V.p);
@@ -603,6 +598,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target === inputRef.current) return;
+      if (SMALL_FIX.R1165F !== 0 && keyForAnotherWindow(e.target, null)) return;
       const st = stateRef.current;
       if (shortcutKey(e) === '+' || shortcutKey(e) === '=') { _view.pTarget = ctButton(_view.pTarget, 1); e.preventDefault(); return; }
       if (shortcutKey(e) === '-' || shortcutKey(e) === '_') { _view.pTarget = ctButton(_view.pTarget, -1); e.preventDefault(); return; }

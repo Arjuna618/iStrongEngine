@@ -406,6 +406,17 @@ void main() {
     fragColor = vec4(col * a, a);
 }
 `;
+function _outlineSig(pts: readonly (readonly [number, number])[]): Float64Array {
+    const s = new Float64Array(pts.length * 2);
+    for (let i = 0; i < pts.length; i++) { s[i * 2] = Math.round(pts[i][0] * 4096); s[i * 2 + 1] = Math.round(pts[i][1] * 4096); }
+    return s;
+}
+function _solidSig(v: SolidStillView): Float64Array {
+    const n = v.xy.length, s = new Float64Array(n + v.faceCount);
+    for (let i = 0; i < n; i++) s[i] = Math.round(v.xy[i] * 4096);
+    for (let f = 0; f < v.faceCount; f++) s[n + f] = v.faceLen[f];
+    return s;
+}
 const OUTLINE_BATCH_CAPACITY = 64;
 const OUTLINE_BATCHES_MAX = 48;
 const GEOM_INITIAL_CAPACITY = 8000;
@@ -427,6 +438,7 @@ const FOG_CAPACITY = 4096;
 export const AURA_BATCH = 'aura_ring';
 const AURA_CAPACITY = 64;
 const LOOK_CAPACITY = 256;
+const LOOK_NO_MESH = '\u0000no mesh';
 const DBG_CAP_CAPACITY = 2048;
 
 interface KeptBlock {
@@ -1108,6 +1120,49 @@ export function _flatMesh(stroked: Float32Array): Float32Array {
     return out;
 }
 
+export function _flatVeilMesh(pts: readonly (readonly [number, number])[]): Float32Array {
+    const N = pts.length, H = STROKE_HALF_WIDTH;
+    let area2 = 0;
+    for (let i = 0; i < N; i++) { const a = pts[i], b = pts[(i + 1) % N]; area2 += a[0] * b[1] - a[1] * b[0]; }
+    const px = new Float64Array(N), py = new Float64Array(N), nx = new Float64Array(N), ny = new Float64Array(N);
+    for (let i = 0; i < N; i++) { const q = pts[area2 >= 0 ? i : N - 1 - i]; px[i] = q[0]; py[i] = q[1]; }
+    for (let i = 0; i < N; i++) {
+        const ni = (i + 1) % N, dx = px[ni] - px[i], dy = py[ni] - py[i], l = Math.hypot(dx, dy) || 1;
+        nx[i] = dy / l; ny[i] = -dx / l;
+    }
+    const sx = new Float64Array(N), sy = new Float64Array(N), ex = new Float64Array(N), ey = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+        const p = (i - 1 + N) % N;
+        const turn = nx[p] * ny[i] - ny[p] * nx[i], dot = nx[p] * nx[i] + ny[p] * ny[i];
+        if (turn < -1e-9 && dot >= 0) {
+            const k = H / (1 + dot);
+            sx[i] = ex[i] = (nx[p] + nx[i]) * k; sy[i] = ey[i] = (ny[p] + ny[i]) * k;
+        } else { sx[i] = nx[i] * H; sy[i] = ny[i] * H; ex[i] = nx[p] * H; ey[i] = ny[p] * H; }
+    }
+    const data = new Float32Array((N + N * 2 + N * ARC_SEGMENTS) * 3 * GEOM_VERT_SIZE);
+    let off = 0;
+    const v = (x: number, y: number, ox: number, oy: number): void => { data[off++] = x; data[off++] = y; data[off++] = ox; data[off++] = oy; data[off++] = 0; };
+    for (let i = 0; i < N; i++) { const ni = (i + 1) % N; v(0, 0, 0, 0); v(px[i], py[i], 0, 0); v(px[ni], py[ni], 0, 0); }
+    for (let i = 0; i < N; i++) {
+        const ni = (i + 1) % N;
+        v(px[i], py[i], 0, 0); v(px[ni], py[ni], 0, 0); v(px[ni], py[ni], ex[ni], ey[ni]);
+        v(px[i], py[i], 0, 0); v(px[ni], py[ni], ex[ni], ey[ni]); v(px[i], py[i], sx[i], sy[i]);
+    }
+    for (let i = 0; i < N; i++) {
+        const p = (i - 1 + N) % N;
+        const a0 = Math.atan2(ny[p], nx[p]);
+        let sweep = Math.atan2(ny[i], nx[i]) - a0;
+        if (sweep < 0) sweep += Math.PI * 2;
+        if (sweep > Math.PI) sweep -= Math.PI * 2;
+        if (sweep <= 1e-9) continue;
+        for (let j = 0; j < ARC_SEGMENTS; j++) {
+            const b0 = a0 + (j / ARC_SEGMENTS) * sweep, b1 = a0 + ((j + 1) / ARC_SEGMENTS) * sweep;
+            v(px[i], py[i], 0, 0); v(px[i], py[i], Math.cos(b0) * H, Math.sin(b0) * H); v(px[i], py[i], Math.cos(b1) * H, Math.sin(b1) * H);
+        }
+    }
+    return data.subarray(0, off);
+}
+
 interface AtlasEntry {
     u0: number; v0: number;
     u1: number; v1: number;
@@ -1119,6 +1174,8 @@ export class WebGLBulletRenderer {
     private gl: WebGL2RenderingContext | null = null;
     private canvas: HTMLCanvasElement;
     private enabled: boolean = false;
+    public contextLost = false;
+    public onLost: (() => void) | null = null;
 
     private program: WebGLProgram | null = null;
     private uCamera: WebGLUniformLocation | null = null;
@@ -1218,6 +1275,13 @@ export class WebGLBulletRenderer {
     private _gridFailed: boolean = false;
     private _software: number = -1;
     private _gpuGen: number = 0;
+    private _progNow: WebGLProgram | null = null;
+    private _dFunc: number = -1;
+    private _dMask: number = -1;
+    private _guSent: Float64Array = new Float64Array(14);
+    private _cuSent: Float64Array = new Float64Array(19);
+    private _guOk: boolean = false;
+    private _cuOk: boolean = false;
 
     constructor() {
         this.canvas = document.createElement('canvas');
@@ -1271,11 +1335,14 @@ export class WebGLBulletRenderer {
         this.canvas.addEventListener('webglcontextlost', (e) => {
             e.preventDefault();
             this.enabled = false;
+            if (SMALL_FIX.R1049 !== 0) { this.contextLost = true; if (this.onLost) this.onLost(); }
         });
         this.canvas.addEventListener('webglcontextrestored', () => {
+            if (SMALL_FIX.R1049 !== 0) this.contextLost = false;
             if (!this._rebuildGpuResources()) {
                 console.error('[WebGL] Context restored but resource rebuild failed');
             }
+            else if (SMALL_FIX.R1049 !== 0) this.initGeomProgram();
         });
 
         if (!this._rebuildGpuResources()) return false;
@@ -1283,9 +1350,21 @@ export class WebGLBulletRenderer {
         return true;
     }
 
+    private _r1048Forget(): void {
+        this._progNow = null; this._dFunc = -1; this._dMask = -1; this._guOk = false; this._cuOk = false;
+        if (!this._guSent) this._guSent = new Float64Array(14);
+        if (!this._cuSent) this._cuSent = new Float64Array(19);
+    }
+    private _useProg(gl: WebGL2RenderingContext, p: WebGLProgram | null): void {
+        if (SMALL_FIX.R1048 !== 0 && p === this._progNow && p !== null) return;
+        gl.useProgram(p);
+        this._progNow = p;
+    }
+
     private _rebuildGpuResources(): boolean {
         const gl = this.gl;
         if (!gl) return false;
+        this._r1048Forget();
 
         const vs = this.compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
         const fs = this.compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
@@ -1300,7 +1379,7 @@ export class WebGLBulletRenderer {
             return false;
         }
         this.program = prog;
-        gl.useProgram(prog);
+        this._useProg(gl, prog);
 
         this.uCamera = gl.getUniformLocation(prog, 'u_camera');
         this.uFlashTo = gl.getUniformLocation(prog, 'u_flashTo');
@@ -1370,6 +1449,7 @@ export class WebGLBulletRenderer {
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.depthMask(true);
+        this._dFunc = 0; this._dMask = 1;
         gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         this._a2cOn = true;
         const _attrs = gl.getContextAttributes();
@@ -1445,6 +1525,10 @@ export class WebGLBulletRenderer {
 
     getCanvas(): HTMLCanvasElement { return this.canvas; }
 
+    releaseBuffer(): void {
+        if (this.canvas.width !== 1 || this.canvas.height !== 1) this.resize(1, 1);
+    }
+
     resize(width: number, height: number): void {
         this.canvasW = width;
         this.canvasH = height;
@@ -1458,6 +1542,7 @@ export class WebGLBulletRenderer {
                 this.gl.enable(this.gl.DEPTH_TEST);
                 this.gl.depthFunc(this.gl.LEQUAL);
                 this.gl.depthMask(true);
+                this._dFunc = 0; this._dMask = 1;
                 this.gl.enable(this.gl.SAMPLE_ALPHA_TO_COVERAGE);
                 this._a2cOn = true;
                 this.gl.clearStencil(255);
@@ -1568,6 +1653,12 @@ export class WebGLBulletRenderer {
     hasContent(): boolean { return this.instanceCount > 0; }
 
     hasDrawnSinceClear(): boolean { return this._dirtyMinX !== Infinity; }
+
+    dirtyTouches(x: number, y: number, r: number): boolean {
+        const R = r + STROKE_HALF_WIDTH;
+        return this._dirtyMinX !== Infinity && x + R >= this._dirtyMinX && x - R <= this._dirtyMaxX
+            && y + R >= this._dirtyMinY && y - R <= this._dirtyMaxY;
+    }
 
     addBullet(
         x: number, y: number,
@@ -1813,7 +1904,7 @@ export class WebGLBulletRenderer {
             this.atlasDirty = false;
         }
 
-        gl.useProgram(this.program);
+        this._useProg(gl, this.program);
         gl.bindVertexArray(this.quadVAO);
 
         gl.uniform4f(this.uCamera, this.camScaleX, this.camScaleY, this.camOffsetX, this.camOffsetY);
@@ -1901,7 +1992,7 @@ export class WebGLBulletRenderer {
     flushTags(): void {
         const gl = this.gl;
         if (!gl || !this.enabled || this.instanceCount === 0 || !this.tagTexture) return;
-        gl.useProgram(this.program);
+        this._useProg(gl, this.program);
         gl.bindVertexArray(this.quadVAO);
         gl.uniform4f(this.uCamera, this.camScaleX, this.camScaleY, this.camOffsetX, this.camOffsetY);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
@@ -1915,7 +2006,7 @@ export class WebGLBulletRenderer {
     initGeomProgram(): boolean {
         const gl = this.gl;
         if (!gl || this._geomInited) return this._geomInited;
-
+        this._r1048Forget();
         let corners = EXACT_CORNERS;
         let prog = corners ? this._linkProgram(gl, GEOM_VERT_SRC, GEOM_FRAG_SRC, 'geometry') : null;
         if (!prog) {
@@ -2083,7 +2174,8 @@ export class WebGLBulletRenderer {
         }
         let h = 2166136261 >>> 0;
         for (let i = 0; i < pts.length; i++) { h = Math.imul(h ^ Math.round(pts[i][0] * 4096), 16777619) >>> 0; h = Math.imul(h ^ Math.round(pts[i][1] * 4096), 16777619) >>> 0; }
-        const key = 'layer_o_' + pts.length + '_' + h.toString(36);
+        let key = 'layer_o_' + pts.length + '_' + h.toString(36);
+        if (SMALL_FIX.G1321 !== 0) key = this._meshKeyOf(key, _outlineSig(pts));
         if (!this.geomBatches.has(key)) {
             if (SMALL_FIX.G729 !== 0) {
                 this._outlineEvict(key);
@@ -2096,14 +2188,32 @@ export class WebGLBulletRenderer {
         return key;
     }
     private _outlineLayerKeys = new WeakMap<object, string>();
+    private _meshSigs: Map<string, Float64Array> | undefined = undefined;
+    private _meshKeyOf(base: string, sig: Float64Array): string {
+        let m = this._meshSigs;
+        if (m === undefined) { m = new Map(); this._meshSigs = m; }
+        for (let n = 0; ; n++) {
+            const key = n === 0 ? base : base + '~' + n;
+            const had = m.get(key);
+            if (had === undefined) { m.set(key, sig); return key; }
+            if (had.length === sig.length) {
+                let same = true;
+                for (let i = 0; i < sig.length; i++) if (had[i] !== sig[i]) { same = false; break; }
+                if (same) return key;
+            }
+        }
+    }
     private _outlineUsed = new Map<string, number>();
     private _outlineTick = 0;
+    private _outlineFrameAt = -1;
+    outlineFrameBegin(): void { this._outlineFrameAt = this._outlineTick; }
     private _outlineEvict(adding: string): void {
         const gl = this.gl;
         if (!gl || this._outlineUsed.size < OUTLINE_BATCHES_MAX) return;
         let oldKey = '', oldTick = Infinity;
         for (const [k, t] of this._outlineUsed) {
             if (k === adding || t >= oldTick) continue;
+            if (SMALL_FIX.G1320 !== 0 && this._outlineFrameAt >= 0 && t > this._outlineFrameAt) continue;
             const b = this.geomBatches.get(k);
             if (b !== undefined && b.instanceCount > 0) continue;
             oldKey = k; oldTick = t;
@@ -2130,7 +2240,8 @@ export class WebGLBulletRenderer {
         let h = 2166136261 >>> 0;
         for (let i = 0; i < v.xy.length; i++) h = Math.imul(h ^ Math.round(v.xy[i] * 4096), 16777619) >>> 0;
         for (let f = 0; f < v.faceCount; f++) h = Math.imul(h ^ v.faceLen[f], 16777619) >>> 0;
-        const key = 'layer_s_' + v.faceCount + '_' + h.toString(36);
+        let key = 'layer_s_' + v.faceCount + '_' + h.toString(36);
+        if (SMALL_FIX.G1321B !== 0) key = this._meshKeyOf(key, _solidSig(v));
         if (!this.geomBatches.has(key)) {
             if (SMALL_FIX.G729 !== 0) {
                 this._outlineEvict(key);
@@ -2176,6 +2287,7 @@ export class WebGLBulletRenderer {
     }
 
     lookBatchKey(part: { kind: string; sides?: number; inner?: number; points?: [number, number][] }, memo: { key: string }): string {
+        if (memo.key === LOOK_NO_MESH) return '';
         if (memo.key !== '' && this.geomBatches.has(memo.key)) return memo.key;
         if (!this.gl || !this.enabled || !this.geomProgram) return '';
         const corners = this._exactCorners;
@@ -2189,10 +2301,11 @@ export class WebGLBulletRenderer {
         else if (part.kind === 'line') { key = 'look_line'; if (!this.geomBatches.has(key)) this._createGeomBatch(key, _triangulateLineStroke(corners), LOOK_CAPACITY); }
         else if (part.kind === 'outline') {
             let pts = part.points as [number, number][];
-            if (!outlineFansFromMiddle(pts)) { const c = cleanOutline(pts); if (!outlineFansFromMiddle(c) && outlineFillTriangles(c) === null) { memo.key = ''; return ''; } pts = c; }
+            if (!outlineFansFromMiddle(pts)) { const c = cleanOutline(pts); if (!outlineFansFromMiddle(c) && outlineFillTriangles(c) === null) { memo.key = SMALL_FIX.G1174 !== 0 ? LOOK_NO_MESH : ''; return ''; } pts = c; }
             let h = 2166136261 >>> 0;
             for (let i = 0; i < pts.length; i++) { h = Math.imul(h ^ Math.round(pts[i][0] * 4096), 16777619) >>> 0; h = Math.imul(h ^ Math.round(pts[i][1] * 4096), 16777619) >>> 0; }
             key = 'look_o_' + pts.length + '_' + h.toString(36);
+            if (SMALL_FIX.G1321 !== 0) key = this._meshKeyOf(key, _outlineSig(pts));
             if (!this.geomBatches.has(key)) this._createGeomBatch(key, _triangulateOutlineWithStroke(pts, corners), LOOK_CAPACITY);
         }
         memo.key = this.geomBatches.has(key) ? key : '';
@@ -2234,7 +2347,16 @@ export class WebGLBulletRenderer {
                 : m.flatKind === 'polygon' ? _triangulatePolygonWithStroke(m.flatSides, false)
                 : m.flatKind === 'star' ? _triangulateStarWithStroke(m.flatSides, m.flatInner, false)
                 : _triangulatePolygonWithStroke(64, false);
-            this._createGeomBatch(HW_VEIL, _flatMesh(body), HW_CAPACITY);
+            let veil1080: Float32Array | null = null;
+            if (SMALL_FIX.G1080 !== 0) {
+                if (m.flatKind === 'outline' && m.flatOutline !== null && outlineStrokeLoops(m.flatOutline) === null) veil1080 = _flatVeilMesh(m.flatOutline);
+                else if (m.flatKind === 'star') {
+                    const sp: [number, number][] = [];
+                    for (let i = 0; i < m.flatSides * 2; i++) { const a = (Math.PI * 2 * i) / (m.flatSides * 2), r = i % 2 === 0 ? 1 : m.flatInner; sp.push([r * Math.cos(a), r * Math.sin(a)]); }
+                    veil1080 = _flatVeilMesh(sp);
+                }
+            }
+            this._createGeomBatch(HW_VEIL, veil1080 !== null ? veil1080 : _flatMesh(body), HW_CAPACITY);
         }
         this._hwMeshes = m;
         return true;
@@ -2263,12 +2385,18 @@ export class WebGLBulletRenderer {
     setDepthFunc(alwaysPass: boolean): void {
         const gl = this.gl;
         if (!gl) return;
+        const v = alwaysPass ? 1 : 0;
+        if (SMALL_FIX.R1048 !== 0 && v === this._dFunc) return;
+        this._dFunc = v;
         gl.depthFunc(alwaysPass ? gl.ALWAYS : gl.LEQUAL);
     }
 
     setDepthMask(enabled: boolean): void {
         const gl = this.gl;
         if (!gl) return;
+        const v = enabled ? 1 : 0;
+        if (SMALL_FIX.R1048 !== 0 && v === this._dMask) return;
+        this._dMask = v;
         gl.depthMask(enabled);
     }
 
@@ -2291,6 +2419,20 @@ export class WebGLBulletRenderer {
         if (enabled) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         this._a2cOn = enabled;
+    }
+
+    setVeilPass(pass: 0 | 1 | 2): void {
+        const gl = this.gl;
+        if (!gl) return;
+        if (pass === 1) { gl.colorMask(false, false, false, true); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); }
+        else if (pass === 2) { gl.colorMask(true, true, true, false); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
+        else { gl.colorMask(true, true, true, true); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
+    }
+
+    setAtopPass(on: boolean): void {
+        const gl = this.gl;
+        if (!gl) return;
+        gl.blendFunc(on ? gl.DST_ALPHA : gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
 
     alphaIsSpread(): boolean { return this._a2cOn && this._msaa; }
@@ -2361,7 +2503,7 @@ export class WebGLBulletRenderer {
         const sy = this.camScaleY < 0 ? -this.camScaleY : this.camScaleY;
         if (!(sx > 0) || !(sy > 0) || vw <= 0 || vh <= 0) return true;
         const hpx = 1 / (sx * vw), hpy = 1 / (sy * vh);
-        gl.useProgram(this.gridProgram);
+        this._useProg(gl, this.gridProgram);
         gl.uniform4f(this.gridUCamera, this.camScaleX, this.camScaleY, this.camOffsetX, this.camOffsetY);
         gl.uniform4f(this.gridUViewport, 0, this.canvasH - vh, vw, vh);
         gl.uniform1f(this.gridUSpacing, spacing);
@@ -2381,7 +2523,7 @@ export class WebGLBulletRenderer {
         if (a2c) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         if (depth) gl.enable(gl.DEPTH_TEST);
         gl.bindVertexArray(null);
-        if (this.program) gl.useProgram(this.program);
+        if (this.program) this._useProg(gl, this.program);
         for (let i = 0, o = 0; i < n; i++, o += GRID_STRIDE) {
             this._expandDirty((grids[o] + grids[o + 2]) * 0.5, (grids[o + 1] + grids[o + 3]) * 0.5,
                 (grids[o + 2] - grids[o]) * 0.5 + (grids[o + 3] - grids[o + 1]) * 0.5 + 1);
@@ -2430,7 +2572,7 @@ export class WebGLBulletRenderer {
         if (n <= 0) return true;
         if (!this._ensureFog()) return false;
         const gl = this.gl!;
-        gl.useProgram(this.fogProgram);
+        this._useProg(gl, this.fogProgram);
         gl.uniform4f(this.fogUCamera, this.camScaleX, this.camScaleY, this.camOffsetX, this.camOffsetY);
         gl.bindVertexArray(this.fogVAO);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.fogBuffer);
@@ -2447,7 +2589,7 @@ export class WebGLBulletRenderer {
         if (a2c) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         if (depth) gl.enable(gl.DEPTH_TEST);
         gl.bindVertexArray(null);
-        if (this.program) gl.useProgram(this.program);
+        if (this.program) this._useProg(gl, this.program);
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (let i = 0, o = 0; i < n; i++, o += FOG_PUFF_STRIDE) {
             const r = puffs[o + 2];
@@ -2522,6 +2664,17 @@ export class WebGLBulletRenderer {
         const vw = this.viewW || this.canvasW;
         const pxPerWorld = (this.camScaleX < 0 ? -this.camScaleX : this.camScaleX) * vw * 0.5;
         const a2c = (this._a2cOn && this._msaa) ? 1.0 : 0.0;
+        if (SMALL_FIX.R1048 !== 0) {
+            const s = this._guSent;
+            if (this._guOk && s[0] === this.camScaleX && s[1] === this.camScaleY && s[2] === this.camOffsetX && s[3] === this.camOffsetY
+                && s[4] === this.geomDarkMode && s[5] === this.geomBlend && s[6] === this.flashTo && s[7] === this.strokeK
+                && s[8] === this.inkR && s[9] === this.inkG && s[10] === this.inkB && s[11] === this.inkK
+                && s[12] === pxPerWorld && s[13] === a2c) return;
+            s[0] = this.camScaleX; s[1] = this.camScaleY; s[2] = this.camOffsetX; s[3] = this.camOffsetY;
+            s[4] = this.geomDarkMode; s[5] = this.geomBlend; s[6] = this.flashTo; s[7] = this.strokeK;
+            s[8] = this.inkR; s[9] = this.inkG; s[10] = this.inkB; s[11] = this.inkK; s[12] = pxPerWorld; s[13] = a2c;
+            this._guOk = true;
+        }
         gl.uniform4f(this.geomUCamera!, this.camScaleX, this.camScaleY, this.camOffsetX, this.camOffsetY);
         gl.uniform1f(this.geomUDarkMode!, this.geomDarkMode);
         gl.uniform1f(this.geomUBlend, this.geomBlend);
@@ -2540,13 +2693,26 @@ export class WebGLBulletRenderer {
         const pxPerWorld = (this.camScaleX < 0 ? -this.camScaleX : this.camScaleX) * vw * 0.5;
         const a2c = (this._a2cOn && this._msaa) ? 1.0 : 0.0;
         const pxPerWorldY = (this.camScaleY < 0 ? -this.camScaleY : this.camScaleY) * vh * 0.5;
+        const yFix = pxPerWorldY > 0 ? pxPerWorld / pxPerWorldY : 1.0;
+        if (SMALL_FIX.R1048 !== 0) {
+            const s = this._cuSent, vy = this.canvasH - vh;
+            if (this._cuOk && s[0] === this.camScaleX && s[1] === this.camScaleY && s[2] === this.camOffsetX && s[3] === this.camOffsetY
+                && s[4] === this.geomDarkMode && s[5] === this.geomBlend && s[6] === this.flashTo
+                && s[7] === vy && s[8] === vw && s[9] === vh && s[10] === pxPerWorld && s[11] === yFix && s[12] === a2c
+                && s[13] === this.strokeK && s[14] === this.inkR && s[15] === this.inkG && s[16] === this.inkB && s[17] === this.inkK) return;
+            s[0] = this.camScaleX; s[1] = this.camScaleY; s[2] = this.camOffsetX; s[3] = this.camOffsetY;
+            s[4] = this.geomDarkMode; s[5] = this.geomBlend; s[6] = this.flashTo;
+            s[7] = vy; s[8] = vw; s[9] = vh; s[10] = pxPerWorld; s[11] = yFix; s[12] = a2c;
+            s[13] = this.strokeK; s[14] = this.inkR; s[15] = this.inkG; s[16] = this.inkB; s[17] = this.inkK;
+            this._cuOk = true;
+        }
         gl.uniform4f(this.circleUCamera, this.camScaleX, this.camScaleY, this.camOffsetX, this.camOffsetY);
         gl.uniform1f(this.circleUDarkMode, this.geomDarkMode);
         gl.uniform1f(this.circleUBlend, this.geomBlend);
         gl.uniform1f(this.circleUFlashTo, this.flashTo);
         gl.uniform4f(this.circleUViewport, 0, this.canvasH - vh, vw, vh);
         gl.uniform1f(this.circleUPxPerWorld, pxPerWorld);
-        gl.uniform1f(this.circleUYFix, pxPerWorldY > 0 ? pxPerWorld / pxPerWorldY : 1.0);
+        gl.uniform1f(this.circleUYFix, yFix);
         gl.uniform1f(this.circleUA2c, a2c);
         gl.uniform1f(this.circleUStrokeK, this.strokeK);
         gl.uniform3f(this.circleUInk, this.inkR, this.inkG, this.inkB);
@@ -2627,10 +2793,10 @@ export class WebGLBulletRenderer {
         for (let b = 0; b < set.blocks.length; b++) {
             const blk = set.blocks[b];
             if (blk.count === 0) continue;
-            if (!any) { any = true; gl.useProgram(this.geomProgram); this._geomUniforms(gl); }
+            if (!any) { any = true; this._useProg(gl, this.geomProgram); this._geomUniforms(gl); }
             if (blk.batch.circle !== onCircle) {
                 onCircle = blk.batch.circle;
-                gl.useProgram(onCircle ? this.circleProgram : this.geomProgram);
+                this._useProg(gl, onCircle ? this.circleProgram : this.geomProgram);
                 if (onCircle && !circleSet) { circleSet = true; this._circleUniforms(gl); }
             }
             gl.bindVertexArray(blk.vao);
@@ -2638,7 +2804,7 @@ export class WebGLBulletRenderer {
         }
         if (!any) return true;
         gl.bindVertexArray(null);
-        if (this.program) gl.useProgram(this.program);
+        if (this.program) this._useProg(gl, this.program);
         if (set.minX < this._dirtyMinX) this._dirtyMinX = set.minX;
         if (set.maxX > this._dirtyMaxX) this._dirtyMaxX = set.maxX;
         if (set.minY < this._dirtyMinY) this._dirtyMinY = set.minY;
@@ -2670,7 +2836,7 @@ export class WebGLBulletRenderer {
         }
         if (!hasAny) return;
 
-        gl.useProgram(this.geomProgram);
+        this._useProg(gl, this.geomProgram);
         this._geomUniforms(gl);
 
         let onCircle = false;
@@ -2681,7 +2847,7 @@ export class WebGLBulletRenderer {
 
             if (batch.circle !== onCircle) {
                 onCircle = batch.circle;
-                gl.useProgram(onCircle ? this.circleProgram : this.geomProgram);
+                this._useProg(gl, onCircle ? this.circleProgram : this.geomProgram);
                 if (onCircle && !circleSet) {
                     circleSet = true;
                     this._circleUniforms(gl);
@@ -2698,7 +2864,7 @@ export class WebGLBulletRenderer {
 
         gl.bindVertexArray(null);
 
-        if (this.program) gl.useProgram(this.program);
+        if (this.program && SMALL_FIX.R1048 === 0) this._useProg(gl, this.program);
     }
 
     dispose(): void {

@@ -5037,7 +5037,7 @@
               "useTankColor": true,
               "maxAlive": 0,
               "lifetime": 2.6666666666666665,
-              "dieAtRange": true,
+              "dieAtRange": false,
               "motionType": "glide",
               "facingType": "smoothWithMotion",
               "growRate": 1,

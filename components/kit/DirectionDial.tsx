@@ -1,3 +1,4 @@
+import { useSettingUndo } from './settingUndo';
 import React, { useCallback, useRef, useState } from 'react';
 
 interface DirectionDialProps {
@@ -10,7 +11,8 @@ interface DirectionDialProps {
 const SIZE = 56, R = SIZE / 2;
 const norm = (d: number): number => ((Math.round(d) % 360) + 360) % 360;
 
-export function DirectionDial({ value, onChange, label, disabled }: DirectionDialProps) {
+export function DirectionDial({ value, onChange: onChangeIn, label, disabled }: DirectionDialProps) {
+  const onChange = useSettingUndo(value, onChangeIn);
   const [drag, setDrag] = useState<number | null>(null);
   const box = useRef<SVGSVGElement | null>(null);
   const last = useRef(value);

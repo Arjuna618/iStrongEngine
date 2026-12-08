@@ -3,7 +3,7 @@ import { useSwapStage, useGlideSize, FoldMemoryContext } from './motion';
 import { glide, flowChange, motionOff, scrollGlide, noteMotion, leaveStarts, onScrollGlideStart, scrollGlideRuns } from './presence';
 import { usePanelsVersion } from './panelMemory';
 import { uiThemeId } from '../../utils/uiTheme';
-
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 export const FOLD_MS = 140;
 export const FOLD_FADE_MS = 105;
 export const FOLD_Q_MS = 700;
@@ -580,6 +580,7 @@ export const PageSwap: React.FC<{ children: React.ReactElement | null }> = ({ ch
       const oy = getComputedStyle(c).overflowY;
       if (oy === 'auto' || oy === 'scroll') return c as HTMLElement;
     }
+    if (SMALL_FIX.G1108 !== 0) { const oy = getComputedStyle(root).overflowY; if (oy === 'auto' || oy === 'scroll') return root as HTMLElement; }
     return null;
   };
   useLayoutEffect(() => {

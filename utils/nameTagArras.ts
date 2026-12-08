@@ -266,6 +266,7 @@ export class TagAtlas {
       lastUse: now, idx: this.live.length, key, shelf, span: need,
     };
     this.live.push(e);
+    if (SMALL_FIX.G1176 !== 0) m = this.byText.get(text);
     if (m === undefined) { m = new Map<number, TagEntry>(); this.byText.set(text, m); }
     m.set(key, e);
     this.rasters++;

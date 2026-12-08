@@ -3,6 +3,7 @@ import { useSwapStage } from './kit/motion';
 import { Reveal, SwapBox } from './kit/Collapse';
 import type { BaseShapeConfig, ShapeSpawnConfig } from '../types';
 import { DEFAULT_SHAPE_SPAWN_CONFIG } from '../types';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import { SHAPES_ARRAS, SHAPE_SPAWN_PLAN } from '../game/shapesSwitch';
 import { applySpawnProfile, SPAWN_PROFILES, SPAWN_PROFILE_IDS } from '../game/spawnPlan';
 import { Shapes, RotateCcw } from './ui/icons';
@@ -109,7 +110,9 @@ const Tile: React.FC<{
   selected?: boolean; onPick?: () => void; onReset?: () => void;
 }> = ({ label, preview, info, checked, onChange, selected, onPick, onReset }) => (
   <div className={`k-shape-tile${selected ? ' k-shape-tile-on' : ''}${onPick ? ' cursor-pointer' : ''}`} onClick={onPick}
-    role={onPick ? 'button' : undefined} aria-pressed={onPick ? !!selected : undefined}>
+    role={onPick ? 'button' : undefined} aria-pressed={onPick ? !!selected : undefined}
+    tabIndex={onPick && SMALL_FIX.G1294 !== 0 ? 0 : undefined}
+    onKeyDown={onPick && SMALL_FIX.G1294 !== 0 ? (e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onPick(); } }) : undefined}>
     <GameFloor className="k-shape-tile-art k-tank-floor">{preview}</GameFloor>
     <span className="min-w-0 flex-1">
       <span className="k-card-title truncate block">{label}</span>
@@ -243,7 +246,7 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
         <Tile key={key} label={SPECIAL_LABELS[key] || key} checked={cfg.specialEnabled[key] ?? false} onChange={v => toggleSpecial(key, v)}
           preview={<ShapePreview sides={def.sides} color={def.color} size={36} />} info={[`XP ${SHAPE_DEFINITIONS.get(key)?.defaultXpValue ?? def.xpValue}`]} />
       ));
-      case 'crashers': return Object.entries(CRASHER_DEFS).filter(([key]) => matchesSearch(CRASHER_LABELS[key] || key)).map(([key, def]) => (
+      case 'crashers': return Object.entries(CRASHER_DEFS).filter(([key, def]) => (SMALL_FIX.CH115 === 0 || def.spawnWeight > 0) && matchesSearch(CRASHER_LABELS[key] || key)).map(([key, def]) => (
         <Tile key={key} label={CRASHER_LABELS[key] || key} checked={cfg.specialEnabled[key] ?? true} onChange={v => toggleSpecial(key, v)}
           preview={<ShapePreview sides={def.sides} color={def.color} size={36} />} />
       ));
@@ -273,7 +276,7 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
       rarities: on(RARE_KEYS, k => !!cfg.rarityEnabled[k]),
       nested: `${lOn}/${LABY_TIERS.length * BASE_SHAPE_ORDER.length}`,
       special: on(Object.keys(SPECIAL_SHAPES), k => !!cfg.specialEnabled[k]),
-      crashers: on(Object.keys(CRASHER_DEFS), k => cfg.specialEnabled[k] ?? true),
+      crashers: on(Object.keys(CRASHER_DEFS).filter(k => SMALL_FIX.CH115 === 0 || CRASHER_DEFS[k].spawnWeight > 0), k => cfg.specialEnabled[k] ?? true),
       sentries: on(Object.keys(SENTRY_TANK_CONFIGS), k => !!cfg.specialEnabled[k]),
       sentinels: on(Object.keys(SENTINEL_TANK_CONFIGS), k => !!cfg.specialEnabled[k]),
       polyhedra: on(Object.keys(POLYHEDRA_DEFS), k => !!cfg.specialEnabled[k]),
@@ -281,6 +284,8 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
   }, [cfg]);
 
   const selectedCfg = cfg.baseShapes[selectedBase];
+  const stockXp = useMemo(() => DEFAULT_SHAPE_SPAWN_CONFIG().baseShapes, []);
+  const xpMax = SMALL_FIX.G1233 !== 0 ? Math.max(500, stockXp[selectedBase]?.xpValue ?? 0) : 500;
   const selectedSides = BASE_SHAPES[selectedBase as BaseShape]?.sides ?? 0;
 
   const settingsOf = (id: CatId): React.ReactNode => {
@@ -411,7 +416,7 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
               tooltip="Above 0, a hurt shape fills its shield back up and then its health. At 0 a hurt shape stays hurt." />
             <SRow label="XP Value" value={selectedCfg.xpValue}
               onChange={v => updateBaseShape(selectedBase, 'xpValue', Math.round(v))}
-              min={0} max={500} leftLabel="0 XP" rightLabel="500 XP"
+              min={0} max={xpMax} leftLabel="0 XP" rightLabel={`${xpMax} XP`}
               tooltip="The XP this shape gives when it breaks, shared by everyone who damaged it, each by their share of the damage." />
           </Group>
         )}
@@ -548,8 +553,8 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
       case 'polyhedra': return (
         <Group title="Polyhedra" level={3}>
           <SRow label="Polyhedra Chance" value={cfg.polyhedraChance} onChange={v => updateSpawnCfg({ polyhedraChance: Math.round(v) })}
-            min={SHAPE_SPAWN_PLAN !== 0 ? 1 : 1000} max={SHAPE_SPAWN_PLAN !== 0 ? 1000000000 : 5000000} step={SHAPE_SPAWN_PLAN !== 0 ? 1 : 1000} display={`1/${cfg.polyhedraChance.toLocaleString()}`} leftLabel="Common" rightLabel="Ultra Rare"
-            tooltip={cfg.plan ? "1 in N: each shape born here has a 1 in N chance to be one of the polyhedra that are on instead. A higher N makes them rarer." : "1 in N: each time this area spawns food there is a 1 in N chance that one of the polyhedra that are on appears. A higher N makes them rarer."} />
+            min={SHAPE_SPAWN_PLAN !== 0 ? (SMALL_FIX.G1293 !== 0 ? 0 : 1) : 1000} max={SHAPE_SPAWN_PLAN !== 0 ? 1000000000 : 5000000} step={SHAPE_SPAWN_PLAN !== 0 ? 1 : 1000} display={SMALL_FIX.G1293 !== 0 && SHAPE_SPAWN_PLAN !== 0 && !(cfg.polyhedraChance > 0) ? 'Off' : `1/${cfg.polyhedraChance.toLocaleString()}`} leftLabel="Common" rightLabel="Ultra Rare"
+            tooltip={cfg.plan ? (SMALL_FIX.G1293 !== 0 && SHAPE_SPAWN_PLAN !== 0 ? "1 in N: each shape born here has a 1 in N chance to be one of the polyhedra that are on instead. A higher N makes them rarer. 0 turns them off." : "1 in N: each shape born here has a 1 in N chance to be one of the polyhedra that are on instead. A higher N makes them rarer.") : "1 in N: each time this area spawns food there is a 1 in N chance that one of the polyhedra that are on appears. A higher N makes them rarer."} />
         </Group>
       );
     }

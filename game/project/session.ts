@@ -57,6 +57,7 @@ export class ProjectSession {
   private seq = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private uncaptured = 0;
   private firstPokeAt = 0;
   private savedHash: string | null = null;
   private lastHead: StoreHead | null = null;
@@ -119,8 +120,9 @@ export class ProjectSession {
   }
 
   private captureBeforeMatch(): void {
-    if (!SMALL_FIX.R784 || !this.timer || !this.view.ready || this.logic.projectCaptureBlocked()) return;
-    clearTimeout(this.timer); this.timer = null;
+    const queued = SMALL_FIX.G1029 !== 0 && this.uncaptured > 0;
+    if (!SMALL_FIX.R784 || (!this.timer && !queued) || !this.view.ready || this.logic.projectCaptureBlocked()) return;
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const eng = this.logic.projectCapture();
     const { library, ...rest } = eng;
     const held = { engine: { ...structuredClone(rest), library } as typeof eng, panels: structuredClone(this.panels.capture()), canvasKey: this.logic.projectCanvasKey };
@@ -130,7 +132,10 @@ export class ProjectSession {
 
   flush(strict = false): Promise<boolean> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    const p = this.queue.then(() => this.write(strict)).catch(e => { console.error('[project] autosave failed', e); return false; });
+    let counted = SMALL_FIX.G1029 !== 0;
+    if (counted) this.uncaptured++;
+    const drop = (): void => { if (counted) { counted = false; this.uncaptured--; } };
+    const p = this.queue.then(() => { drop(); return this.write(strict); }).catch(e => { drop(); console.error('[project] autosave failed', e); return false; });
     this.queue = p;
     return p;
   }
@@ -403,7 +408,10 @@ export class ProjectSession {
           versions: [...(prior?.versions ?? []), version].slice(-VERSIONS_KEPT),
           readOnly: false,
         };
-        const put = () => this.store!.putItem(item, [{ sha: version.sha, bytes: packed.bytes, size: packed.bytes.length, enc: 'raw' }], true);
+        const put = async () => {
+          if (SMALL_FIX.G1089 !== 0 && !asNew) { const p2 = await this.store!.getItem(item.id); item.versions = [...(p2?.versions ?? []), version].slice(-VERSIONS_KEPT); }
+          return this.store!.putItem(item, [{ sha: version.sha, bytes: packed.bytes, size: packed.bytes.length, enc: 'raw' }], true);
+        };
         if (SMALL_FIX.R781) await this.withRoom(put); else await put();
         this.savedHash = packed.contentHash;
         this.view.readOnly = false;

@@ -1672,6 +1672,18 @@
       .k-titled:not(.k-group .k-group) > .k-fold > .k-fold-in > .k-group-main > .k-group:first-child,
       .k-titled:not(.k-group .k-group) > .k-group-main > .k-card-body > .k-group:first-child,
       .k-titled:not(.k-group .k-group) > .k-fold > .k-fold-in > .k-group-main > .k-card-body > .k-group:first-child { border-top: 0; }
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > .k-group:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > .k-group:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > :first-child > .k-group:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > :first-child > :first-child > .k-group:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > :first-child > :first-child > :first-child > .k-group:first-child { border-top: 0; }
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > .k-divider:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > .k-divider:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > :first-child > .k-divider:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > :first-child > :first-child > .k-divider:first-child,
+      :root.k-sl950 :is(.k-group-main, .k-group-body, .k-card-body) > :first-child > :first-child > :first-child > :first-child > .k-divider:first-child { display: none; }
+      :root.k-sl950 .k-titled:not(.k-group .k-group) > .k-group-body:has(> .k-group:first-child, > :first-child > .k-group:first-child, > :first-child > :first-child > .k-group:first-child, > :first-child > :first-child > :first-child > .k-group:first-child, > :first-child > :first-child > :first-child > :first-child > .k-group:first-child),
+      :root.k-sl950 .k-titled:not(.k-group .k-group) > .k-fold > .k-fold-in > .k-group-body:has(> .k-group:first-child, > :first-child > .k-group:first-child, > :first-child > :first-child > .k-group:first-child, > :first-child > :first-child > :first-child > .k-group:first-child, > :first-child > :first-child > :first-child > :first-child > .k-group:first-child) { padding-top: 2px; }
       .k-group-body > :not([hidden]):not(.hidden) ~ :not([hidden]):not(.hidden),
       .k-swap-rows > :not([hidden]):not(.hidden) ~ :not([hidden]):not(.hidden) { margin-top: 12px; }
       .k-stack > :not([hidden]) ~ :not([hidden]) { margin-top: 8px; }
@@ -2983,8 +2995,7 @@
         :root:not(.no-glass) :is(.k-backdrop, .modal-scrim, .k-glass) :is(.k-lib-side, .k-rd-side, .k-play-side, .k-play-narrow-top, .k-ev-side) { background: var(--k-pop-side-ink); }
         :root:not(.no-glass) :is(.k-backdrop, .modal-scrim, .k-glass) :is(.k-play-main, .k-play-details, .k-pop-pane, .k-pop-foot) { background: transparent; }
       }
-
-      :root.ui-classic {
+      :root.ui-classic, :root.ui-classic [data-kc-own] {
         --kc-grey-dk: var(--kc-bar);
         --kc-grey-hi: color-mix(in srgb, var(--kc-grey), white 14.5%);
         --kc-grey-lo: color-mix(in srgb, var(--kc-grey), var(--kc-ink) 30%);
@@ -3713,7 +3724,7 @@
       :root.ui-classic :is(.k-drop.k-drop-start, .k-drop.k-drop-leave) { -webkit-mask-size: 100% 0%; mask-size: 100% 0%; }
       :root.ui-classic .k-drop.k-drop-busy { pointer-events: auto; }
       @media (prefers-reduced-motion: reduce) { :root.ui-classic .k-drop { transition: none; } }
-      :root.ui-classic {
+      :root.ui-classic, :root.ui-classic [data-kc-own] {
         --kc-lit: color-mix(in srgb, var(--kc-grey), var(--kc-white) 24%);
         --kc-well: color-mix(in srgb, var(--kc-grey), var(--kc-ink) 9%);
       }
@@ -3964,14 +3975,14 @@
       :root.ui-classic .k-cp-hue-mark { width: 6px; height: 100%; border-radius: 0; border: 1.5px solid var(--kc-ink); background: var(--k-cp-hue); box-shadow: none !important; }
       :root.ui-classic .k-cp .k-text-in { border-radius: 0; }
       :root.ui-classic .k-cp .k-text-in { margin-top: 6px; }
-      :root.ui-classic { --k-lib-card-bg: var(--kc-bar); --k-pop-foot-ink: var(--kc-bar); }
+      :root.ui-classic, :root.ui-classic [data-kc-own] { --k-lib-card-bg: var(--kc-bar); --k-pop-foot-ink: var(--kc-bar); }
       :root.ui-classic :is(.k-modal-foot, .k-hub-foot, .k-play-details-foot, .k-pop-foot > .k-bar) { background: var(--kc-bar); }
       :root.ui-classic :is(.k-lib-facts, .k-lib-lockline) { display: none; }
       .k-bf-grid { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); align-items: start; }
       .k-bf-tile { flex-direction: column; align-items: stretch; gap: 2px; cursor: default; }
       .k-bf-head { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: var(--cur-pointer); }
       :root.ui-classic .k-mm-card.k-mm-card-in { animation: none; opacity: 1; }
-      :root.ui-classic {
+      :root.ui-classic, :root.ui-classic [data-kc-own] {
         --skel-a: color-mix(in srgb, var(--kc-ink) 26%, transparent);
         --skel-b: color-mix(in srgb, var(--kc-ink) 14%, transparent);
         --shimmer-a: var(--skel-a);
@@ -4163,7 +4174,7 @@
               d.close();
               var p = v && v.plan;
               if (p && v.page === page && Math.abs((v.dpr || 1) - dpr) < 0.01 && Math.max(vw / (p.vpW || vw), vh / (p.vpH || vh)) <= 1.35) {
-                show(p, { light: URL.createObjectURL(v.light), dark: URL.createObjectURL(v.dark) }, null, 'spare');
+                if (!boot.cancelled) show(p, { light: URL.createObjectURL(v.light), dark: URL.createObjectURL(v.dark) }, null, 'spare');
               } else premade();
             };
           } catch (e) { d.close(); premade(); }

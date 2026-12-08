@@ -1,4 +1,5 @@
 import type { MapState } from '@/types';
+import { SMALL_FIX } from './smallFixSwitch';
 
 export interface ExactNavGrid {
   R: number;
@@ -563,6 +564,8 @@ function finishDoors(g: ExactNavGrid): void {
 }
 
 let _bfsQ: Int32Array = new Int32Array(0);
+let _doorAt: Int32Array = new Int32Array(0);
+let _doorStamp = 0;
 
 function labelComponents(g: ExactNavGrid): void {
   const { F, FY, open, comp } = g;
@@ -570,6 +573,13 @@ function labelComponents(g: ExactNavGrid): void {
   comp.fill(0);
   if (_bfsQ.length < total) _bfsQ = new Int32Array(total);
   const q = _bfsQ;
+  const _dm = SMALL_FIX.SPD521 !== 0;
+  if (_dm) {
+    if (_doorAt.length < total) { _doorAt = new Int32Array(total); _doorStamp = 0; }
+    _doorStamp++;
+    for (let d = 0; d < g.portalA.length; d++) { _doorAt[g.portalA[d]] = _doorStamp; _doorAt[g.portalB[d]] = _doorStamp; }
+  }
+  const _ds = _doorStamp;
   let next = 1;
   for (let s = 0; s < total; s++) {
     if (!open[s] || comp[s] !== 0) continue;
@@ -584,7 +594,7 @@ function labelComponents(g: ExactNavGrid): void {
       if (cx - 1 >= 0) { const ni = cur - FY; if (open[ni] && comp[ni] === 0) { comp[ni] = id; q[qt++] = ni; } }
       if (cy + 1 < FY) { const ni = cur + 1; if (open[ni] && comp[ni] === 0) { comp[ni] = id; q[qt++] = ni; } }
       if (cy - 1 >= 0) { const ni = cur - 1; if (open[ni] && comp[ni] === 0) { comp[ni] = id; q[qt++] = ni; } }
-      const doors = g.portalByCell.get(cur);
+      const doors = _dm && _doorAt[cur] !== _ds ? undefined : g.portalByCell.get(cur);
       if (doors) {
         for (let k = 0; k < doors.length; k++) {
           const d = doors[k];
@@ -595,3 +605,4 @@ function labelComponents(g: ExactNavGrid): void {
     }
   }
 }
+export const MC_NAVEXACT_MODULE = { name: 'NavExact', get: (): unknown => [_nowMs], set: (v: unknown): void => { _nowMs = (v as number[])[0]; } };

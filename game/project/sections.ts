@@ -4,7 +4,7 @@ import { sanitizeImport, clampShapeSpawnLimits } from '../ValueClamp';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { LEVEL_LIMIT } from '../levelLimit';
 import { GAME_MODE_TITLES } from '../gameModeTitles';
-import { MAX_ARENA_TANKS } from '../../types';
+import { MAX_ARENA_TANKS, isFfaStyleMode } from '../../types';
 import { CMD_ROOM_MAX } from '../chatCommands';
 import { clampTankDebuffs } from '../tankDebuffs';
 import { clampBotFeel } from '../humanFeel';
@@ -20,7 +20,9 @@ import FROZEN_ENEMIES_V2 from './defaults.enemies.v2.json';
 import { ALL_MODES } from '../allModesSwitch';
 import { SHAPE_SPAWN_PLAN } from '../shapesSwitch';
 import { cleanMapPool } from '../mapPool';
+import { cleanTeamRules, cleanSquads } from '../teamRules';
 import { cutName } from './hubNaming';
+import { MODE_WORLDS, isWorldId } from '../modeWorlds';
 
 export type SectionId = 'canvas' | 'world' | 'mode' | 'enemies' | 'library' | 'editor' | 'panels';
 export const SECTION_IDS: readonly SectionId[] = ['canvas', 'world', 'mode', 'enemies', 'library', 'editor', 'panels'];
@@ -315,7 +317,8 @@ function modeLimits(m: Record<string, unknown>, fresh: Record<string, unknown>):
   const g = m.gameModeConfig;
   if (isObj(g)) {
     if (typeof g.mode !== 'string' || !Object.prototype.hasOwnProperty.call(GAME_MODE_TITLES, g.mode)) g.mode = (fresh.gameModeConfig as Record<string, unknown>).mode;
-    limitNum(g, 'teams', 2, 4, true);
+    const _one107 = SMALL_FIX.CH107 !== 0 && isWorldId(g.world) && MODE_WORLDS[g.world].teams === 1 && MODE_WORLDS[g.world].mode === g.mode;
+    limitNum(g, 'teams', _one107 ? 1 : 2, 4, true);
     limitNum(g, 'playerTeam', 1, 4, true);
     limitNum(g, 'levelCap', 1, SMALL_FIX.R994 !== 0 ? LEVEL_LIMIT : 1000, true);
     limitNum(g, 'maxTanksAlive', 1, CMD_ROOM_MAX, true);
@@ -326,6 +329,9 @@ function modeLimits(m: Record<string, unknown>, fresh: Record<string, unknown>):
     limitNum(g, 'botPortalRethinkS', 0, 600, false);
     limitNum(g, 'botPortalRestMin', 0.5, 60, false);
     if (g.mapPool !== undefined) { const p = cleanMapPool(g.mapPool); if (p) g.mapPool = p; else delete g.mapPool; }
+    if (g.teamRules !== undefined) { const t = cleanTeamRules(g.teamRules); if (t) g.teamRules = t; else delete g.teamRules; }
+    if (g.squads !== undefined) { const q = cleanSquads(g.squads); if (q) g.squads = q; else delete g.squads; }
+    if (g.playsAs !== undefined && !(g.mode === 'scripted' && typeof g.playsAs === 'string' && isFfaStyleMode(g.playsAs as Parameters<typeof isFfaStyleMode>[0]))) delete g.playsAs;
     if (g.stopChances !== undefined) {
       if (Array.isArray(g.stopChances)) g.stopChances = g.stopChances.slice(0, 4).map((v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0));
       else delete g.stopChances;

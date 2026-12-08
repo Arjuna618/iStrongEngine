@@ -192,6 +192,13 @@ export class SolidEdit {
     if (this.undos.length > SOLID_HISTORY_MAX) {
       let i = 0;
       if (SMALL_FIX.G947 !== 0) while (i < this.undos.length - 1 && this.undos[i].kind === 'load' && (this.undos[i] as LoadStep).before.dirty) i++;
+      if (SMALL_FIX.R1045 !== 0 && SMALL_FIX.G947 !== 0 && i > 0) {
+        if (i === this.undos.length - 1) { this.redos.length = 0; return; }
+        const L = this.undos[i - 1] as LoadStep, s = this.undos[i];
+        if (s.kind === 'move') { const o = s.corner * 3; if (o + 2 < L.after.verts.length) { L.after.verts[o] = s.to[0]; L.after.verts[o + 1] = s.to[1]; L.after.verts[o + 2] = s.to[2]; orientInPlace(L.after.verts, L.after.faces); } }
+        else if (s.kind === 'shape') { if (s.to.length === L.after.verts.length) { L.after.verts = s.to.slice(); orientInPlace(L.after.verts, L.after.faces); } }
+        else L.after = s.after;
+      }
       this.undos.splice(i, 1);
     }
     this.redos.length = 0;

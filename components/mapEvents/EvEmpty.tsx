@@ -1,5 +1,6 @@
 import React from 'react';
 import { emptyArt } from '../kit/kit';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import type { AppIcon } from '../ui/icons';
 
 export interface EmptyHint { label: string; onClick?: () => void }
@@ -20,5 +21,7 @@ export const EvEmpty: React.FC<{ icon: AppIcon; name: string; hints?: readonly E
 );
 
 export function pressDoor(box: React.RefObject<HTMLElement | null>): void {
-  box.current?.querySelector('button')?.click();
+  const b = box.current?.querySelector('button');
+  if (SMALL_FIX.G1124 !== 0) b?.focus({ preventScroll: true });
+  b?.click();
 }

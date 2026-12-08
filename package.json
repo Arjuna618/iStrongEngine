@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/generate-data-manifest.mjs && node scripts/mapPictures.mjs && node scripts/thirdPartyNotices.mjs && vite build && node scripts/stripMediaMeta.mjs dist",
+    "build": "node scripts/generate-data-manifest.mjs && node scripts/mapPictures.mjs && node scripts/thirdPartyNotices.mjs && vite build && node scripts/stripMediaMeta.mjs dist && node scripts/dropLooseData.mjs dist",
     "preview": "vite preview"
   },
   "dependencies": {

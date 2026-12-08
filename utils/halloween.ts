@@ -1,7 +1,7 @@
 import type { OtherDesign, OtherPart, HalloweenLookConfig } from '../types';
 import { otherDrawList, otherReach, type OtherDrawList } from './otherDraw';
 import { drawnOpacity, SEEN } from './seenRule';
-
+import { SMALL_FIX } from '../game/smallFixSwitch';
 try { for (const k of ['istrong_halloween_mode', 'istrong_halloween_eyes', 'istrong_halloween_pumpkins']) localStorage.removeItem(k); } catch { }
 
 export const HALLOWEEN_FULL: Readonly<HalloweenLookConfig> = Object.freeze({ eyes: true, pumpkins: true });
@@ -185,7 +185,7 @@ export const EYE_STRIDE = 13;
 const E_WX = 0, E_WY = 1, E_HW = 2, E_HH = 3, E_SALT = 4;
 export const E_X = 5, E_Y = 6, E_UNIT = 7, E_TURN = 8, E_AIM = 9, E_STAMP = 10;
 const E_DX = 11, E_DY = 12;
-export interface EyeWall { x: number; y: number; halfW: number; halfH: number; type: number; active: boolean; noEye?: boolean; lookDx?: number; lookDy?: number; }
+export interface EyeWall { x: number; y: number; halfW: number; halfH: number; type: number; active: boolean; noEye?: boolean; lookDx?: number; lookDy?: number; look?: object | null; }
 export interface EyeTable {
   t: Float64Array;
   n: number;
@@ -262,13 +262,14 @@ function _followWall(t: Float64Array, o: number, w: EyeWall): boolean {
 }
 
 export interface EyeWorld {
-  state: { isTestMode: boolean; paused: boolean; enemyTanks: readonly { active: boolean; isDying: boolean; position: { x: number; y: number }; invisEnabled?: boolean; invisAlpha: number; viewAlpha?: number }[] };
+  state: { isTestMode: boolean; paused: boolean; enemyTanks: readonly { active: boolean; isDying: boolean; position: { x: number; y: number }; invisEnabled?: boolean; invisAlpha: number; viewAlpha?: number; size?: number }[] };
   tankPos: { x: number; y: number };
   tankDying: boolean;
 }
 export interface EyeTargets { x: Float64Array; y: Float64Array; n: number; }
 export function makeEyeTargets(): EyeTargets { return { x: new Float64Array(64), y: new Float64Array(64), n: 0 }; }
-export function collectEyeTargets(world: EyeWorld, out: EyeTargets): void {
+export type EyeDarkFn = (x: number, y: number, r: number) => boolean;
+export function collectEyeTargets(world: EyeWorld, out: EyeTargets, dark: EyeDarkFn | null = null): void {
   const enemies = world.state.enemyTanks;
   if (out.x.length < enemies.length + 1) { out.x = new Float64Array(enemies.length + 65); out.y = new Float64Array(enemies.length + 65); }
   let n = 0;
@@ -276,13 +277,14 @@ export function collectEyeTargets(world: EyeWorld, out: EyeTargets): void {
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
     if (!e.active || e.isDying || !(drawnOpacity(e) > SEEN.ACQUIRE)) continue;
+    if (dark !== null && dark(e.position.x, e.position.y, (e.size || 0) * 0.5)) continue;
     out.x[n] = e.position.x; out.y[n] = e.position.y; n++;
   }
   out.n = n;
 }
 
 export const EYE_REST = 0, EYE_HOLD = 1, EYE_LIVE = 2;
-export function beginEyeFrame(eyes: EyeTable, world: EyeWorld, gameMs: number, targets: EyeTargets): void {
+export function beginEyeFrame(eyes: EyeTable, world: EyeWorld, gameMs: number, targets: EyeTargets, dark: EyeDarkFn | null = null): void {
   if (!world.state.isTestMode) {
     if (eyes.mode !== EYE_REST) eyes.frame += 2;
     eyes.mode = EYE_REST; eyes.maxStep = -1; eyes.lastMs = -1; targets.n = 0; return;
@@ -294,7 +296,7 @@ export function beginEyeFrame(eyes: EyeTable, world: EyeWorld, gameMs: number, t
   eyes.mode = EYE_LIVE;
   eyes.maxStep = EYE_TURN_RATE * dt;
   eyes.frame++;
-  collectEyeTargets(world, targets);
+  collectEyeTargets(world, targets, dark);
 }
 
 export function aimEye(eyes: EyeTable, o: number, targets: EyeTargets): void {
@@ -318,6 +320,7 @@ export function aimEye(eyes: EyeTable, o: number, targets: EyeTargets): void {
 
 export function eyeRowToDraw(eyes: EyeTable, i: number, w: EyeWall, plainType: number, vl: number, vr: number, vt: number, vb: number, targets: EyeTargets): number {
   if (!w.active || w.type !== plainType || i >= eyes.n || w.noEye === true) return -1;
+  if (SMALL_FIX.CH079 !== 0 && w.look) return -1;
   const o = i * EYE_STRIDE; const t = eyes.t;
   if (t[o + E_WX] !== w.x || t[o + E_WY] !== w.y) _followWall(t, o, w);
   const unit = t[o + E_UNIT];
@@ -375,14 +378,22 @@ export function pushEyes(gl: GeomPusher, eyes: EyeTable, walls: readonly EyeWall
 }
 const _veilRgb = new Float64Array(3);
 export function pushEyeVeils(gl: GeomPusher, eyes: EyeTable, wr: number, wg: number, wb: number, alpha: number,
-    rowRgb: ((row: number, out: Float64Array) => void) | null = null): number {
+    rowRgb: ((row: number, out: Float64Array) => void) | null = null,
+    rowAlpha: ((row: number) => number) | null = null, pass: 0 | 1 | 2 = 0): number {
   const look = eyes.look; if (look === null || look.eyeList === null || !(alpha < 1)) return 0;
   const body = look.eyeList.items[0]; const t = eyes.t; const veil = 1 - alpha;
+  let n = 0;
   for (let k = 0; k < eyes.drawnN; k++) {
     const o = eyes.drawn[k]; const R = body.part.radius * t[o + E_UNIT];
+    const row = (o / EYE_STRIDE) | 0;
+    const aw = pass !== 0 && rowAlpha !== null ? Math.min(1, Math.max(0, rowAlpha(row))) : 1;
+    if (pass === 1) {
+      if (aw < 1) { gl.pushGeomInstance(HW_VEIL, t[o + E_X], t[o + E_Y], t[o + E_TURN] + body.rot, R, R, 0, 0, 0, 0, 0.0, 1.0, veil * (1 - aw)); n++; }
+      continue;
+    }
     let r = wr, g = wg, b = wb;
-    if (rowRgb !== null) { rowRgb((o / EYE_STRIDE) | 0, _veilRgb); r = _veilRgb[0]; g = _veilRgb[1]; b = _veilRgb[2]; }
-    gl.pushGeomInstance(HW_VEIL, t[o + E_X], t[o + E_Y], t[o + E_TURN] + body.rot, R, R, r, g, b, 0, 0.0, 1.0, veil);
+    if (rowRgb !== null) { rowRgb(row, _veilRgb); r = _veilRgb[0]; g = _veilRgb[1]; b = _veilRgb[2]; }
+    gl.pushGeomInstance(HW_VEIL, t[o + E_X], t[o + E_Y], t[o + E_TURN] + body.rot, R, R, r * aw, g * aw, b * aw, 0, 0.0, 1.0, veil);
   }
-  return eyes.drawnN;
+  return pass === 1 ? n : eyes.drawnN;
 }

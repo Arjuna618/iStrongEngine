@@ -3,7 +3,8 @@ import { buildPresetWorld } from '../../game/mapEvents/presets/index';
 import { createDefaultMapConfig } from '../../types';
 import type { GameModeFile, LibraryItem, MapConfig } from '../../types';
 import { aspectOfConfig, cardAreaLayout, MAP_LIB_BUILD_SEED, type MapCard } from './mapCatalog';
-import { writeWorldMap, worldWritesMap, type WorldId } from '../../game/modeWorlds';
+import { writeWorldMap, worldWritesMap, MODE_WORLDS, type WorldId } from '../../game/modeWorlds';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { buildPortalWorld, type PortalModeId } from '../../game/portalModes';
 
 export function modeCardEntries(): readonly PlayModeEntry[] {
@@ -24,10 +25,12 @@ export function modeCardConfig(preset: string): MapConfig | null {
 export function worldCardConfig(world: WorldId): MapConfig {
   let c = _kept.get('world:' + world);
   if (!c) {
-    if (world === 'portal-2tdm' || world === 'portal-4tdm' || world === 'portal-maze-4tdm') c = { ...buildPortalWorld(world as PortalModeId, 1, MAP_LIB_BUILD_SEED).areas[0].mapConfig, seed: MAP_LIB_BUILD_SEED };
+    const _wm = (MODE_WORLDS[world] as { mode?: string } | undefined)?.mode;
+    const pw = SMALL_FIX.G1020 !== 0 && (_wm === 'portal-2tdm' || _wm === 'portal-4tdm' || _wm === 'portal-maze-4tdm') ? _wm : world;
+    if (pw === 'portal-2tdm' || pw === 'portal-4tdm' || pw === 'portal-maze-4tdm') c = { ...buildPortalWorld(pw as PortalModeId, 1, MAP_LIB_BUILD_SEED).areas[0].mapConfig, seed: MAP_LIB_BUILD_SEED };
     else {
       const m: MapConfig = { ...createDefaultMapConfig(), seed: MAP_LIB_BUILD_SEED };
-      if (worldWritesMap(world)) writeWorldMap(m, world, false, MODE_TEAMS[world] ?? 2);
+      if (worldWritesMap(world)) writeWorldMap(m, world, false, MODE_TEAMS[world] ?? (SMALL_FIX.G1021 !== 0 ? (MODE_WORLDS[world] as { teams?: number } | undefined)?.teams : undefined) ?? 2);
       else { m.enableMaze = false; m.enableRocks = true; m.gridCells = 32; m.mapScale = 7; m.rockPattern = 'random'; m.rockDensity = 450; m.rockSizeVariation = 100; }
       c = m;
     }

@@ -87,7 +87,7 @@ const FormCard: React.FC<{ type: EntityType; ti: number; fi: number; ctx: EvCtx 
                 <div className="k-ev-card-row">
                   <div className="k-ev-card-head">
                     <div className="k-ev-card-pick"><ThingField value={c.word} ctx={ctx} onChange={w => put('tank', { list: list!.map((x, k) => (k === j ? { ...x, word: w } : x)), when: when() })} /></div>
-                    <NumberBox className="k-field k-ev-num" value={c.weight} step={0.1} min={0} title="Its share" onChange={e => { const n = num(e.target.value); if (n !== undefined) put('tank', { list: list!.map((x, k) => (k === j ? { ...x, weight: n } : x)), when: when() }); }} />
+                    <NumberBox keepText className="k-field k-ev-num" value={c.weight} step={0.1} min={0} title="Its share" onChange={e => { const n = num(e.target.value); if (n !== undefined) put('tank', { list: list!.map((x, k) => (k === j ? { ...x, weight: n } : x)), when: when() }); }} />
                     <IconButton size="sm" label="Take it off" disabled={list!.length < 2} onClick={() => put('tank', { list: list!.filter((_, k) => k !== j), when: when() })}><Trash2 size={13} /></IconButton>
                   </div>
                 </div>
@@ -131,7 +131,7 @@ const FormCard: React.FC<{ type: EntityType; ti: number; fi: number; ctx: EvCtx 
             <LongList estimate={56} count={form.evolve?.length ?? 0} rowKey={j => String(form.evolve![j].id)} renderRow={j => { const ev = form.evolve![j]; return (
                 <div className="k-ev-card-row">
                   <div className="k-ev-card-head">
-                    <NumberBox className="k-field k-ev-num" value={ev.wave} min={1} title="At Wave" onChange={e => { const n = num(e.target.value); if (n !== undefined) ctx.commit(d => setAt(d, [...path, 'evolve', j, 'wave'], n)); }} />
+                    <NumberBox keepText className="k-field k-ev-num" value={ev.wave} min={1} title="At Wave" onChange={e => { const n = num(e.target.value); if (n !== undefined) ctx.commit(d => setAt(d, [...path, 'evolve', j, 'wave'], n)); }} />
                     <div className="k-ev-card-pick"><TankField value={ev.tank} ctx={ctx} onChange={w => ctx.commit(d => setAt(d, [...path, 'evolve', j, 'tank'], w))} /></div>
                     <IconButton size="sm" label="Remove" onClick={() => ctx.commit(d => removeAt(d, [...path, 'evolve'], j))}><Trash2 size={13} /></IconButton>
                   </div>
@@ -155,7 +155,8 @@ export const EntityTypePage: React.FC<{ type: EntityType; ti: number; ctx: EvCtx
   const first = type.forms[0];
   const second = type.forms[1];
   const becomes = !!first?.onDeath && first.onDeath.to !== 'none';
-  const bothWays = !!second?.onDeath;
+  const bothWays = SMALL_FIX.G1055 !== 0 ? !!first && second?.onDeath?.to === first.id : !!second?.onDeath;
+  const shapeBody = SMALL_FIX.R1128 !== 0 && typeIsShapeBody(type);
   return (
     <div className="k-ev-page">
       <div className="k-ev-detail-head"><span className="k-ev-detail-title">{type.name}</span></div>
@@ -163,8 +164,8 @@ export const EntityTypePage: React.FC<{ type: EntityType; ti: number; ctx: EvCtx
         <FieldRow stacked label="Name" help="What it is called in every list and menu of this map."><TextField maxLength={TEXT_LIMITS.NAME} value={type.name} onChange={v => put('name', v)} /></FieldRow>
         <SelectRow label="Side" help="The side it fights for." value={type.side.team} options={TEAM_OPTIONS} onChange={v => put('side', { ...type.side, team: v })} />
         <SelectRow label="Stands With" help="With The Bosses: a side's boss class, whom others of that class never hurt." value={type.side.camp ?? 'none'} options={CAMP_OPTIONS} onChange={v => put('side', { ...type.side, camp: v })} />
-        <SelectRow label="Mind" help="Thinks For Itself: as any bot. Follows Its Order: walks by How It Moves and shoots the nearest hostile in sight. None: it does nothing." value={type.brain ?? 'full'} options={[{ value: 'full', label: 'Thinks For Itself' }, { value: 'order', label: 'Follows Its Order' }, { value: 'none', label: 'None' }]} onChange={v => put('brain', v)} />
-        <ToggleRow label="Counts As A Boss" help="In kill counts and in how others decide to hunt it." checked={!!type.bossTier} onChange={v => put('bossTier', v || undefined)} />
+        <Reveal when={!shapeBody}><SelectRow label="Mind" help="Thinks For Itself: as any bot. Follows Its Order: walks by How It Moves and shoots the nearest hostile in sight. None: it does nothing." value={type.brain ?? 'full'} options={[{ value: 'full', label: 'Thinks For Itself' }, { value: 'order', label: 'Follows Its Order' }, { value: 'none', label: 'None' }]} onChange={v => put('brain', v)} /></Reveal>
+        <Reveal when={!shapeBody}><ToggleRow label="Counts As A Boss" help="In kill counts and in how others decide to hunt it." checked={!!type.bossTier} onChange={v => put('bossTier', v || undefined)} /></Reveal>
         <FieldRow stacked label="Names" help="One is drawn at its birth and kept through a Change Tank. Leave it empty: no name of its own.">
           <ListText key={type.id} on={SMALL_FIX.G782 !== 0} canon={v => v.split(',').map(s => s.trim()).filter(Boolean).join(', ')} value={(type.names ?? []).join(', ')} onChange={v => { const l = v.split(',').map(s => s.trim()).filter(Boolean); put('names', l.length ? l : undefined); }} />
         </FieldRow>
@@ -181,25 +182,25 @@ export const EntityTypePage: React.FC<{ type: EntityType; ti: number; ctx: EvCtx
       <Group title="How It Acts" foldKey="type-acts" collapsible defaultOpen={false}>
         <ToggleRow label="Stands Still" help="On: it stays where it was placed. Off: it walks by its order or its mind." checked={type.stands !== false && type.stands !== undefined ? true : type.stands === undefined ? true : false} onChange={v => put('stands', v)} />
         <ToggleRow label="Can Die" help="Off: nothing can kill it." checked={type.canDie !== false} onChange={v => put('canDie', v)} />
-        <ToggleRow label="Can Stand In A Wall" help="On: walls do not push it out, so it can stand half inside one and is drawn under it, as a door's button." checked={type.inWalls === true} onChange={v => put('inWalls', v)} />   { }
+        <Reveal when={!shapeBody}><ToggleRow label="Can Stand In A Wall" help="On: walls do not push it out, so it can stand half inside one and is drawn under it, as a door's button." checked={type.inWalls === true} onChange={v => put('inWalls', v)} /></Reveal>   { }
         <ToggleRow label="Seen By Bots" help="Off: bots act as if it were not there." checked={type.seenByBots !== false} onChange={v => put('seenByBots', v)} />
-        <ToggleRow label="Can Be Healed" help="Off: healing does nothing to it." checked={type.canBeHealed !== false} onChange={v => put('canBeHealed', v)} />
+        <Reveal when={!shapeBody}><ToggleRow label="Can Be Healed" help="Off: healing does nothing to it." checked={type.canBeHealed !== false} onChange={v => put('canBeHealed', v)} /></Reveal>
         <ToggleRow label="Crashers Ignore It" help="On: crashers never go for it." checked={!!type.crashersIgnore} onChange={v => put('crashersIgnore', v || undefined)} />
-        <ToggleRow label="Can Be Controlled" help="On: a player of its side can press F to take it over: the mouse aims it, the trigger fires it and the movement keys move it if it can move. F again gives it back." checked={type.control !== undefined} onChange={v => put('control', v ? { word: 'dominator' } : undefined)} />
-        <Reveal when={type.control !== undefined}>{() => <FieldRow stacked label="Its Word In The Lines" help="What the lines call it: You are now controlling the dominator."><TextField value={type.control?.word ?? ''} onChange={v => put('control', { word: v || undefined })} /></FieldRow>}</Reveal>
-        <FieldRow label="Keeps Away From Portals" help="It never travels by a portal and keeps this much farther from every portal than a bot does, going round it. Empty: as every bot."><NumBox value={type.portalKeep} min={0} max={3000} placeholder="As A Bot" onChange={v => put('portalKeep', v)} /></FieldRow>
+        <Reveal when={!shapeBody}><ToggleRow label="Can Be Controlled" help="On: a player of its side can press F to take it over: the mouse aims it, the trigger fires it and the movement keys move it if it can move. F again gives it back." checked={type.control !== undefined} onChange={v => put('control', v ? { word: 'dominator' } : undefined)} /></Reveal>
+        <Reveal when={!shapeBody && type.control !== undefined}>{() => <FieldRow stacked label="Its Word In The Lines" help="What the lines call it: You are now controlling the dominator."><TextField value={type.control?.word ?? ''} onChange={v => put('control', { word: v || undefined })} /></FieldRow>}</Reveal>
+        <Reveal when={!shapeBody}><FieldRow label="Keeps Away From Portals" help="It never travels by a portal and keeps this much farther from every portal than a bot does, going round it. Empty: as every bot."><NumBox value={type.portalKeep} min={0} max={3000} placeholder="As A Bot" onChange={v => put('portalKeep', v)} /></FieldRow></Reveal>
         <Reveal when={SMALL_FIX.GH583 === 0 || typeIsShapeBody(type)}>
                 <ToggleRow label="Can Be Carried" help="On: a tank of another side takes it (by any hit, or by the blow that would kill it: Picked Up By) and it rides on that tank; it drops where its carrier dies. Off: hits hurt it." checked={type.carry !== undefined} onChange={v => put('carry', v ? {} : undefined)} />
         <Reveal when={type.carry !== undefined}>{() => <FieldRow stacked label="Line For Whoever Picks It Up" help="What the player reads when he picks it up. Empty: nothing."><TextField value={type.carry?.line ?? ''} onChange={v => put('carry', { ...type.carry, line: v || undefined })} /></FieldRow>}</Reveal>
         <Reveal when={SMALL_FIX.R941 !== 0 && type.carry !== undefined}>{() => <CarryRows type={type} put={put} />}</Reveal>
         </Reveal>
-        <SelectRow label="Pushed" help={SMALL_FIX.R965 !== 0 ? 'As Its File: its own weight (a Dominator, a Sanctuary, a Base Protector or the A.T.M.G. cannot be pushed). Can Be Pushed, or Cannot: no round and no tank moves it, only the admin tools do.' : 'As Its File: its own weight. Can Be Pushed, or Cannot.'} value={type.pushable === undefined ? 'file' : type.pushable ? 'yes' : 'no'} options={[{ value: 'file', label: 'As Its File' }, { value: 'yes', label: 'Can Be Pushed' }, { value: 'no', label: 'Cannot Be Pushed' }]} onChange={v => put('pushable', v === 'file' ? undefined : v === 'yes')} />
-        <Reveal when={SMALL_FIX.R965 !== 0}>{() => <ToggleRow label="Solid Body" help="On: no tank can sink into it, its own team's neither: touching it is like touching a wall. Off: tanks sink in a little as they touch it. A Dominator, a Sanctuary, a Base Protector and the A.T.M.G. are solid unless you turn it off." checked={type.solid ?? isFixedMapThing(first?.tank)} onChange={v => put('solid', v)} />}</Reveal>
+        <Reveal when={!shapeBody}><SelectRow label="Pushed" help={SMALL_FIX.R965 !== 0 ? 'As Its File: its own weight (a Dominator, a Sanctuary, a Base Protector or the A.T.M.G. cannot be pushed). Can Be Pushed, or Cannot: no round and no tank moves it, only the admin tools do.' : 'As Its File: its own weight. Can Be Pushed, or Cannot.'} value={type.pushable === undefined ? 'file' : type.pushable ? 'yes' : 'no'} options={[{ value: 'file', label: 'As Its File' }, { value: 'yes', label: 'Can Be Pushed' }, { value: 'no', label: 'Cannot Be Pushed' }]} onChange={v => put('pushable', v === 'file' ? undefined : v === 'yes')} /></Reveal>
+        <Reveal when={!shapeBody && SMALL_FIX.R965 !== 0}>{() => <ToggleRow label="Solid Body" help="On: no tank can sink into it, its own team's neither: touching it is like touching a wall. Off: tanks sink in a little as they touch it. A Dominator, a Sanctuary, a Base Protector and the A.T.M.G. are solid unless you turn it off." checked={type.solid ?? isFixedMapThing(first?.tank)} onChange={v => put('solid', v)} />}</Reveal>
         <SelectRow label="When A Tank Rams It" help="As A Tank: a ram hurts both as tanks do. As A Food Shape: as a shape is hit." value={type.contact ?? 'tank'} options={[{ value: 'tank', label: 'As A Tank' }, { value: 'shape', label: 'As A Food Shape' }]} onChange={v => put('contact', v)} />
-        <FieldRow stacked label="How It Moves" help="A walking order. Stands Where It Is: none."><OrderField value={type.order} path={['types', ti, 'order']} ctx={ctx} /></FieldRow>
-        <FieldRow label="Sight" help="How far it sees, in world units. Empty: its file's."><NumBox value={type.sight} min={0} placeholder="Its File's" onChange={v => put('sight', v)} /></FieldRow>
-        <FieldRow label="Health" help="How much health it has. Empty: its file's."><NumBox value={type.health} min={0} placeholder="Its File's" onChange={v => put('health', v)} /></FieldRow>
-        <FieldRow label="Level" help="The level it stands on. Empty: its file's."><NumBox value={type.level} min={0} placeholder="Its File's" onChange={v => put('level', v)} /></FieldRow>
+        <Reveal when={!shapeBody}><FieldRow stacked label="How It Moves" help="A walking order. Stands Where It Is: none."><OrderField value={type.order} path={['types', ti, 'order']} ctx={ctx} /></FieldRow></Reveal>
+        <Reveal when={!shapeBody}><FieldRow label="Sight" help="How far it sees, in world units. Empty: its file's."><NumBox value={type.sight} min={0} placeholder="Its File's" onChange={v => put('sight', v)} /></FieldRow></Reveal>
+        <Reveal when={!shapeBody}><FieldRow label="Health" help="How much health it has. Empty: its file's."><NumBox value={type.health} min={0} placeholder="Its File's" onChange={v => put('health', v)} /></FieldRow></Reveal>
+        <Reveal when={!shapeBody}><FieldRow label="Level" help="The level it stands on. Empty: its file's."><NumBox value={type.level} min={0} placeholder="Its File's" onChange={v => put('level', v)} /></FieldRow></Reveal>
       </Group>
       <Reveal when={typeIsShapeBody(type)}>{() => <ShapeSettingsCard type={type} ti={ti} ctx={ctx} />}</Reveal>
       <TouchRulesCard type={type} ti={ti} ctx={ctx} />

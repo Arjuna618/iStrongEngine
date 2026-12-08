@@ -3,6 +3,7 @@ import { GameLogic } from '../../game/GameLogic';
 import { INITIAL_GAME_STATE, type DataPackList, type LibraryItem, type FoodShapeDesign } from '../../types';
 import { DataRegistry } from '../../game/DataRegistry';
 import { WebGLBulletRenderer } from '../../game/WebGLRenderer';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { renderSceneFrame, renderSceneDone } from '../GameCanvas';
 import { setPhotoHide } from '../../game/photoMode';
 import { setPhotoGameTheme } from '../../utils/gameTheme';
@@ -101,7 +102,7 @@ function newLogic(view: SceneView): any {
   g.addTurretPresetBatch(L.turretPresets);
   g.addProjectileDesignBatch(L.projectileDesigns);
   for (const d of L.foodShapes) g.registerUserShapeDesign(d);
-  if (!gl && !glFailed) { gl = new WebGLBulletRenderer(); if (!gl.init()) { gl = null; glFailed = true; } }
+  if (!gl && (!glFailed || SMALL_FIX.R1051 !== 0)) { gl = new WebGLBulletRenderer(); if (!gl.init()) { gl = null; glFailed = true; } }
   g.webglRenderer = gl;
   return g;
 }
@@ -116,6 +117,7 @@ async function make(view: SceneView, spare: boolean, only?: string): Promise<{ p
     lastCategory = pick.category;
   }
   const g = newLogic(view);
+  if (SMALL_FIX.R1051 !== 0 && (gl === null || !gl.isEnabled())) throw new Error('the scene renderer cannot draw now');
   const vpDW = Math.round(view.vpW * view.dpr), vpDH = Math.round(view.vpH * view.dpr);
   const gen = makeScene(g, pick, sceneClock, { runMs: 900, stepMs }, realNow, Math.random, { vpW: vpDW, vpH: vpDH, hole: view.hole });
   let r = gen.next();
@@ -127,6 +129,7 @@ async function make(view: SceneView, spare: boolean, only?: string): Promise<{ p
   const made = r.value;
   if (made.stats.stepMs > 0) stepMs = stepMs > 0 ? stepMs * 0.6 + made.stats.stepMs * 0.4 : made.stats.stepMs;
   const { light, dark, plan } = draw(g, made.cam, view, pick);
+  if (SMALL_FIX.R1050 !== 0 && gl !== null) gl.releaseBuffer();
   renderSceneDone();
   try { g.exitTestMode?.(); } catch { }
   return { plan, canvasLight: light, canvasDark: dark, makeMs: realNow() - t0, pick };
@@ -199,6 +202,7 @@ async function spareSet(v: unknown): Promise<void> {
     tx.objectStore(STORE).put(v, SPARE_KEY);
     tx.oncomplete = () => { d.close(); res(); };
     tx.onerror = () => { d.close(); res(); };
+    if (SMALL_FIX.CH077 !== 0) tx.onabort = () => { d.close(); res(); };
   });
 }
 

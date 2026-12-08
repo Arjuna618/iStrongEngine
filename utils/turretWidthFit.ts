@@ -38,6 +38,25 @@ function _pxToStoredWidth(pxWidth: number, sizePx: number): number {
   return pxWidth * 50 / (sizePx * 0.96);
 }
 
+let _l1Src: readonly Turret[] | null = null;
+let _l1Corr = NaN;
+let _l1Out: readonly Turret[] = [];
+const _l1In: WidthFitInput = { pieces: [], activeSides: 3, snapEnabled: true, barrelSizePx: 0 };
+export function layer1FitScale(pieces: readonly Turret[], l1Sides: number, l1SideCorr: number, l1SizePx: number): number {
+  let scaled: readonly Turret[] = pieces;
+  if (l1SideCorr !== 1) {
+    if (_l1Src !== pieces || _l1Corr !== l1SideCorr) {
+      _l1Src = pieces; _l1Corr = l1SideCorr;
+      _l1Out = pieces.map((t) => t.turretType === 'auto' ? t
+        : { ...t, width: t.width * l1SideCorr, length: t.length * l1SideCorr, xOffset: t.xOffset * l1SideCorr, yOffset: t.yOffset * l1SideCorr });
+    }
+    scaled = _l1Out;
+  }
+  _l1In.pieces = scaled; _l1In.activeSides = l1Sides; _l1In.barrelSizePx = l1SizePx;
+  const r = computeWidthFitAdjustment(_l1In);
+  return l1SideCorr * (r ? r.kWidth : 1);
+}
+
 export function computeWidthFitAdjustment(input: WidthFitInput): WidthFitResult | null {
   if (!input.snapEnabled) return null;
   if (input.activeSides < 3) return null;

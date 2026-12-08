@@ -301,6 +301,7 @@ export const SkillPointRuns: React.FC<{ rule: GrowthSkillPointsRule; onChange: (
       const { rule: cur, onChange: set } = latest.current;
       const now = pointRunsOf(cur);
       if (now.some(x => x.id === r.id)) return;
+      if (SMALL_FIX.G1125 !== 0 && now.length >= GROWTH_LIMITS.RUNS_MAX) { showToast('info', 'The list holds as many skill point runs as it can.'); return; }
       const i = Math.min(at, now.length);
       set({ ...cur, runs: [...now.slice(0, i), r, ...now.slice(i)] });
     };

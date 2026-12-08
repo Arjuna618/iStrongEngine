@@ -1,5 +1,6 @@
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { pushUndoAction } from '../shell/undoActions';
+import { useSettingUndo } from '../kit/settingUndo';
 import { TEXT_LIMITS } from '../kit/textLimits';
 import { UNDO_ELSEWHERE } from './sameProjectUndo';
 import { toast } from '../ui/Toast';
@@ -36,6 +37,7 @@ interface Props {
   tankLibrary: LibraryItem[];
   logic?: GameLogic | null;
   placeKey?: string;
+  historyOwnsUndo?: boolean;
 }
 
 function withGroup(groups: readonly BossGroupConfig[], index: number, patch: Partial<BossGroupConfig>): BossGroupConfig[] {
@@ -66,10 +68,11 @@ const GroupCard: React.FC<{
   const [draft, setDraft] = useState('');
   const cancelled = useRef(false);
   const startRename = () => { cancelled.current = false; setDraft(g.name); setRenaming(true); };
+  const rename = useSettingUndo<string>(g ? g.name : '', (name) => updateConfig({ bossGroups: withGroup(groups, index, { name }) }));
   const commitRename = () => {
     if (cancelled.current) return;
     const name = draft.trim();
-    if (name && name !== g.name) updateConfig({ bossGroups: withGroup(groups, index, { name }) });
+    if (name && name !== g.name) rename(name);
     setRenaming(false);
   };
   const cancelRename = useCallback(() => { cancelled.current = true; setRenaming(false); }, []);
@@ -172,7 +175,8 @@ const GroupCard: React.FC<{
   );
 };
 
-export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankLibrary, logic, placeKey }) => {
+export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankLibrary, logic, placeKey, historyOwnsUndo }) => {
+  const toolUndo = !(SMALL_FIX.G1274 !== 0 && historyOwnsUndo === true);
   const enabled = config.enableBossSpawns === true;
   const groups = bossGroupsOf(config);
   const canGrow = bossesCanGrow(config);
@@ -195,7 +199,7 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
     const before = copyGroups(), beforeKeys = keysRef.current;
     keysRef.current = keysRef.current.filter((_, i) => i !== index);
     updateConfig({ bossGroups: copyGroups().filter((_, i) => i !== index) });
-    if (SMALL_FIX.R811) { toast('success', `Deleted "${before[index].name}". Ctrl Z brings it back.`); if (logic) pushUndoAction(logic, samePlace(() => { keysRef.current = beforeKeys; latestUpdate.current({ bossGroups: before }); })); }
+    if (SMALL_FIX.R811) { toast('success', `Deleted "${before[index].name}". Ctrl Z brings it back.`); if (logic && toolUndo) pushUndoAction(logic, samePlace(() => { keysRef.current = beforeKeys; latestUpdate.current({ bossGroups: before }); })); }
   };
 
   const strengthRow = (
@@ -212,7 +216,7 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
         label="Spawn Bosses"
         checked={enabled}
         onChange={v => {
-          if (v && groups.length === 0 && (SMALL_FIX.G813 === 0 || !Array.isArray(config.bossGroups))) updateConfig({ enableBossSpawns: true, bossGroups: defaultBossGroups() });
+          if (v && groups.length === 0 && (SMALL_FIX.G813 === 0 || !Array.isArray(config.bossGroups))) updateConfig({ enableBossSpawns: true, bossGroups: logic?.shippedBossGroups() ?? defaultBossGroups() });
           else updateConfig({ enableBossSpawns: v });
         }}
         desc="One boss roams the map at a time. When it dies, another arrives after a delay."
@@ -275,8 +279,8 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
               {groups.length > 0 && (
                 <MotionRow.Item key="reset"><Button size="sm" onClick={() => {
                   const before = copyGroups();
-                  updateConfig({ bossGroups: defaultBossGroups() });
-                  if (SMALL_FIX.R811) { toast('success', 'The shipped boss groups are back. Ctrl Z takes it back.'); if (logic) pushUndoAction(logic, samePlace(() => latestUpdate.current({ bossGroups: before }))); }
+                  updateConfig({ bossGroups: logic?.shippedBossGroups() ?? defaultBossGroups() });
+                  if (SMALL_FIX.R811) { toast('success', 'The shipped boss groups are back. Ctrl Z takes it back.'); if (logic && toolUndo) pushUndoAction(logic, samePlace(() => latestUpdate.current({ bossGroups: before }))); }
                 }}
                   title="Put the shipped groups back">
                   Reset

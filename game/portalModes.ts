@@ -21,10 +21,13 @@ export interface RockTilesSettings {
   clearCorners: boolean;
   mix?: boolean;
   clearRound?: boolean;
+  scatter?: boolean;
 }
 const _MIX: { mix?: boolean } = SMALL_FIX.R853 !== 0 && ALL_MODES.ON !== 0 ? { mix: true } : {};
 export const ROCK_TILES_2TDM: RockTilesSettings = { layout: 'checker', tile: 390, perTile: 2.5, sizeMin: 51, sizeMax: 69, clearMiddle: true, clearCorners: false, ..._MIX };
-export const ROCK_TILES_4TDM: RockTilesSettings = { layout: 'full', tile: ALL_MODES.ON !== 0 ? 360 : 390, perTile: 1.8, sizeMin: 51, sizeMax: 69, clearMiddle: true, clearCorners: true, ..._MIX,
+export const ROCK_TILES_4TDM: RockTilesSettings = SMALL_FIX.R643 !== 0 && ALL_MODES.ON !== 0
+  ? { layout: 'full', tile: 480, perTile: 3.2, sizeMin: 51, sizeMax: 69, clearMiddle: true, clearCorners: true, ..._MIX, clearRound: true, scatter: true }
+  : { layout: 'full', tile: ALL_MODES.ON !== 0 ? 360 : 390, perTile: 1.8, sizeMin: 51, sizeMax: 69, clearMiddle: true, clearCorners: true, ..._MIX,
   ...(SMALL_FIX.R855 !== 0 && ALL_MODES.ON !== 0 ? { clearRound: true } : {}) };
 export const ROCK_TILES_LIMITS = { tileMin: 150, tileMax: 1500, perTileMin: 0.1, perTileMax: 5, sizeMin: 20, sizeMax: 150 } as const;
 
@@ -42,6 +45,7 @@ export function rockTilesOf(p?: Partial<RockTilesSettings> | null): RockTilesSet
   };
   if (p?.mix === true) s.mix = true;
   if (p?.clearRound === true) s.clearRound = true;
+  if (p?.scatter === true) s.scatter = true;
   return s;
 }
 
@@ -144,6 +148,18 @@ export function placeRockTiles(s: RockTilesSettings, cols: number, rows: number,
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (isRockTile(s, cols, rows, c, r)) rockTiles++;
   const asked = rockTiles * s.perTile;
   const keep = asked <= ROCK_TILES_MAX_ROCKS ? 1 : (ROCK_TILES_MAX_ROCKS - 2 * Math.sqrt(ROCK_TILES_MAX_ROCKS)) / asked;
+  if (s.scatter === true && SMALL_FIX.R643 !== 0) {
+    if (rockTiles === 0) return out;
+    const tiles: number[] = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (isRockTile(s, cols, rows, c, r)) tiles.push(c * rows + r);
+    const whole = Math.floor(asked), total = Math.min(ROCK_TILES_MAX_ROCKS, whole + (rand() < asked - whole ? 1 : 0));
+    const deal = dealOn ? dealRockKinds(total, ARRAS_ROCK_DEAL, has, rand) : null;
+    for (let i = 0; i < total; i++) {
+      const t = tiles[Math.floor(rand() * tiles.length)];
+      placeOne(Math.floor(t / rows), t % rows, deal ? deal[out.length] : undefined);
+    }
+    return out;
+  }
   if (dealOn) {
     const plan: number[] = [];
     walk: for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -249,6 +265,15 @@ export function buildPortalWorld(mode: PortalModeId, stamp: number, rockSeed?: n
     A = areaOf(idA, team, [link(PID, idB)], undefined);
     B = areaOf(idB, rocks, [link(PID, idA)], 1560);
     if (BASE_ARRANGE !== 0) A.mapConfig.baseProtectorTeams = [{ count: 2 }, { count: 2 }];
+  } else if (mode === 'portal-4tdm' && SMALL_FIX.R643 !== 0 && ALL_MODES.ON !== 0) {
+    const seed = rockSeed ?? generateRandomSeed();
+    const main: Side = { name: 'Bases', cells: 13, scale: 16, walls: [], rocks: placeRockTiles(ROCK_TILES_4TDM, 13, 13, seededRand(seed), 10, kinds),
+      portals: [{ id: PID, gx: 6, gy: 6 }],
+      zones: [base(1, 0, 0, 2, 2, 1), base(2, 11, 0, 2, 2, 0), base(3, 0, 11, 2, 2, 3), base(4, 11, 11, 2, 2, 2), greyTile(5, 6, 6)] };
+    const open: Side = { name: 'Open Area', cells: 13, scale: 16, walls: [], rocks: [], portals: [{ id: PID, gx: 6, gy: 6 }], zones: [greyTile(5, 6, 6)] };
+    A = areaOf(idA, main, [link(PID, idB)], undefined);
+    B = areaOf(idB, open, [link(PID, idA)], 16 * 30 * 4);
+    if (BASE_ARRANGE !== 0) A.mapConfig.baseProtectorTeams = [0, 1, 2, 3].map(() => ({ arrangement: 'corners' as const, count: 1 }));
   } else if (mode === 'portal-4tdm' && SMALL_FIX.R855 !== 0 && ALL_MODES.ON !== 0) {
     const seed = rockSeed ?? generateRandomSeed();
     const bases: Side = { name: 'Bases', cells: 13, scale: 12, walls: [], rocks: [], portals: [{ id: PID, gx: 6, gy: 6 }],

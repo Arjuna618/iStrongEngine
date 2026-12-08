@@ -6,6 +6,7 @@ import { askChoice } from '../project/dialogs';
 import { addEntityType, addPlan, addRule, addTimer, insertAt, makeRow, setAt, withIds, indexOfId, addGroup } from '../../game/mapEvents/docOps';
 import { buildPresetWorld } from '../../game/mapEvents/presets/index';
 import { modeCardEntries } from '../maps/modeCatalog';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { Modal } from '../kit/Modal';
 import { Button, FieldRow, IconButton, RowUnit, Tabs, TextField } from '../kit/kit';
 import { SwapBox } from '../kit/Collapse';
@@ -136,7 +137,7 @@ const InputRow: React.FC<{ input: Input; value: unknown; onChange: (v: unknown) 
     case 'tank': return <FieldRow stacked label={input.label} help={help}><TankField value={value as string} ctx={ctx} onChange={onChange} /></FieldRow>;
     case 'area': { const list = choicesOf('area', ctx);
       return <FieldRow stacked label={input.label} help={help}><EvSelect value={String(value ?? '')} placeholder={list.length ? 'Pick A Custom Area' : 'Draw A Custom Area First'} options={list.map(x => ({ value: String(x.id), label: x.name }))} onChange={onChange} /></FieldRow>; }
-    case 'number': return <FieldRow label={input.label} help={help}><span className="k-ev-numbox"><NumberBox className="k-field k-ev-num" value={value as number} min={0} onChange={e => onChange(Number(e.target.value) || 0)} />{input.unit ? <RowUnit unit={input.unit} /> : null}</span></FieldRow>;
+    case 'number': return <FieldRow label={input.label} help={help}><span className="k-ev-numbox"><NumberBox keepText className="k-field k-ev-num" value={value as number} min={0} onChange={e => onChange(Number(e.target.value) || 0)} />{input.unit ? <RowUnit unit={input.unit} /> : null}</span></FieldRow>;
     default: return <FieldRow stacked label={input.label} help={help}><TextField value={String(value ?? '')} onChange={onChange} /></FieldRow>;
   }
 };
@@ -178,7 +179,7 @@ export const TemplatesWindow: React.FC<{ ctx: EvCtx & { refresh?: () => void }; 
   useEscapeClose(close, !closing && asking === null);
   const backdrop = useBackdropClose(close);
   const size = useMemo(() => { const s = windowSize(); return { w: Math.min(s.w, 1000), h: Math.min(s.h, 640) }; }, []);
-  const modes = useMemo(() => modeCardEntries().map(e => ({ m: e.preset!, title: buildPresetWorld(e.preset)?.events.meta?.title ?? e.title })), []);
+  const modes = useMemo(() => modeCardEntries().filter(e => SMALL_FIX.G1019 === 0 || !!e.preset).map(e => ({ m: e.preset!, title: buildPresetWorld(e.preset)?.events.meta?.title ?? e.title })), []);
   const list = TEMPLATES.filter(t => t.tab === tab);
   const whole = async (m: string) => {
     const w = buildPresetWorld(m);

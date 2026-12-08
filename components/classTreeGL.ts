@@ -3,8 +3,9 @@ import {
   _triangulateCurvedStarWithStroke, _triangulateHealerCrossWithStroke, _triangulateOutlineWithStroke, _triangulateLineStroke,
   _triangulateExactCircle, _triangulateSolidStill, GEOM_FRAG_SRC, CIRCLE_FRAG_SRC, CIRCLE_GLSL, RIM_GLSL,
 } from '../game/WebGLRenderer';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import { solidStill } from '../utils/solidArras';
-import { CT_CELL, CT_TILE, CT_RING_UNITS, CT_LINE_UNITS } from '../utils/classTreeArras';
+import { CT_CELL, CT_TILE, CT_RING_UNITS, CT_LINE_UNITS, CT_BAR_FONT } from '../utils/classTreeArras';
 import {
   CT_MESH_BARREL, CT_MESH_CIRCLE, CT_MESH_POLY0, CT_MESH_POLY_MAX_SIDES, CT_MESH_CROSS, CT_MESH_STAR0,
   ctStarMeshes, CT_PART_STRIDE,
@@ -307,7 +308,9 @@ export function meshData(id: number, exact = false): Float32Array {
 
 const ATLAS_W = 2048;
 
-class NameAtlas {
+export interface CtFontSet { load(font: string, text?: string): Promise<unknown>; check?(font: string, text?: string): boolean; }
+
+export class NameAtlas {
   canvas: OffscreenCanvas | null = null;
   ctx: OffscreenCanvasRenderingContext2D | null = null;
   cells = new Map<string, CtLabelCell>();
@@ -317,6 +320,7 @@ class NameAtlas {
   private height = 0;
   fontPx = 0; strokePx = 0; ink = '';
   fontReady = false;
+  private fontAsk = 0;
   dirtyY0 = Infinity; dirtyY1 = 0;
   version = 0;
 
@@ -335,6 +339,26 @@ class NameAtlas {
     for (const n of names) if (!this.cells.has(n)) this.queue.push(n);
   }
   pending(): boolean { return this.qi < this.queue.length; }
+  askFontOnMount(fonts: CtFontSet | null): void {
+    if (SMALL_FIX.G1358 !== 0 || this.fontReady) return;
+    if (fonts && typeof fonts.load === 'function') {
+      fonts.load(`bold ${CT_BAR_FONT}px Ubuntu`).then(() => { this.fontReady = true; }, () => { this.fontReady = true; });
+    } else {
+      this.fontReady = true;
+    }
+  }
+  askFontFor(fonts: CtFontSet | null): void {
+    if (SMALL_FIX.G1358 === 0) return;
+    const ask = ++this.fontAsk;
+    let text = '';
+    for (let i = this.qi; i < this.queue.length; i++) text += this.queue[i];
+    if (!fonts || typeof fonts.load !== 'function' || text === '') { this.fontReady = true; return; }
+    const font = `bold ${CT_BAR_FONT}px Ubuntu`;
+    if (typeof fonts.check === 'function' && fonts.check(font, text)) { this.fontReady = true; return; }
+    this.fontReady = false;
+    const done = () => { if (ask === this.fontAsk) this.fontReady = true; };
+    fonts.load(font, text).then(done, done);
+  }
   allNames(): string[] { return [...this.cells.keys(), ...this.queue.slice(this.qi)]; }
   private font(): string { return `bold ${this.fontPx}px Ubuntu, Inter, sans-serif`; }
 
@@ -346,7 +370,8 @@ class NameAtlas {
       let x = 0, y = 0, rh = 0;
       const ch = Math.ceil(this.fontPx * 1.3 + this.strokePx + 4);
       for (let i = this.qi; i < this.queue.length; i++) {
-        const w = Math.ceil(m.measureText(this.queue[i]).width + this.strokePx + 4);
+        let w = Math.ceil(m.measureText(this.queue[i]).width + this.strokePx + 4);
+        if (SMALL_FIX.G1359 !== 0 && w > ATLAS_W) w = ATLAS_W;
         if (x + w > ATLAS_W) { x = 0; y += rh; rh = 0; }
         x += w; rh = Math.max(rh, ch);
       }
@@ -369,11 +394,19 @@ class NameAtlas {
     while (this.qi < this.queue.length) {
       const name = this.queue[this.qi++];
       if (this.cells.has(name)) continue;
-      const w = Math.ceil(ctx.measureText(name).width + this.strokePx + 4);
+      let w = Math.ceil(ctx.measureText(name).width + this.strokePx + 4);
+      const k = SMALL_FIX.G1359 !== 0 && w > ATLAS_W ? ATLAS_W / w : 1;
+      if (k < 1) w = ATLAS_W;
       if (this.x + w > ATLAS_W) { this.x = 0; this.y += this.rowH; this.rowH = 0; }
       if (this.y + ch > this.height) break;
-      ctx.strokeText(name, this.x + w / 2, this.y + ch / 2);
-      ctx.fillText(name, this.x + w / 2, this.y + ch / 2);
+      if (k < 1) {
+        ctx.save(); ctx.translate(this.x + w / 2, this.y + ch / 2); ctx.scale(k, k);
+        ctx.strokeText(name, 0, 0); ctx.fillText(name, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.strokeText(name, this.x + w / 2, this.y + ch / 2);
+        ctx.fillText(name, this.x + w / 2, this.y + ch / 2);
+      }
       this.cells.set(name, { u: this.x / ATLAS_W, v: this.y / this.height, uw: w / ATLAS_W, vh: ch / this.height, w, h: ch });
       if (this.y < this.dirtyY0) this.dirtyY0 = this.y;
       if (this.y + ch > this.dirtyY1) this.dirtyY1 = this.y + ch;

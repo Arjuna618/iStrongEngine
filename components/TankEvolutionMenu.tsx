@@ -21,6 +21,8 @@ import { keepStyle } from '../utils/keptStyle';
 import { mobileActive, mobHud, mobTilesChanged } from '../utils/mobileMode';
 import { mobTileColY, MOB_FIT_W } from '../utils/mobileArras';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import type { HudUpLayout, HudColors } from '../utils/hudArras';
+import { hc, HcKept, hcTextOn, hudCanvasRegister, hudCanvasDuPressed, useHudCanvasOn, useHudNone } from './hudCanvas';
 const HUD_DU_CSS = `
 .hud-du .hud-du-bands { background: linear-gradient(to bottom, var(--du-t) 60%, var(--du-b) 60%); }
 .hud-du:hover .hud-du-bands { background: linear-gradient(to bottom, var(--du-th) 60%, var(--du-bh) 60%); }
@@ -60,6 +62,7 @@ interface PanelAnim {
   lastMs: number;
   shown: readonly string[] | null;
   dismissing: boolean;
+  heard: boolean;
   paused: boolean;
   root: HTMLDivElement | null;
   canvas: HTMLCanvasElement | null;
@@ -116,9 +119,16 @@ function drawIcons(a: PanelAnim): void {
   }
 }
 
+function _sameList(x: readonly string[], y: readonly string[]): boolean {
+  if (x === y) return true;
+  if (x.length !== y.length) return false;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+
 function newAnim(): PanelAnim {
   const a: PanelAnim = {
-    p: 0, target: 0, raf: 0, lastMs: 0, shown: null, dismissing: false, paused: false,
+    p: 0, target: 0, raf: 0, lastMs: 0, shown: null, dismissing: false, heard: true, paused: false,
     root: null, canvas: null, ctx: null, tiles: [], hidePx: 0, iconPx: 0, outlinePx: 0, dpr: 1,
     shownX: NaN, paintedRoot: null, layered: false, drawnSec: NaN, phone: false, rows: 0, colY: 0, bump: () => {}, frame: () => {},
   };
@@ -155,8 +165,145 @@ function useFitCols(scale: number): number {
   return cols;
 }
 
+interface UpTile { i: number; fileName: string; name: string; key: string | undefined; }
+const _upCv = {
+  on: false, a: null as PanelAnim | null, logic: null as GameLogic | null, tiles: [] as UpTile[], lay: null as HudUpLayout | null,
+  u: 1, dark: false, col: null as HudColors | null, sig: '',
+};
+const _upA = new HcKept(), _upB = new HcKept(), _upDu = new HcKept();
+let _upKSig = '', _upKK = NaN, _upKDark = false, _upKDu = -1;
+let _upIconCv: HTMLCanvasElement | null = null;
+let _upX = 0, _upK = 1, _upLive = false, _upDrawn = false;
+
+function _upBands(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, top: string, bottom: string): void {
+  const g = c.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, top); g.addColorStop(HUD_UP_BAND_SPLIT, top);
+  g.addColorStop(HUD_UP_BAND_SPLIT, bottom); g.addColorStop(1, bottom);
+  c.globalAlpha = HUD_UP_BAND_ALPHA;
+  c.fillStyle = g;
+  c.fillRect(x, y, w, h);
+  c.globalAlpha = 1;
+}
+function _upRing(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number, ink: string): void {
+  c.lineWidth = HUD_RING * k; c.strokeStyle = ink; c.lineJoin = 'round';
+  c.strokeRect(x, y, w, h);
+}
+function _upText(c: CanvasRenderingContext2D, s: string, x: number, y: number, font: number, k: number, col: HudColors, align: CanvasTextAlign): void {
+  const px = font * k;
+  hcTextOn(c, px, align);
+  c.lineWidth = HUD_STROKE_F * px; c.strokeStyle = col.ink; c.strokeText(s, x, y);
+  c.fillStyle = col.text; c.fillText(s, x, y);
+}
+
+function _upDraw(ctx: CanvasRenderingContext2D, px: number, py: number): boolean {
+  const m = _upCv, a = m.a, lay = m.lay, col = m.col;
+  _upLive = false;
+  if (!m.on || a === null || a.shown === null || lay === null || col === null) { _upDrawn = false; return false; }
+  const nowMs = hc.nowMs;
+  const dt = _upDrawn && nowMs > a.lastMs ? (nowMs - a.lastMs) / 1000 : 0;
+  a.lastMs = nowMs;
+  _upDrawn = true;
+  if (!a.paused) _spinSec += dt;
+  if (a.p !== a.target) a.p = hudSlideStep(a.p, a.target, dt);
+  if (a.p === 0 && a.target === 0) {
+    a.shown = null; a.dismissing = false; _upDrawn = false;
+    a.bump();
+    return false;
+  }
+  const dpr = hc.dpr, k = m.u * dpr;
+  const x0 = Math.round(-(1 - a.p) * a.hidePx * dpr);
+  _upX = x0; _upK = k; _upLive = !a.dismissing;
+  const m0 = Math.ceil(HUD_RING / 2 * k) + 1;
+  const T = HUD_UP_TILE * k;
+  if (!_upA.live || !_upB.live || m.sig !== _upKSig || k !== _upKK || m.dark !== _upKDark) {
+    _upKSig = m.sig; _upKK = k; _upKDark = m.dark;
+    const W = Math.ceil(lay.width * k) + 2 * m0, H = Math.ceil(lay.height * k) + 2 * m0;
+    const cA = _upA.begin(W, H);
+    if (cA !== null) {
+      for (let j = 0; j < m.tiles.length; j++) {
+        const t = m.tiles[j];
+        const x = m0 + hudUpTileX(t.i, lay.cols) * k, y = m0 + hudUpTileY(t.i, lay.cols) * k;
+        const b = bandsFor(t.i, m.dark);
+        _upBands(cA, x, y, T, T, b.top, b.bottom);
+        _upRing(cA, x, y, T, T, k, col.ink);
+      }
+      _upA.end();
+    }
+    const cB = _upB.begin(W, H);
+    if (cB !== null) {
+      for (let j = 0; j < m.tiles.length; j++) {
+        const t = m.tiles[j];
+        const x = m0 + hudUpTileX(t.i, lay.cols) * k, y = m0 + hudUpTileY(t.i, lay.cols) * k;
+        _upText(cB, t.name, x + (HUD_UP_TILE / 2 + (t.key ? HUD_UP_NAME_DX : 0)) * k, y + (HUD_UP_TILE - HUD_UP_TEXT_BOTTOM - HUD_UP_NAME_FONT / 2) * k,
+          HUD_UP_NAME_FONT, k, col, 'center');
+        if (t.key) _upText(cB, `[${t.key}]`, x + (HUD_UP_TILE - HUD_UP_KEY_RIGHT) * k, y + (HUD_UP_TILE - HUD_UP_TEXT_BOTTOM - HUD_UP_KEY_FONT / 2) * k,
+          HUD_UP_KEY_FONT, k, col, 'right');
+      }
+      _upB.end();
+    }
+    _upKDu = -1;
+    a.drawnSec = NaN;
+  }
+  _upA.draw(ctx, x0 - m0, -m0);
+  if (_upIconCv === null) _upIconCv = document.createElement('canvas');
+  if (a.canvas !== _upIconCv) { a.canvas = _upIconCv; a.ctx = null; a.drawnSec = NaN; }
+  const bw = Math.max(1, Math.round(lay.width * m.u * dpr)), bh = Math.max(1, Math.round(lay.height * m.u * dpr));
+  if (_upIconCv.width !== bw || _upIconCv.height !== bh) { _upIconCv.width = bw; _upIconCv.height = bh; a.ctx = null; a.drawnSec = NaN; }
+  if (ICON_SPIN_EVERY_FRAME || !(Math.abs(_spinSec - a.drawnSec) * HUD_UP_SPIN * (a.iconPx * 0.5 + a.outlinePx) * a.dpr < ICON_STEP_PX)) drawIcons(a);
+  ctx.drawImage(_upIconCv, x0, 0);
+  _upB.draw(ctx, x0 - m0, -m0);
+  const bx = x0 + lay.btnLeft * k, by = lay.btnTop * k, BW = HUD_DU_W * k, BH = HUD_DU_H * k;
+  const over = _upLive && px >= bx && px < bx + BW && py >= by && py < by + BH;
+  const st = hudCanvasDuPressed() ? 2 : over ? 1 : 0;
+  if (!_upDu.live || st !== _upKDu) {
+    _upKDu = st;
+    const cD = _upDu.begin(BW + 2 * m0, BH + 2 * m0);
+    if (cD !== null) {
+      _upBands(cD, m0, m0, BW, BH, st === 2 ? col.duTopPressed : st === 1 ? col.duTopHover : col.duTop, st === 0 ? col.duBottom : col.duBottomHover);
+      _upRing(cD, m0, m0, BW, BH, k, col.ink);
+      _upText(cD, HUD_DU_TEXT, m0 + BW / 2, m0 + BH / 2, HUD_DU_FONT, k, col, 'center');
+      _upDu.end();
+    }
+  }
+  _upDu.draw(ctx, bx - m0, by - m0);
+  return over || (_upLive && _upHit(px, py) >= 0);
+}
+
+function _upHit(x: number, y: number): number {
+  const m = _upCv, lay = m.lay;
+  if (!_upLive || lay === null || !(x === x)) return -2;
+  const k = _upK, T = HUD_UP_TILE * k;
+  for (let j = 0; j < m.tiles.length; j++) {
+    const t = m.tiles[j];
+    const tx = _upX + hudUpTileX(t.i, lay.cols) * k, ty = hudUpTileY(t.i, lay.cols) * k;
+    if (x >= tx && x < tx + T && y >= ty && y < ty + T) return j;
+  }
+  const bx = _upX + lay.btnLeft * k, by = lay.btnTop * k;
+  if (x >= bx && x < bx + HUD_DU_W * k && y >= by && y < by + HUD_DU_H * k) return -1;
+  return -2;
+}
+
+function _upPick(j: number): void {
+  const m = _upCv, a = m.a, logic = m.logic;
+  if (a === null || logic === null || a.dismissing) return;
+  if (j === -1) { a.heard = false; a.dismissing = true; logic.dismissEvolutionMenu(); return; }
+  const t = m.tiles[j];
+  if (t) logic.evolveToTank(t.fileName, true);
+}
+function _upRects(): { tiles: number[][]; du: number[]; live: boolean } {
+  const m = _upCv, lay = m.lay, k = _upK, T = HUD_UP_TILE * k;
+  if (lay === null || !_upDrawn) return { tiles: [], du: [], live: false };
+  return {
+    tiles: m.tiles.map(t => [_upX + hudUpTileX(t.i, lay.cols) * k, hudUpTileY(t.i, lay.cols) * k, T, T]),
+    du: [_upX + lay.btnLeft * k, lay.btnTop * k, HUD_DU_W * k, HUD_DU_H * k], live: _upLive,
+  };
+}
+hudCanvasRegister(null, { draw: _upDraw, hit: _upHit, pick: _upPick, rects: _upRects });
+
 const TankEvolutionMenu: React.FC<{ logic: GameLogic; dark?: boolean }> = ({ logic, dark: darkProp }) => {
   keepStyle('k-hud-du', HUD_DU_CSS);
+  const cvHud = useHudCanvasOn();
+  const noHud = useHudNone();
   const s = logic.state;
   const dark = darkProp ?? isGameDark();
   const scale = useHudScale();
@@ -182,11 +329,13 @@ const TankEvolutionMenu: React.FC<{ logic: GameLogic; dark?: boolean }> = ({ log
   const watching = logic.spectatedTank() !== null;
   const live = !watching && s.evolutionMenuVisible && s.availableEvolutions.length > 0 ? s.availableEvolutions : null;
   if (watching && a.shown !== null) a.dismissing = true;
-  if (live !== null) {
+  if (live !== null && SMALL_FIX.R1156 !== 0 && a.dismissing && !a.heard && a.shown !== null && _sameList(live, a.shown)) {
+    a.target = 0;
+  } else if (live !== null) {
     if (a.shown === null) a.p = 0;
     a.shown = live; a.target = 1; a.dismissing = false;
   } else if (a.shown !== null) {
-    if (a.dismissing) a.target = 0;
+    if (a.dismissing) { a.target = 0; a.heard = true; }
     else { a.shown = null; a.p = 0; a.target = 0; }
   }
   a.paused = s.paused;
@@ -232,7 +381,21 @@ const TankEvolutionMenu: React.FC<{ logic: GameLogic; dark?: boolean }> = ({ log
   const boxW = lay ? lay.width * u : 0;
   const boxH = lay ? lay.height * u : 0;
 
+  _upCv.on = cvHud && !!list && !!lay;
+  if (_upCv.on && lay) {
+    const ts: UpTile[] = [];
+    let sig = lay.cols + '|' + (dark ? 'd' : 'l');
+    for (const t of tiles) {
+      const key = !(SMALL_FIX.R1024 !== 0 && phone) && t.i < HUD_UP_KEYS.length ? HUD_UP_KEYS[t.i] : undefined;
+      ts.push({ i: t.i, fileName: t.fileName, name: t.name, key });
+      sig += '|' + t.i + ':' + t.name + ':' + (key ?? '');
+    }
+    _upCv.a = a; _upCv.logic = logic; _upCv.tiles = ts; _upCv.lay = lay; _upCv.u = u; _upCv.dark = dark; _upCv.col = col; _upCv.sig = sig;
+    a.drawnSec = NaN;
+  }
+
   useLayoutEffect(() => {
+    if (cvHud || noHud) { if (a.raf !== 0) { cancelAnimationFrame(a.raf); a.raf = 0; } return; }
     if (a.phone && !a.shown) { mobHud.tileRowsTarget = 0; mobHud.tileTarget = 0; mobHud.tileP = 0; publishPhoneRows(0); }
     if (!a.shown) return;
     const cv = a.canvas;
@@ -248,9 +411,13 @@ const TankEvolutionMenu: React.FC<{ logic: GameLogic; dark?: boolean }> = ({ log
       a.raf = requestAnimationFrame(a.frame);
     }
   });
-  useEffect(() => () => { if (a.raf !== 0) { cancelAnimationFrame(a.raf); a.raf = 0; } }, [a]);
+  useEffect(() => () => {
+    if (a.raf !== 0) { cancelAnimationFrame(a.raf); a.raf = 0; }
+    if (_upCv.a === a) { _upCv.on = false; _upCv.a = null; }
+    if (SMALL_FIX.R1151B !== 0) _upDrawn = false;
+  }, [a]);
 
-  if (!list || !lay) return null;
+  if (!list || !lay || cvHud || noHud) return null;
 
   const overflow = boxH > getEffectiveViewportHeight();
   const ringInset = -HUD_RING / 2 * u;
@@ -334,7 +501,7 @@ const TankEvolutionMenu: React.FC<{ logic: GameLogic; dark?: boolean }> = ({ log
 
         <div
           className="hud-du"
-          onClick={dismissing ? undefined : () => { a.dismissing = true; logic.dismissEvolutionMenu(); }}
+          onClick={dismissing ? undefined : () => { a.heard = false; a.dismissing = true; logic.dismissEvolutionMenu(); }}
           style={{
             position: 'absolute', left: lay.btnLeft * u, top: lay.btnTop * u,
             width: HUD_DU_W * u, height: HUD_DU_H * u, cursor: 'var(--cur-pointer)',

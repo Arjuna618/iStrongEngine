@@ -6,6 +6,7 @@ import {
   NW_HANDLE, NW_ADJ, NW_NOUN, NW_FIRST, NW_COIN_A, NW_COIN_MID, NW_COIN_B, NW_COIN_CODA, NW_TITLE, NW_TAG,
   NW_CLAN, NW_FUNNY, NW_KIND, NW_TANK, NW_PHRASE, NW_TINY, NW_N2_A, NW_N2_B,
 } from './botNameWords';
+import { SMALL_FIX } from './smallFixSwitch';
 
 export const BOT_NAME_TUNING = {
   premade: 0.13,
@@ -890,3 +891,4 @@ export function generateBotName(): string {
   const r2 = Math.random();
   return botNameFromSeed(r1, r2);
 }
+export const MC_BOTNAMES_MODULE = { name: 'BotNames', get: (): unknown => [_sa, _sb, _sc, _sd, _recentWordAt, _recentAt, _lookFrom, _bFirst, _bCamel, _bPhrase, _bTag, ...(SMALL_FIX.MC1119 !== 0 ? [_recentWords, _recent] : [])], set: (v: unknown): void => { const s = v as unknown[]; if (SMALL_FIX.MC1119 !== 0 && Array.isArray(s[11]) && Array.isArray(s[12])) { const w = s[11] as string[], r = s[12] as string[]; for (let i = 0; i < _recentWords.length && i < w.length; i++) _recentWords[i] = w[i]; for (let i = 0; i < _recent.length && i < r.length; i++) _recent[i] = r[i]; } _sa = s[0] as number; _sb = s[1] as number; _sc = s[2] as number; _sd = s[3] as number; _recentWordAt = s[4] as number; _recentAt = s[5] as number; _lookFrom = s[6] as string; _bFirst = s[7] as boolean; _bCamel = s[8] as boolean; _bPhrase = s[9] as boolean; _bTag = s[10] as boolean; } };

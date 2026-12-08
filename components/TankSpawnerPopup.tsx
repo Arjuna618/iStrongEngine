@@ -160,12 +160,13 @@ export const TankSpawnerPopup: React.FC<Props> = ({ logic, onClose }) => {
       {cap('Sentinels', sentinelCount, sentinelCap)}
     </>
   );
-  const statsOf = (e: LibEntry): [string, string] | null => {
+  const statsOf = (e: LibEntry): [string, string, boolean] | null => {
     if (e.kind === 'shape' && e.shape) {
       const ps = logic.shapeSpawnPreviewStats(e.shape);
-      return [String(Math.round(ps.hp)), formatXp(ps.xpValue)];
+      const lo = Math.round(ps.xpLo), hi = Math.round(ps.xpHi);
+      return lo !== hi ? [String(Math.round(ps.hp)), `${formatXp(lo)} to ${formatXp(hi)}`, true] : [String(Math.round(ps.hp)), formatXp(ps.xpValue), false];
     }
-    if (e.kind === 'sentry' && e.sentry) return [String(e.sentry.hp), formatXp(e.sentry.xp)];
+    if (e.kind === 'sentry' && e.sentry) return [String(e.sentry.hp), formatXp(e.sentry.xp), false];
     return null;
   };
 
@@ -238,7 +239,8 @@ export const TankSpawnerPopup: React.FC<Props> = ({ logic, onClose }) => {
       return (
         <div className="mt-2">
           <div className="flex items-center gap-1 h-5 tabular-nums k-fade">
-            {st && <><span className="k-badge">HP {st[0]}</span><span className="k-badge">XP {st[1]}</span></>}
+            {st && <><span className="k-badge shrink-0">HP {st[0]}</span>
+              <span className="k-badge min-w-0" data-tip={st[2] ? `XP ${st[1]}` : undefined}><span className="truncate">XP {st[1]}</span></span></>}
           </div>
           <div className="mt-1.5"><CountStepper value={counts.get(e.key) ?? 0} onChange={(n) => setCount(e, n)} /></div>
         </div>

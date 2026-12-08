@@ -4,7 +4,8 @@ import { clampErosion } from './MazeGenerator';
 import { ROCK_FORMATIONS, type RockFormationWord } from './rockFormations.generated';
 import { isRockFormation } from './rockFormationWord';
 import { ARRAS_ROCK_VARIATION } from './constants';
-
+import { PUMPKIN_PATCH } from './MapSystem';
+import { SMALL_FIX } from './smallFixSwitch';
 export function sameMapRow(a: Pick<MapPoolRow, 'kind' | 'maze' | 'rock' | 'file'>, b: Pick<MapPoolRow, 'kind' | 'maze' | 'rock' | 'file'>): boolean {
   if (a.kind !== b.kind) return false;
   return a.kind === 'maze' ? a.maze === b.maze : a.kind === 'rock' ? a.rock === b.rock : !!a.file && a.file === b.file;
@@ -48,6 +49,11 @@ export function poolRowMap(base: MapConfig, row: MapPoolRow, seed: number): MapC
       m.rockDensity = ROCK_FORMATIONS[row.rock as RockFormationWord].mean;
       m.rockSizeVariation = ARRAS_ROCK_VARIATION;
       m.rockTypes = ['rock', 'stone', 'gravel'];
+      m.rockExclusionZone = false;
+    } else if (SMALL_FIX.G1169 !== 0 && row.rock === 'pumpkinPatch') {
+      m.rockDensity = PUMPKIN_PATCH.count;
+      m.rockSizeVariation = PUMPKIN_PATCH.variation;
+      m.rockTypes = ['rock'];
       m.rockExclusionZone = false;
     }
   }

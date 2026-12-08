@@ -1,4 +1,4 @@
-import { generateMap, generateMultiAreaMap, primeMazeMemo } from './MapSystem';
+import { generateMap, generateMultiAreaMap, primeMazeMemo, adoptBuiltPortalGrid } from './MapSystem';
 import { ensureNavScratch } from './Navigation';
 import { SMALL_FIX } from './smallFixSwitch';
 import type { MapConfig, MapState, MultiAreaMapConfig } from '@/types';
@@ -32,10 +32,11 @@ function getWorker(): Worker {
       if (data.kind === 'single' && entry.kind === 'single') {
         primeMazeMemo(data.runs);
         growNavScratchFor(data.state);
+        adoptBuiltPortalGrid(data.state);
         entry.resolve(data.state);
       } else if (data.kind === 'multi' && entry.kind === 'multi') {
         primeMazeMemo(data.runs, data.result.areaStates.length);
-        for (let i = 0; i < data.result.areaStates.length; i++) growNavScratchFor(data.result.areaStates[i]);
+        for (let i = 0; i < data.result.areaStates.length; i++) { growNavScratchFor(data.result.areaStates[i]); adoptBuiltPortalGrid(data.result.areaStates[i]); }
         entry.resolve(data.result);
       } else {
         entry.reject(new Error('Map worker response kind mismatch'));

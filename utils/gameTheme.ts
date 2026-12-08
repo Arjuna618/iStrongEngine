@@ -62,13 +62,24 @@ function writeHudTokens(dark: boolean): void {
   if (typeof document === 'undefined') return;
   const st = document.documentElement?.style;
   if (!st || typeof st.setProperty !== 'function') return;
+  const t = hudTokensInto(dark, { stroke: '', text: '', empty: '', pill: '', kills: '' });
+  st.setProperty('--ig-stroke', t.stroke);
+  st.setProperty('--ig-text', t.text);
+  st.setProperty('--ig-empty', t.empty);
+  st.setProperty('--ig-pill-bg', t.pill);
+  st.setProperty('--ig-kills', t.kills);
+}
+
+export interface HudTokens { stroke: string; text: string; empty: string; pill: string; kills: string }
+export function hudTokensInto(dark: boolean, out: HudTokens): HudTokens {
   const G = CM_USE.GENERAL;
   const ink = cmRgb(CM.BORDERS, dark, G);
-  st.setProperty('--ig-stroke', cmHex(CM.BORDERS, dark, G));
-  st.setProperty('--ig-text', cmHex(CM.TEXT, dark, G));
-  st.setProperty('--ig-empty', cmHex(CM.BARRELS, dark, G));
-  st.setProperty('--ig-pill-bg', `rgba(${ink[0]}, ${ink[1]}, ${ink[2]}, 0.5)`);
-  st.setProperty('--ig-kills', cmHex(CM.BLUE, dark, G));
+  out.stroke = cmHex(CM.BORDERS, dark, G);
+  out.text = cmHex(CM.TEXT, dark, G);
+  out.empty = cmHex(CM.BARRELS, dark, G);
+  out.pill = `rgba(${ink[0]}, ${ink[1]}, ${ink[2]}, 0.5)`;
+  out.kills = cmHex(CM.BLUE, dark, G);
+  return out;
 }
 
 function changed(): void {

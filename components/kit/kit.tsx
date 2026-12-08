@@ -1,3 +1,4 @@
+import { useSettingUndo } from './settingUndo';
 import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useClassicUi } from '../shared/useClassicUi';
 import { isTouchScreen } from '../../utils/device';
@@ -229,11 +230,12 @@ export function RowLabel({ label, help, className }: { label: React.ReactNode; h
   );
 }
 
-interface SwitchProps { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; mixed?: boolean; label?: string; id?: string }
-export function Switch({ checked, onChange, disabled, mixed, label, id }: SwitchProps) {
+interface SwitchProps { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; mixed?: boolean; label?: string; id?: string; noUndo?: boolean }
+export function Switch({ checked, onChange, disabled, mixed, label, id, noUndo }: SwitchProps) {
+  const change = useSettingUndo(checked, onChange, noUndo);
   return (
     <span className={cx('toggle-ios k-switch', mixed && !checked && 'toggle-ios-mixed', disabled && 'opacity-50')}>
-      <input id={id} type="checkbox" role="switch" aria-label={label} checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+      <input id={id} type="checkbox" role="switch" aria-label={label} checked={checked} disabled={disabled} onChange={e => change(e.target.checked)} />
       <span className="toggle-ios-track" />
       <span className="toggle-ios-knob" />
     </span>
@@ -270,6 +272,7 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
   const unitInLabel = classicUi && !!unit && typeof textIn.label === 'string';
   const text = unitInLabel ? { ...textIn, label: labelWithUnit(textIn.label as string, unit as string) } : textIn;
   const disabled = off || text.locked;
+  const onChangeU = useSettingUndo(value, onChange);
   const [drag, setDrag] = useState<number | null>(null);
   const dragging = useRef(false);
   const latest = useRef(value);
@@ -287,7 +290,7 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
     dragging.current = false;
     const final = latest.current;
     setDrag(null);
-    if (final !== value) onChange(final);
+    if (final !== value) onChangeU(final);
     onLive?.(null);
   };
   const shownText = format ? format(shown) : display;
@@ -296,7 +299,7 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
       <div className="k-row">
         <RowText {...text} off={off} />
         <span className="k-value">
-          <EditableValue value={shown} onChange={onCommit ? (v) => { onChange(v); onCommit(v); } : onChange} min={inputMin ?? lo} max={inputMax ?? hi} step={step} keepFraction={keepFraction} disabled={disabled} displayValue={shownText} className="k-value-field" />
+          <EditableValue value={shown} onChange={onCommit ? (v) => { onChangeU(v); onCommit(v); } : onChangeU} min={inputMin ?? lo} max={inputMax ?? hi} step={step} keepFraction={keepFraction} disabled={disabled} displayValue={shownText} className="k-value-field" />
           {unit && !unitInLabel && <span className="k-unit">{unit}</span>}
           {action}
         </span>
@@ -304,12 +307,12 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
       {deferred ? (
         <input type="range" min={tr(lo)} max={tr(hi)} step={tStep} value={tr(shown)} disabled={disabled}
           onPointerDown={() => { pointOn(); dragging.current = true; latest.current = value; setDrag(value); }}
-          onChange={e => { const v = fromTrack(e.target.value); if (dragging.current) { latest.current = v; setDrag(v); onLive?.(v); } else onChange(v); }}
+          onChange={e => { const v = fromTrack(e.target.value); if (dragging.current) { latest.current = v; setDrag(v); onLive?.(v); } else onChangeU(v); }}
           onPointerUp={() => { endDrag(); pointOff(); }} onLostPointerCapture={() => { endDrag(); pointOff(); }} onKeyDown={dragSnap ? pointOff : undefined}
           style={sliderFillStyle(tr(shown), tr(lo), tr(hi), fillFrom === undefined ? undefined : tr(fillFrom))} className="w-full" />
       ) : (
         <input type="range" min={tr(lo)} max={tr(hi)} step={tStep} value={tr(value)} disabled={disabled}
-          onChange={e => onChange(fromTrack(e.target.value))}
+          onChange={e => onChangeU(fromTrack(e.target.value))}
           onPointerDown={dragSnap ? pointOn : undefined} onLostPointerCapture={dragSnap ? pointOff : undefined} onKeyDown={dragSnap ? pointOff : undefined}
           onPointerUp={onCommit ? (e) => { onCommit(fromTrack((e.target as HTMLInputElement).value)); pointOff(); } : dragSnap ? pointOff : undefined}
           onKeyUp={onCommit ? (e) => { if (/^(Arrow|Home|End|Page)/.test(e.key)) onCommit(fromTrack((e.target as HTMLInputElement).value)); } : undefined}
@@ -322,24 +325,27 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
 
 interface SelectRowProps extends RowTextProps {
   value: string; onChange: (v: string) => void; options?: Record<string, string> | SelectOption[]; groups?: SelectGroup[]; disabled?: boolean;
+  noUndo?: boolean;
 }
-export const SelectRow: React.FC<SelectRowProps> = ({ value, onChange, options, groups, disabled, hidden, ...text }: SelectRowProps) => {
+export const SelectRow: React.FC<SelectRowProps> = ({ value, onChange, options, groups, disabled, hidden, noUndo, ...text }: SelectRowProps) => {
   return (
     <div className={cx('k-row-stack', text.locked ? 'k-row-locked' : disabled && 'k-row-disabled', hidden && 'hidden')} hidden={hidden || undefined}>
       <RowText {...text} off={disabled} />
-      <CustomSelect value={value} onChange={onChange} options={options} groups={groups} disabled={disabled || text.locked} className="w-full" />
+      <CustomSelect value={value} onChange={onChange} options={options} groups={groups} disabled={disabled || text.locked} className="w-full" noUndo={noUndo} />
     </div>
   );
 };
 
 interface SegmentedProps<T extends string> {
-  value: T | null; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; title?: string }[]; disabled?: boolean; block?: boolean }
-export function Segmented<T extends string>({ value, onChange, options, disabled, block }: SegmentedProps<T>) {
+  value: T | null; onChange: (v: T) => void; options: { value: T; label: React.ReactNode; title?: string }[]; disabled?: boolean; block?: boolean;
+  noUndo?: boolean }
+export function Segmented<T extends string>({ value, onChange, options, disabled, block, noUndo }: SegmentedProps<T>) {
+  const change = useSettingUndo<T>(value as T, onChange, noUndo);
   return (
     <div role="radiogroup" className={cx('k-seg', block && 'k-seg-block', disabled && 'k-row-disabled')}>
       {options.map(o => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} title={o.title}
-          disabled={disabled} onClick={() => onChange(o.value)} className={cx('k-seg-item', o.value === value && 'k-seg-on')}>
+          disabled={disabled} onClick={() => change(o.value)} className={cx('k-seg-item', o.value === value && 'k-seg-on')}>
           {o.label}
         </button>
       ))}
@@ -427,9 +433,10 @@ export function Crumbs({ items }: { items: { label: string; onClick?: () => void
   );
 }
 
-interface TextFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange'> { value: string; onChange: (v: string) => void }
-export function TextField({ value, onChange, className, maxLength, ...rest }: TextFieldProps) {
-  return <input type="text" value={value} onChange={e => onChange(e.target.value)} className={cx('k-field', className)} {...rest} maxLength={maxLength ?? TEXT_LIMITS.LINE} />;
+interface TextFieldProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange'> { value: string; onChange: (v: string) => void; noUndo?: boolean }
+export function TextField({ value, onChange, className, maxLength, noUndo, ...rest }: TextFieldProps) {
+  const change = useSettingUndo(value, onChange, noUndo);
+  return <input type="text" value={value} onChange={e => change(e.target.value)} className={cx('k-field', className)} {...rest} maxLength={maxLength ?? TEXT_LIMITS.LINE} />;
 }
 
 interface SearchFieldProps { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean; maxLength?: number }

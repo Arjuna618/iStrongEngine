@@ -1,3 +1,4 @@
+import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
@@ -229,7 +230,8 @@ function factRows(e: LibEntry, logic: GameLogic): [string, string][] {
       const s = e.shape!;
       try {
         const ps = logic.shapeSpawnPreviewStats(s);
-        rows.push(['Health', String(Math.round(ps.hp))], ['Experience', String(ps.xpValue)]);
+        const lo = Math.round(ps.xpLo), hi = Math.round(ps.xpHi);
+        rows.push(['Health', String(Math.round(ps.hp))], ['Experience', lo !== hi ? `${lo} to ${hi}` : String(ps.xpValue)]);
       } catch { }
       rows.push(['Sides', s.isPolyhedron ? 'Solid' : s.sides < 3 ? 'Circle' : String(s.sides)]);
       rows.push(['Rarity', RARITY_LABELS[s.rarity]]);
@@ -915,7 +917,7 @@ export const ContentLibrary: React.FC<Props> = ({ logic, mode, onClose }) => {
       </div>
     </div>
   );
-  return createPortal(<PanelFold on={false}>{card}</PanelFold>, document.body);
+  return createPortal(<NoSettingUndo><PanelFold on={false}>{card}</PanelFold></NoSettingUndo>, document.body);
 };
 
 const CLOSE_MS = 120;

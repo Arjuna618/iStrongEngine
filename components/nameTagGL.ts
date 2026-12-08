@@ -58,6 +58,7 @@ export function tagAtlasReady(webgl: WebGLBulletRenderer): TagAtlas | null {
 }
 
 export function tagFontEpoch(): number { return _fontEpoch; }
+export function tagFontWatchedEpoch(): number { watchFont(); return _fontEpoch; }
 
 let _scratch: OffscreenCanvas | null = null;
 let _sctx: OffscreenCanvasRenderingContext2D | null = null;

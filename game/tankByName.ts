@@ -38,6 +38,7 @@ export function findByShownName(lib: LibraryItem[] | null | undefined, name: str
 
 export function findTankByNameOrKey(lib: LibraryItem[] | null | undefined, word: string): LibraryItem | null {
   if (!lib) return null;
+  if (SMALL_FIX.R1075 !== 0 && word.startsWith(FILE_ID_HEAD)) return findByFileId(lib, word, true);
   let card: LibraryItem | null = null;
   const inPath = '/' + word + '.';
   for (let i = 0; i < lib.length; i++) {
@@ -51,6 +52,13 @@ export function findTankByNameOrKey(lib: LibraryItem[] | null | undefined, word:
     if (it.id.indexOf(inPath) !== -1) return it;
   }
   return card ?? findByOldName(lib, word, true);
+}
+
+export const FILE_ID_HEAD = 'file:';
+function findByFileId(lib: LibraryItem[], word: string, tanksOnly: boolean): LibraryItem | null {
+  const id = word.slice(FILE_ID_HEAD.length);
+  for (let i = 0; i < lib.length; i++) { const it = lib[i]; if (it.id === id && (!tanksOnly || it.fileData.type === 'Tank')) return it; }
+  return null;
 }
 
 export function fileKeyOf(item: LibraryItem): string {
@@ -75,17 +83,20 @@ export function pickWordOf(lib: LibraryItem[] | null | undefined, item: LibraryI
   if (SMALL_FIX.BH09 === 0 || !lib) return item.name;
   if (findByShownName(lib, item.name, tanksOnly) === item) return item.name;
   const k = fileKeyOf(item);
-  return k !== '' && findByShownName(lib, k, tanksOnly) === null ? k : item.name;
+  if (k !== '' && findByShownName(lib, k, tanksOnly) === null) return k;
+  return SMALL_FIX.R1075 !== 0 ? FILE_ID_HEAD + item.id : item.name;
 }
 
 export function pickBarrelWordOf(lib: LibraryItem[] | null | undefined, item: LibraryItem): string {
   if (SMALL_FIX.BH09 === 0 || !lib) return item.name;
   if (findTankByNameOrKey(lib, item.name) === item) return item.name;
   const k = fileKeyOf(item);
-  return k !== '' && findTankByNameOrKey(lib, k) === item ? k : item.name;
+  if (k !== '' && findTankByNameOrKey(lib, k) === item) return k;
+  return SMALL_FIX.R1075 !== 0 ? FILE_ID_HEAD + item.id : item.name;
 }
 
 export function findByShownNameOrFileKey(lib: LibraryItem[] | null | undefined, word: string, tanksOnly: boolean): LibraryItem | null {
+  if (SMALL_FIX.R1075 !== 0 && lib && word.startsWith(FILE_ID_HEAD)) return findByFileId(lib, word, tanksOnly);
   const byName = findByShownName(lib, word, tanksOnly);
   if (byName !== null || SMALL_FIX.BH09 === 0 || !lib) return byName;
   return findByFileKey(lib, word, tanksOnly);
@@ -96,6 +107,7 @@ export function wordsOfFileInto(lib: LibraryItem[] | null | undefined, item: Lib
   const k = fileKeyOf(item);
   const other = k !== '' && keyMap !== null ? keyMap.get(k) : undefined;
   if (k !== '' && (other === undefined || other.id === item.id)) into.add(k);
+  if (SMALL_FIX.R1075 !== 0) into.add(FILE_ID_HEAD + item.id);
 }
 
 export function shownNameOfWord(lib: LibraryItem[] | null | undefined, word: string, tanksOnly: boolean): string {

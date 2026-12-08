@@ -5,12 +5,18 @@ import { getUiSizeSetting, setUiSizeSetting, UI_SIZE_MIN, UI_SIZE_MAX } from '..
 import { getCumulativeZoom } from '../utils/zoomCompensation';
 import { getTipsEnabled, setTipsEnabled, fireTip } from '../utils/tips';
 import { Collapse, Reveal } from './kit/Collapse';
-import { Group, ToggleRow, SliderRow, SelectRow, headerIcon } from './kit/kit';
+import { Group, ToggleRow, SliderRow, SelectRow, FieldRow, headerIcon } from './kit/kit';
+import { NumberBox } from './kit/NumberBox';
 import { HdAppWindow, HdImage03, HdListSetting, HdDeveloper } from './ui/icons';
 import {
   RENDER_QUALITY_LEVELS, getRenderQualitySetting, setRenderQualitySetting,
-  subscribeRenderQuality, getAutoChosenScale, type RenderQualitySetting,
+  subscribeRenderQuality, getAutoChosenScale, renderQualityLabel, type RenderQualitySetting,
 } from '../utils/renderQuality';
+import {
+  FRAME_RATE_PRESETS, FRAME_RATE_CUSTOM_MIN, FRAME_RATE_CUSTOM_MAX, getFrameRateSetting, getFrameRateCustom,
+  setFrameRateSetting, setFrameRateCustom, subscribeFrameRate, type FrameRateSetting,
+} from '../utils/frameRateLimit';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import { GAME_THEMES, gameThemeId, gameThemeSync, setGameThemeSync, setGameThemePick, borderBlend, setBorderBlend, previewBorderBlend, THEME_SYNC_LOCKED } from '../utils/gameTheme';
 
 const liveBlend = (v: number | null) => previewBorderBlend(v === null ? null : v / 100);
@@ -18,9 +24,14 @@ import { useGameThemeVersion } from '../utils/useGameTheme';
 import { toggleTheme } from '../utils/theme';
 import { UI_THEMES, uiThemeId, setUiTheme, subscribeUiTheme } from '../utils/uiTheme';
 
-const QUALITY_OPTIONS: { value: string; label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  ...RENDER_QUALITY_LEVELS.map(l => ({ value: String(l), label: `${Math.round(l * 100)}%` })),
+const QUALITY_OPTIONS: { value: string; label: string }[] = SMALL_FIX.RQ958 !== 0
+  ? [...RENDER_QUALITY_LEVELS.map(l => ({ value: String(l), label: renderQualityLabel(l) })), { value: 'auto', label: 'Auto' }]
+  : [{ value: 'auto', label: 'Auto' }, ...RENDER_QUALITY_LEVELS.map(l => ({ value: String(l), label: renderQualityLabel(l) }))];
+
+const FRAME_RATE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  ...FRAME_RATE_PRESETS.map(f => ({ value: String(f), label: `${f} FPS` })),
+  { value: 'custom', label: 'Custom' },
 ];
 
 const GAME_THEME_OPTIONS: { value: string; label: string }[] = GAME_THEMES.map(t => ({ value: t.id, label: t.label }));
@@ -89,6 +100,22 @@ export const SandboxSettingsUI: React.FC<Props> = ({ logic, onUpdate, className,
     setRenderQualitySetting(v === 'auto' ? 'auto' : parseFloat(v));
   }, []);
 
+  const [frameRate, setFrameRateShown] = useState<FrameRateSetting>(() => getFrameRateSetting());
+  const [frameCustom, setFrameCustomShown] = useState<number>(() => getFrameRateCustom());
+  useEffect(() => subscribeFrameRate(() => {
+    setFrameRateShown(getFrameRateSetting());
+    setFrameCustomShown(getFrameRateCustom());
+  }), []);
+  const handleFrameRate = useCallback((v: string) => {
+    setFrameRateSetting(v === 'normal' || v === 'custom' ? v : Number(v));
+  }, []);
+  const handleFrameCustom = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const t = e.target.value.trim();
+    if (t === '') return;
+    const n = Number(t);
+    if (Number.isFinite(n) && n > 0) setFrameRateCustom(n);
+  }, []);
+
   useGameThemeVersion();
   const themeSync = gameThemeSync();
   const handleGameTheme = useCallback((v: string) => {
@@ -136,9 +163,21 @@ export const SandboxSettingsUI: React.FC<Props> = ({ logic, onUpdate, className,
           help="How far every outline in the game is mixed from its fill colour toward the border colour. Each theme has its own (Light 60%, Dark 100%), and picking a theme puts it back." />
         <SelectRow label="Render Quality"
           description="World resolution. Lower runs faster."
-          note={quality === 'auto' ? <span className="k-note-one">Auto at {Math.round(autoScale * 100)}% now.</span> : undefined}
-          help="Draws the world at a lower resolution for more speed on weaker machines. The HUD, minimap and text always stay sharp. Auto lowers quality only while the game struggles, and raises it back when it can."
+          note={quality === 'auto' ? <span className="k-note-one">Auto at {renderQualityLabel(autoScale)} now.</span> : undefined}
+          help={SMALL_FIX.RQ958 !== 0
+            ? "Draws the world at a lower resolution for more speed on weaker machines: 3/4 of the width and height draws about half the pixels, 1/2 a quarter, 1/3 a ninth. The HUD, minimap and text always stay sharp. Auto lowers it only while the game struggles, and raises it back when it can."
+            : "Draws the world at a lower resolution for more speed on weaker machines. The HUD, minimap and text always stay sharp. Auto lowers quality only while the game struggles, and raises it back when it can."}
           value={String(quality)} onChange={handleQualityChange} options={QUALITY_OPTIONS} />
+        {SMALL_FIX.RQ958 !== 0 && <SelectRow label="Frame Rate"
+          description="Limit how often the game draws."
+          help="Normal draws as often as your screen and computer allow. A number is a limit, not a promise: the game never draws faster than it, and draws slower when your computer cannot keep up. The game itself runs the same at every limit; only the drawing changes. A lower limit saves power and heat. Custom lets you type your own limit."
+          value={String(frameRate)} onChange={handleFrameRate} options={FRAME_RATE_OPTIONS} />}
+        {SMALL_FIX.RQ958 !== 0 && <Reveal when={frameRate === 'custom'}>
+          <FieldRow label="Custom Limit" help={`The most frames a second the game draws, from ${FRAME_RATE_CUSTOM_MIN} to ${FRAME_RATE_CUSTOM_MAX}. Type a whole number; a number outside that range is held at its edge.`}>
+            <NumberBox keepText className="k-field k-ev-num" value={frameCustom} min={FRAME_RATE_CUSTOM_MIN} max={FRAME_RATE_CUSTOM_MAX}
+              step={1} inputMode="numeric" aria-label="Custom frame rate limit" onChange={handleFrameCustom} />
+          </FieldRow>
+        </Reveal>}
       </Group>
 
       <Group title="In Match" icon={headerIcon(HdListSetting)}>

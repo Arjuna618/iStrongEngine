@@ -8,7 +8,7 @@ import { Group, ToggleRow, SliderRow, Switch, headerIcon } from './kit/kit';
 import { HdRabbit, HdAsteroid02, HdMagicWand03 } from './ui/icons';
 import { Reveal } from './kit/Collapse';
 import { NumberBox } from './kit/NumberBox';
-
+import { SMALL_FIX } from '../game/smallFixSwitch';
 function previewDistance(v: number): number {
   if (v <= 5) return 0;
   if (v <= 50) return Math.round(180 + (v - 5) / 45 * 170);
@@ -46,7 +46,15 @@ export const AICategorySettingsPanel: React.FC<Props> = ({ value: local, onChang
   const toggleSkill = (stat: UpgradeStat) => {
     onChange({ ...local, customUpgradeLogic: { ...local.customUpgradeLogic, priorities: { ...priorities, [stat]: priorities[stat] > 0 ? 0 : 1 } } });
   };
+  const [typed, setTyped] = React.useState<Partial<Record<UpgradeStat, string>>>({});
+  const leavePriority = (stat: UpgradeStat) => {
+    if (SMALL_FIX.R1086 === 0) return;
+    const t = typed[stat];
+    setTyped(o => { const n = { ...o }; delete n[stat]; return n; });
+    if (t === '') onChange({ ...local, customUpgradeLogic: { ...local.customUpgradeLogic, priorities: { ...priorities, [stat]: 1 } } });
+  };
   const setPriorityInput = (stat: UpgradeStat, raw: string) => {
+    if (SMALL_FIX.R1086 !== 0) { setTyped(o => ({ ...o, [stat]: raw })); if (raw === '') return; }
     let n = 1;
     if (raw !== '') {
       const p = parseInt(raw, 10);
@@ -108,7 +116,8 @@ export const AICategorySettingsPanel: React.FC<Props> = ({ value: local, onChang
                   <Switch checked={on} onChange={() => toggleSkill(id)} label={`${label} enabled`} />
                   <NumberBox
                     inputMode="numeric" min={1} max={99}
-                    value={on ? (priorities[id] || 1) : ''}
+                    value={on ? (SMALL_FIX.R1086 !== 0 && typed[id] !== undefined ? typed[id]! : (priorities[id] || 1)) : ''}
+                    onBlur={() => leavePriority(id)}
                     placeholder={on ? '' : '-'}
                     disabled={!on}
                     onChange={e => setPriorityInput(id, e.target.value)}

@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { TEXT_LIMITS } from './kit/textLimits';
 import { Bot, HdFileUser, HdArtificialIntelligence03, HdBoxingGlove01, HdFingerprintScan } from './ui/icons';
 import { dreadBehavior } from '../types';
-import { LibraryItem, EnemyConfig, AIBehavior, UpgradeLogic, FacingType, TankConfig, GameModeConfig, TEAM_COLORS, TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, TEAM_NAMES, AIBehaviorCategory, isTeamMode, offeredBehaviorsForMode, allowedBehaviorsForMode, defaultBehaviorForMode, keepsOwnColor, SANDBOX_TEAMS, TEAM_IDX_NEUTRAL } from '../types';
+import { LibraryItem, EnemyConfig, AIBehavior, UpgradeLogic, FacingType, TankConfig, GameModeConfig, TEAM_COLORS, TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, TEAM_NAMES, AIBehaviorCategory, isTeamMode, offeredBehaviorsForMode, kindMode, allowedBehaviorsForMode, defaultBehaviorForMode, keepsOwnColor, SANDBOX_TEAMS, TEAM_IDX_NEUTRAL } from '../types';
 import { isGameDark } from '../utils/gameColors';
 import { TankPreview } from './TankPreview';
 import { GameFloor } from './shared/GameFloor';
@@ -34,7 +34,7 @@ export const EnemyConfigPopup: React.FC<Props> = ({
   aiBehaviorCategories,
 }) => {
   const tankConfig = libraryItem.fileData.data as TankConfig;
-  const mode = gameModeConfig?.mode || 'sandbox';
+  const mode = gameModeConfig ? kindMode(gameModeConfig) : 'sandbox';
   const sbFfa = mode === 'sandbox' && gameModeConfig?.sandboxFfa === true;
   const teamCount = mode === 'sandbox' ? 4 : (gameModeConfig?.teams || 2);
 

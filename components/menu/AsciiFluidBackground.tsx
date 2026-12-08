@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { getEffectiveDPR } from '../../utils/zoomCompensation';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { SmokeSim, smokeGridFor, SMOKE_CELLS, SMOKE_HZ } from './smokeSim';
 
 const ROWS_TARGET = 90;
@@ -436,6 +437,10 @@ class SmokeView {
     host.appendChild(this.canvas);
     this.reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.abort = new AbortController();
+    if (SMALL_FIX.G1075 !== 0 && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', () => { this.reduced = mq.matches; this.stillDrawn = false; this.kick(); }, { signal: this.abort.signal });
+    }
     this.installInput(this.abort.signal);
     this.resizeObs.observe(this.canvas);
     this.screenObs?.observe(this.canvas);
@@ -605,6 +610,9 @@ class SmokeView {
     } else if (this.cpu && (stepped || !this.stillDrawn || this.reduced) && now - this.lastPaint >= FALLBACK_INTERVAL_MS - 1) {
       this.lastPaint = now;
       this.cpu.draw(this, sim, mix);
+    } else if (SMALL_FIX.CH096 !== 0 && this.cpu) {
+      if (this.reduced && this.warmLeft <= 0) { this.rafId = requestAnimationFrame(this.loop); return; }
+      if (SMALL_FIX.R1154 !== 0) { this.rafId = requestAnimationFrame(this.loop); return; }
     }
     this.stillDrawn = true;
     if (this.reduced && this.warmLeft <= 0) return;
@@ -712,6 +720,8 @@ function makeCanvas(): HTMLCanvasElement {
   canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none;';
   return canvas;
 }
+
+export const __smokeHooks = { make: (): SmokeView => new SmokeView() };
 
 let _view: SmokeView | null = null;
 function smokeView(): SmokeView {

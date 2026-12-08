@@ -7,15 +7,15 @@ import { Modal } from './kit/Modal';
 import { Reveal } from './kit/Collapse';
 import { HelpTooltip } from './shared/HelpTooltip';
 import { HdAiBrain01, SearchX } from './ui/icons';
-import { FEEL_ROWS } from '../game/humanFeel';
+import { FEEL_ROWS, groupsRowOn } from '../game/humanFeel';
 
 type Feel = GameModeConfig['botFeel'];
-const rowOn = (bf: Feel, key: string): boolean => { const e = bf?.rows?.[key]; return !e || e.on !== false; };
+const rowOn = (bf: Feel, key: string, g?: GameModeConfig): boolean => { if (key === 'groups' && g) return groupsRowOn(g); const e = bf?.rows?.[key]; return !e || e.on !== false; };
 
 export const BotsCard: React.FC<{ logic: GameLogic; config: GameModeConfig; onUpdate: () => void }> = ({ logic, config, onUpdate }) => {
   const bf = config.botFeel;
   const [open, setOpen] = useState(false);
-  const onCount = FEEL_ROWS.reduce((n, r) => n + (rowOn(bf, r.key) ? 1 : 0), 0);
+  const onCount = FEEL_ROWS.reduce((n, r) => n + (rowOn(bf, r.key, config) ? 1 : 0), 0);
   return (
     <Group title="Bots" icon={headerIcon(HdAiBrain01)} collapsible defaultOpen={false}>
       <ToggleRow label="Match Mood"
@@ -33,7 +33,7 @@ const BotBehavioursPopup: React.FC<{ logic: GameLogic; config: GameModeConfig; o
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const rows = q === '' ? FEEL_ROWS : FEEL_ROWS.filter(r => r.title.toLowerCase().includes(q) || r.tip.toLowerCase().includes(q));
-  const onCount = FEEL_ROWS.reduce((n, r) => n + (rowOn(bf, r.key) ? 1 : 0), 0);
+  const onCount = FEEL_ROWS.reduce((n, r) => n + (rowOn(bf, r.key, config) ? 1 : 0), 0);
   return (
     <Modal title="Bot Behaviours" icon={<HdAiBrain01 size={18} />} onClose={onClose} width={900} fit surface="content" phoneFull
       footer={close => <>
@@ -48,7 +48,7 @@ const BotBehavioursPopup: React.FC<{ logic: GameLogic; config: GameModeConfig; o
             <div className="k-dv-grid k-bf-grid">
               {rows.map(r => {
                 const e = bf?.rows?.[r.key];
-                const on = rowOn(bf, r.key);
+                const on = rowOn(bf, r.key, config);
                 return (
                   <div key={r.key} className={on ? 'k-dv-tile k-bf-tile k-dv-tile-on' : 'k-dv-tile k-bf-tile'}>
                     <label className="k-bf-head">

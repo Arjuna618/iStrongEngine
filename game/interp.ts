@@ -94,15 +94,18 @@ export class FixedStepInterp {
     if (from._ipStep !== this.stamp || from._ipLife !== from.id) return;
     to._ipStep = this.stamp; to._ipLife = to.id; to._ipOff = from._ipOff;
     if (to.size > 0 && from.size > 0) this.pv[from._ipOff + 4] *= from.size / to.size;
+    if (SMALL_FIX.R1065 !== 0 && to.size > 0) this.pv[from._ipOff + 10] = to.size;
   }
 
   reset(): void {
     this.captured = false;
+    if (SMALL_FIX.G1004 !== 0) { this.wStamp = -1; this.pJumpAt = -1; this.pJumpOut = -1; this.camHeld = false; }
     this.n = 0;
     this.ringN = 0;
     if (SMALL_FIX.GH292 !== 0) {
       this.pTur = null; this.pLay = null; this.ringT.length = 0;
       this.portArr = null; this.wallArr = null; this.rockArr = null;
+      if (SMALL_FIX.CH064 !== 0) this.mmArr = null;
     }
   }
 
@@ -246,6 +249,7 @@ export class FixedStepInterp {
       this.put(p.position.x); this.put(p.position.y); this.put(p.rotation); this.put(p.opacity);
       this.put(p.growth); this.put(p.damageOverlay); this.put(p._fadeT); this.put(p.displayHp);
       this.put(p.displayShield); this.put(p.hpBarOpacity);
+      if (SMALL_FIX.R1065 !== 0) this.put(p.size);
     }
   }
 
@@ -367,6 +371,10 @@ export class FixedStepInterp {
     if (!isNum(c) || p !== p) { this.sv[o] = NaN; return c; }
     this.sv[o] = c;
     return angLerp(p, c, this.f);
+  }
+
+  private keepRing(r: any): void {
+    this.sv[this.o++] = r.x; this.sv[this.o++] = r.y; this.sv[this.o++] = r.r; this.sv[this.o++] = r.opacity;
   }
 
   private back(c: any): any {
@@ -558,10 +566,10 @@ export class FixedStepInterp {
       this.o = this.ringOff;
       for (let i = 0; i < rn; i++) {
         const r = rings[i];
-        if (r.turret !== this.ringT[i]) { this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; continue; }
+        if (r.turret !== this.ringT[i]) { if (SMALL_FIX.CH063 !== 0) { this.keepRing(r); continue; } this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; continue; }
         if (SMALL_FIX.CH045 !== 0) {
           const dx = r.x - this.pv[this.o], dy = r.y - this.pv[this.o + 1];
-          if (!(dx * dx + dy * dy < JUMP_DIST_SQ)) { this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; continue; }
+          if (!(dx * dx + dy * dy < JUMP_DIST_SQ)) { if (SMALL_FIX.CH063 !== 0) { this.keepRing(r); continue; } this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; this.sv[this.o++] = NaN; continue; }
         }
         r.x = this.lin(r.x); r.y = this.lin(r.y); r.r = this.lin(r.r); r.opacity = this.lin(r.opacity);
       }
@@ -619,6 +627,7 @@ export class FixedStepInterp {
       p.rotation = this.ang(p.rotation); p.opacity = this.lin(p.opacity); p.growth = this.lin(p.growth);
       p.damageOverlay = this.lin(p.damageOverlay); p._fadeT = this.lin(p._fadeT); p.displayHp = this.lin(p.displayHp);
       p.displayShield = this.lin(p.displayShield); p.hpBarOpacity = this.lin(p.hpBarOpacity);
+      if (SMALL_FIX.R1065 !== 0) p.size = this.lin(p.size);
       this.touch(p, KIND_SHAPE, false);
     }
   }
@@ -706,6 +715,7 @@ export class FixedStepInterp {
         p.rotation = this.back(p.rotation); p.opacity = this.back(p.opacity); p.growth = this.back(p.growth);
         p.damageOverlay = this.back(p.damageOverlay); p._fadeT = this.back(p._fadeT); p.displayHp = this.back(p.displayHp);
         p.displayShield = this.back(p.displayShield); p.hpBarOpacity = this.back(p.hpBarOpacity);
+        if (SMALL_FIX.R1065 !== 0) p.size = this.back(p.size);
       }
       this.tObj[k] = null;
     }

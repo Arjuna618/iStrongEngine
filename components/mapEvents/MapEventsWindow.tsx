@@ -1,4 +1,7 @@
+import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { keyForAnotherWindow } from '../shared/escapeStack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
 import { lintEvents } from '../../game/mapEvents/problems';
@@ -38,6 +41,8 @@ export const MapEventsWindow: React.FC<{ logic: GameLogic; areaId: string; page:
   const [focus, setFocus] = useState<number | null>(firstFocus);
   const [search, setSearch] = useState('');
   const [templates, setTemplates] = useState(false);
+  const templatesOpen = useRef(false);
+  templatesOpen.current = templates;
   const searchBox = useRef<HTMLDivElement>(null);
   const go = useCallback((p: string, f?: number) => { setPageRaw(p as Page); setRemembered(p); setFocus(f ?? null); setSearch(''); }, [setRemembered]);
   const readOnly = logic.state.isTestMode;
@@ -66,9 +71,11 @@ export const MapEventsWindow: React.FC<{ logic: GameLogic; areaId: string; page:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      const typing = !!t && ((t.tagName === 'INPUT' && (SMALL_FIX.G1273 === 0 || !/^(checkbox|radio|range)$/.test((t as HTMLInputElement).type))) || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      if (SMALL_FIX.R1165E !== 0 && keyForAnotherWindow(e.target, searchBox.current !== null ? searchBox.current.closest('[aria-modal="true"]') : null)) return;
       if ((e.ctrlKey || e.metaKey) && shortcutKey(e) === 'k') { e.preventDefault(); searchBox.current?.querySelector('input')?.focus(); return; }
       if (typing || !(e.ctrlKey || e.metaKey) || shortcutKey(e) !== 'z' || readOnly) return;
+      if (SMALL_FIX.G1175 !== 0 && templatesOpen.current) return;
       e.preventDefault();
       if (e.shiftKey) { logic.redoMapEdit(); } else { logic.undoMapEdit(); }
       ctx.refresh();
@@ -124,7 +131,7 @@ export const MapEventsWindow: React.FC<{ logic: GameLogic; areaId: string; page:
     }
   };
   return (
-    <>
+    <NoSettingUndo>
       <Modal title="Map Events" icon={<MevEvents size={18} absoluteStrokeWidth />} width={windowSize().w} onClose={onClose} fit bodyClassName="k-modal-body-flush" waitHeight={bodyH} surface="content"
         headerRight={<>
           <div ref={searchBox} className="k-ev-search"><SearchField value={search} onChange={setSearch} placeholder="Search" maxLength={TEXT_LIMITS.SEARCH_SMALL} /></div>
@@ -154,7 +161,7 @@ export const MapEventsWindow: React.FC<{ logic: GameLogic; areaId: string; page:
         </div>
       </Modal>
       {templates ? <TemplatesWindow ctx={ctx} onClose={() => setTemplates(false)} onDone={() => go('overview')} /> : null}
-    </>
+    </NoSettingUndo>
   );
 };
 

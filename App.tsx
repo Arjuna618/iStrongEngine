@@ -8,10 +8,11 @@ import { EnemyToolUI } from './components/EnemyToolUI';
 import { LeaderboardUI } from './components/LeaderboardUI';
 import { GameLogic, PLAYER_NAME_MAX } from './game/GameLogic';
 import { installTravel } from './game/travelTrip';
+import { mcSettled, mcWhole } from './game/mc/mcHook';
 installTravel(GameLogic as unknown as { travelHooks: unknown });
 import { showLoading as showMatchLoading, loadingReady as matchLoadingReady, hideLoading as hideMatchLoading } from './utils/loadingScreen';
 import { ArrasLoadingScreen } from './components/ArrasLoadingScreen';
-GameLogic.tripLoad = { start: () => { void showMatchLoading(); }, end: () => matchLoadingReady() };
+GameLogic.tripLoad = { start: () => { void showMatchLoading(); }, end: () => { void mcSettled().then(() => matchLoadingReady()); } };
 import { INITIAL_GAME_STATE } from './types';
 import { EditPlayerStatsPopup } from './components/EditPlayerStatsPopup';
 import { DebugVisibilityPopup } from './components/DebugVisibilityPopup';
@@ -59,6 +60,7 @@ import { hasUnseenUpdates } from './components/updates/updatesRegistry';
 import { fireTip } from './utils/tips';
 import { registerEditorNoticeHost } from './utils/editorNotice';
 import { installHistoryRecorder, pokeDesignHistory, flushDesignHistory } from './components/shell/historyRecorder';
+import { installSettingUndo } from './components/kit/settingUndo';
 import { ContextMenuHost, installContextMenuGuard } from './components/shell/ContextMenu';
 import { installTextFade, setTextFadePlaying } from './components/shell/textFade';
 import { MainMenu } from './components/menu/MainMenu';
@@ -93,6 +95,7 @@ import { isPhoneDevice, isTouchScreen } from './utils/device';
 const DVH_OK = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', '1dvh');
 const rootVh = (): string => (DVH_OK && isTouchScreen() ? 'dvh' : 'vh');
 import { SMALL_FIX } from './game/smallFixSwitch';
+if (typeof document !== 'undefined' && SMALL_FIX.SL950 !== 0) document.documentElement.classList.add('k-sl950');
 import { startProjectSystem, projectSystem } from './components/project/projectSystem';
 import { PanelScope } from './components/kit/panelMemory';
 import { useProjectKeys } from './components/project/useProjectKeys';
@@ -428,7 +431,8 @@ export default function App() {
         if (gl && !gl.isSoftware()) gl.initGeomProgram();
         return logic.beginPlaySession(config);
       })
-      .then(() => { setScreen('engine'); setPlayLaunching(false); matchLoadingReady(); })
+      .then(() => { setScreen('engine'); setPlayLaunching(false); return mcSettled(logic); })
+      .then(() => matchLoadingReady())
       .catch(err => { console.error('Play session start failed:', err); setPlayLaunching(false); hideMatchLoading(); });
   }, [logic, playLaunching]);
 
@@ -462,7 +466,7 @@ export default function App() {
     if (showLoading) return;
     const fromHash = () => {
       const page = legalPageOfHash(window.location.hash);
-      if (page) setLegal(cur => (cur ? cur : { page, ask: !termsAgreed() }));
+      if (page) setLegal(cur => (cur ? (SMALL_FIX.G1106 !== 0 && cur.page !== page ? { ...cur, page } : cur) : { page, ask: !termsAgreed() }));
     };
     fromHash();
     window.addEventListener('hashchange', fromHash);
@@ -501,7 +505,7 @@ export default function App() {
     }
 
     setLogic(gameLogic);
-    gameLogic.isTurretPlacementEnabled = false;
+    gameLogic.isTurretPlacementEnabled = SMALL_FIX.R1160 !== 0 ? toolStore.get() === 'turret' : false;
     gameLogic.isTankToolActive = false;
     gameLogic.turretPlacing = false;
 
@@ -553,6 +557,7 @@ export default function App() {
   const forceUpdate = useCallback(() => setTick(t => t + 1), []);
 
   const toastRef = useRef<((variant: 'success' | 'error' | 'info', message: string) => void) | null>(null);
+  const _warnAfterStart = useRef<string | null>(null);
   const handleTestTank = useCallback(() => {
     if (!logic) return;
     if (logic.playWouldStartAsProjectile()) {
@@ -561,8 +566,11 @@ export default function App() {
     }
     flushDesignHistory();
     { const sure = logic.mapEventsProblems().filter(p => !p.warn).length;
-      if (sure > 0) toast('info', `${sure} ${sure === 1 ? 'Problem' : 'Problems'} in this map's Map Events: what it names will not run.`); }
+      const _w = sure > 0 ? `${sure} ${sure === 1 ? 'Problem' : 'Problems'} in this map's Map Events: what it names will not run.` : '';
+      if (_w !== '' && SMALL_FIX.R1076 !== 0 && !logic.state.isTestMode) _warnAfterStart.current = _w;
+      else if (_w !== '') toast('info', _w); }
     logic.enterTestMode();
+    if (!logic.state.isTestMode) _warnAfterStart.current = null;
     setTick(t => t + 1);
   }, [logic]);
 
@@ -607,7 +615,12 @@ export default function App() {
 
   const isTestMode = logic?.state.isTestMode || false;
   const isDebugMenuOpen = logic?.state.isDebugMenuOpen || false;
-  useEffect(() => { if (isTestMode) clearAllToasts(); }, [isTestMode]);
+  useEffect(() => {
+    if (!isTestMode) { _warnAfterStart.current = null; return; }
+    clearAllToasts();
+    const w = _warnAfterStart.current;
+    if (w !== null) { _warnAfterStart.current = null; toast('info', w); }
+  }, [isTestMode]);
 
   const curtain = useScreenCurtain();
   const screenFit = useScreenFit(chromeScale);
@@ -670,13 +683,18 @@ export default function App() {
 
   useEffect(() => { if (!isTestMode || !logic?.state.paused) setShowAppSettings(false); }, [isTestMode, logic?.state.paused]);
   const handleRespawn = useCallback(() => { logic?.respawnPlayer(); }, [logic]);
-  const handleDeathExit = useCallback(() => { curtain.go(() => { logic?.exitTestMode(); }); }, [logic, curtain]);
+  const leaveMatch = useCallback(() => {
+    if (!logic) return;
+    if (SMALL_FIX.MC1140 !== 0) curtain.go(() => mcWhole(logic).then(() => { logic.exitTestMode(); }));
+    else curtain.go(() => { logic.exitTestMode(); });
+  }, [logic, curtain]);
+  const handleDeathExit = useCallback(() => { leaveMatch(); }, [leaveMatch]);
   useEffect(() => {
     if (!logic) return;
-    const go = () => { curtain.go(() => { logic.exitTestMode(); }); };
+    const go = () => { leaveMatch(); };
     logic.onRequestExit = go;
     return () => { if (logic.onRequestExit === go) logic.onRequestExit = null; };
-  }, [logic, curtain]);
+  }, [logic, leaveMatch]);
   const handlePlayerNameChange = useCallback((name: string) => { logic?.setPlayerName(name); }, [logic]);
 
   useEffect(() => {
@@ -691,6 +709,10 @@ export default function App() {
   useEffect(() => {
     if (!logic) return;
     return installHistoryRecorder(logic, () => historyScreenRef.current === 'engine' && !showLoadingRef.current);
+  }, [logic]);
+  useEffect(() => {
+    if (!logic) return;
+    return installSettingUndo(logic, () => historyScreenRef.current === 'engine' && !showLoadingRef.current);
   }, [logic]);
   const ctxTestRef = useRef(isTestMode);
   ctxTestRef.current = isTestMode;
@@ -799,7 +821,7 @@ export default function App() {
       <ProjectNotices active={screen === 'engine' && !isTestMode && !sizeGate} />
       {showShortcuts && <KeyboardShortcutsPopup onClose={() => setShowShortcuts(false)} />}
       {showAbout && <AboutPopup onClose={() => setShowAbout(false)} onOpenLegal={openLegal} />}
-      {legal && <LegalWindow page={legal.page} ask={legal.ask} onPage={legalHashTo} onClose={() => { legalHashTo(null); setLegal(null); }}
+      {legal && <LegalWindow page={legal.page} ask={legal.ask} onPage={SMALL_FIX.G1106 !== 0 ? (p => { legalHashTo(p); setLegal(cur => (cur && cur.page !== p ? { ...cur, page: p } : cur)); }) : legalHashTo} onClose={() => { legalHashTo(null); setLegal(null); }}
         onAgree={() => { const then = legal.then; legalHashTo(null); agreeToTerms(); setLegal(null); then?.(); }} />}
 
       {sizeGate && <ScreenSizeGuard fit={screenFit} engineParts={engineParts} onTamper={lockEngine} />}
@@ -978,7 +1000,7 @@ export default function App() {
                         titleTip="Game logic stopped." onClose={() => logic.setPaused(false)} closeLabel="Resume"
                         footer={
                             <button type="button" className="k-btn k-btn-secondary k-btn-lg"
-                                onClick={() => curtain.go(() => logic.exitTestMode())}>
+                                onClick={() => leaveMatch()}>
                                 <LogOut size={16} />
                                 {logic.playSessionActive ? 'Back to Play Menu' : 'Return to Editor'}
                             </button>
@@ -1000,9 +1022,12 @@ export default function App() {
                                     help="Opens the debug tools: the Spawn Tool, Manage Players (your level, skill points, God Mode, Ghost Mode and the camera zoom are there too) and Debug Visibility."
                                     onClick={() => {
                                     if (!logic.debugAccess()) return;
-                                    setDebugLevelInput(logic.state.level.toString());
-                                    setDebugPointsInput(logic.state.skillPoints.toString());
-                                    logic.updateState({ isDebugMenuOpen: true });
+                                    const open = (): void => {
+                                        setDebugLevelInput(logic.state.level.toString());
+                                        setDebugPointsInput(logic.state.skillPoints.toString());
+                                        logic.updateState({ isDebugMenuOpen: true });
+                                    };
+                                    if (SMALL_FIX.MC1140 !== 0) void mcWhole(logic).then(open); else open();
                                 }} />
                             </Reveal>
                         </MenuCard>

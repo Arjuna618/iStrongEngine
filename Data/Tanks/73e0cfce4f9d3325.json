@@ -79,7 +79,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.838351,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -337,7 +337,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.791967,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -599,7 +599,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.838351,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -857,7 +857,7 @@
           "bouncy": true,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.791967,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -1119,7 +1119,7 @@
           "bouncy": false,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.838351,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -1377,7 +1377,7 @@
           "bouncy": false,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.791967,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -1639,7 +1639,7 @@
           "bouncy": false,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.838351,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {
@@ -1897,7 +1897,7 @@
           "bouncy": false,
           "statCalculatorType": "necro",
           "topSpeedRatio": 1.791967,
-          "necroInfect": false
+          "necroInfect": true
         },
         "projectileBehaviors": [
           {

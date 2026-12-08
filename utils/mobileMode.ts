@@ -1,4 +1,5 @@
 import { MOBILE_ARRAS } from '../game/mobileSwitch';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 
 let _eligible: boolean | null = null;
 let _touchLast = true;
@@ -13,7 +14,9 @@ export function mobileEligible(): boolean {
   const touchBody = !!document.body && 'ontouchstart' in document.body;
   const arras = touchBody && /android|mobi/i.test(ua);
   const ipad = /Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1;
-  return (_eligible = arras || ipad);
+  const desk = SMALL_FIX.R1091 !== 0 && touchBody && (navigator.maxTouchPoints || 0) > 1 && typeof window.matchMedia === 'function'
+    && window.matchMedia('(any-pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
+  return (_eligible = arras || ipad || desk);
 }
 
 function _notify(): void { _version++; for (const f of _subs) f(); }

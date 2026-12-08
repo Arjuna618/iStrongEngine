@@ -326,6 +326,14 @@ export function matchTreeGroups(key: string): EvolutionEntry[] | undefined {
 }
 export function matchTreeVersion(): number { return _mtVersion; }
 export function clearMatchTree(): void { if (_mtGroups !== null) { _mtGroups = null; _mtRoot = null; _mtVersion++; } }
+export const MC_EVOLUTIONTREE_MODULE = {
+  name: 'evolutionTree',
+  get: (): unknown => (SMALL_FIX.MC1119 !== 0 ? [_mtGroups, _mtRoot, _mtVersion] : []),
+  set: (v: unknown): void => {
+    if (SMALL_FIX.MC1119 === 0 || !Array.isArray(v) || v.length !== 3) return;
+    _mtGroups = v[0] as Map<string, EvolutionEntry[]> | null; _mtRoot = v[1] as Map<string, string> | null; _mtVersion = v[2] as number;
+  },
+};
 export function swapMatchTree(from: string, to: string | undefined): void {
   const groups = _mtGroups ?? (_mtGroups = new Map());
   const parents = SMALL_FIX.G868 !== 0 ? [...new Set([...Object.keys(FULL_EVOLUTION_TREE), ...groups.keys()])] : Object.keys(FULL_EVOLUTION_TREE);
@@ -448,6 +456,16 @@ export function buildTankLibraryMap(tankLibrary: LibraryItem[] | undefined, mode
   standInOldDreadCopies(map, mode);
   standInBossCopies(map);
   standInBookTreeFiles(map);
+  if (SMALL_FIX.G1202 !== 0) for (let i = 0; i < tankLibrary.length; i++) {
+    const item = tankLibrary[i];
+    if (item.fileData.type !== 'Tank') continue;
+    const id = item.id || '';
+    const s = id.lastIndexOf('/'), d = id.lastIndexOf('.');
+    if (s >= 0 && d > s) continue;
+    const name = (item.name || '').trim();
+    if (!name || map.has(name)) continue;
+    map.set(name, item);
+  }
   return map;
 }
 

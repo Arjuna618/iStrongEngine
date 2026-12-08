@@ -3,7 +3,9 @@ import { TEXT_LIMITS } from '../kit/textLimits';
 import type { Num, Ref, SpawnGroup, WaveCell, WaveOverride, WavePlan, ZoneLike } from '../../game/mapEvents/doc';
 import { rectsOf, SIDE_WORDS, zoneShapeOf } from '../../game/mapEvents/doc';
 import { tracePoly, shapeCellPoints } from '../../game/areaShape';
-import { previewMeans, breakSeconds, rollWave, lineOfMean, type WaveRoll } from '../../game/mapEvents/waves';
+import { previewMeans, breakSeconds, rollWave, lineOfMean, waveTestHolds, type WaveRoll } from '../../game/mapEvents/waves';
+import { useGameThemeVersion } from '../../utils/useGameTheme';
+import { getEffectiveDPR } from '../../utils/zoomCompensation';
 import { priceOfLine, ROUNDS_HEAVY } from '../../game/mapEvents/priceTank';
 import { evalNum } from '../../game/mapEvents/num';
 import { addGroup, copyForPaste, fillDown, pasteLine, ramp, removeAt, sentenceOf, setAt, tagWords, typeCell, withIds, wordOfCards, type Path } from '../../game/mapEvents/docOps';
@@ -59,7 +61,7 @@ const LineDetail: React.FC<{ g: SpawnGroup; path: Path; ctx: EvCtx }> = ({ g, pa
         <FieldRow stacked label="Name" help="What it is called in every list and menu of this map."><TextField maxLength={TEXT_LIMITS.NAME} value={g.name} onChange={v => put('name', v)} /></FieldRow>
         <Facts items={factsFrom(lineFacts(g, thingNamer(ctx)))} />
         <FieldRow label="How Many" help="How many of this line come in a wave. It can grow with the wave."><NumField value={g.count} onChange={v => put('count', v)} /></FieldRow>
-        <FieldRow label="Random, More Or Less" help="0.2: up to a fifth more or less."><NumberBox className="k-field k-ev-num" value={g.spread ?? 0} step={0.05} min={0} max={1} onChange={e => put('spread', num(e.target.value) ?? 0)} /></FieldRow>
+        <FieldRow label="Random, More Or Less" help="0.2: up to a fifth more or less."><NumberBox keepText className="k-field k-ev-num" value={g.spread ?? 0} step={0.05} min={0} max={1} onChange={e => put('spread', num(e.target.value) ?? 0)} /></FieldRow>
         <SelectRow label="Rounding" help="How a count like 2.5 becomes whole: by chance 2 or 3, down to 2, or to the nearest." value={g.round ?? 'chance'} onChange={v => put('round', v)} options={[{ value: 'chance', label: 'By Chance' }, { value: 'floor', label: 'Down' }, { value: 'nearest', label: 'Nearest' }]} />
         <ToggleRow label="Holds The Next Wave" help="On: the next wave waits until these are gone. Off: they do not count." checked={g.blocks !== false} onChange={v => put('blocks', v)} />
         <ToggleRow label="On" help="Off: this line brings nothing." checked={!g.off} onChange={v => put('off', v ? undefined : true)} />
@@ -131,6 +133,7 @@ const WaveGrid: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx }> = ({ plan, 
   const cells = plan.cells ?? [];
   const typedCells = useMemo(() => { const m = new Map<string, WaveCell>(); for (const c of cells) m.set(`${c.g}:${c.w}`, c); return m; }, [cells]);
   const shown = (g: SpawnGroup, w: number): number => { const v = evalNum(g.count, w); return Number.isFinite(v) ? v : 0; };
+  const skips = (g: SpawnGroup, w: number): boolean => SMALL_FIX.R1101 !== 0 && (g.off === true || !waveTestHolds(g.test, w));
   const write = (g: SpawnGroup, w: number, raw: string) => ctx.commit(d => typeCell(d!, pi, g.id, w, raw));
   const win = useRowWindow(plan.groups.length, i => String(plan.groups[i].id), 31);
   return (
@@ -149,7 +152,8 @@ const WaveGrid: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx }> = ({ plan, 
               <td className="k-ev-grid-name">{g.name}</td>
               {waves.map(w => {
                 const t = typedCells.get(`${g.id}:${w}`);
-                return <td key={w}><input maxLength={TEXT_LIMITS.NUMBER} className={t ? 'k-ev-cell k-ev-cell-typed' : 'k-ev-cell'} aria-label={`${g.name}, wave ${w}`} value={t ? t.n : Math.round(shown(g, w) * 100) / 100} inputMode="decimal" onChange={e => write(g, w, e.target.value)} /></td>;
+                const sk = skips(g, w);
+                return <td key={w}><input maxLength={TEXT_LIMITS.NUMBER} className={t && !sk ? 'k-ev-cell k-ev-cell-typed' : 'k-ev-cell'} aria-label={sk ? `${g.name}, wave ${w}, not in this wave` : `${g.name}, wave ${w}`} value={sk ? 0 : t ? t.n : Math.round(shown(g, w) * 100) / 100} disabled={sk} inputMode="decimal" onChange={e => write(g, w, e.target.value)} /></td>;
               })}
             </tr>
           ))}
@@ -167,11 +171,36 @@ const Preview: React.FC<{ plan: WavePlan; ctx: EvCtx }> = ({ plan, ctx }) => {
   const [seed, setSeed] = useState(1);
   const [ten, setTen] = useState<number[] | null>(null);
   const means = useMemo(() => previewMeans(plan, wave, 40, seed), [plan, wave, seed]);
-  const room = ctx.doc?.match?.maxTanksAlive ?? ctx.logic.state.gameModeConfig.maxTanksAlive ?? 50;
+  const merged = useMemo(() => (SMALL_FIX.G1061 !== 0 ? ctx.logic.mapEventsTankRoom() : undefined), [ctx.doc, ctx.logic, ctx.logic.state.mapConfig, ctx.logic.state.multiAreaConfig]);
+  const room = merged ?? ctx.doc?.match?.maxTanksAlive ?? ctx.logic.state.gameModeConfig.maxTanksAlive ?? 50;
   const box = useRef<HTMLCanvasElement>(null);
+  const themeVer = useGameThemeVersion();
+  const [backing, setBacking] = useState<readonly [number, number]>([720, 150]);
+  useEffect(() => {
+    if (SMALL_FIX.R1104 === 0) return;
+    const c = box.current; if (!c) return;
+    const apply = (w: number, h: number) => {
+      if (w <= 0 || h <= 0) return;
+      const dpr = getEffectiveDPR();
+      const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+      setBacking(prev => (Math.abs(bw - prev[0]) > 4 || Math.abs(bh - prev[1]) > 4 ? [bw, bh] : prev));
+    };
+    apply(c.clientWidth, c.clientHeight);
+    const ro = new ResizeObserver(es => { for (const e of es) apply(e.contentRect.width, e.contentRect.height); });
+    ro.observe(c);
+    return () => ro.disconnect();
+  }, []);
   const series = useMemo(() => {
     const out: number[] = [];
-    for (let w = 1; w <= 150; w += 3) { const m = previewMeans(plan, w, 6, seed); out.push(m.filter(x => x.holds).reduce((s, x) => s + x.mean, 0)); }
+    const tankShare = (x: { name: string; id?: unknown }): number => {
+      if (SMALL_FIX.G1062 === 0) return 1;
+      const g = lineOfMean(plan, x as { name: string });
+      if (!g) return 1;
+      let all = 0, shapes = 0;
+      for (const c of g.cards) { const w = c.weight > 0 ? c.weight : 0; all += w; if (c.shape !== undefined) shapes += w; }
+      return all > 0 ? 1 - shapes / all : 1;
+    };
+    for (let w = 1; w <= 150; w += 3) { const m = previewMeans(plan, w, 6, seed); out.push(m.filter(x => x.holds).reduce((s, x) => s + x.mean * tankShare(x), 0)); }
     return out;
   }, [plan, seed]);
   React.useLayoutEffect(() => {
@@ -179,24 +208,25 @@ const Preview: React.FC<{ plan: WavePlan; ctx: EvCtx }> = ({ plan, ctx }) => {
     const g = c.getContext('2d'); if (!g) return;
     const W = c.width, H = c.height, top = Math.max(room, ...series, 1);
     g.clearRect(0, 0, W, H);
+    if (SMALL_FIX.R1104 !== 0) g.lineWidth = getEffectiveDPR();
     const css = getComputedStyle(c);
     g.strokeStyle = css.getPropertyValue('--text-tertiary') || 'gray';
     g.beginPath(); g.moveTo(0, H - room / top * H); g.lineTo(W, H - room / top * H); g.stroke();
     g.strokeStyle = css.getPropertyValue('--text-primary') || 'gray';
     g.beginPath(); series.forEach((v, i) => { const x = i / (series.length - 1) * W, y = H - v / top * H; if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); }); g.stroke();
-  }, [series, room]);
+  }, [series, room, SMALL_FIX.R1104 !== 0 ? themeVer : 0, backing]);
   const over = series.findIndex(v => v > room);
   const priced = useMemo(() => means.map(m => { const p = priceOfLine(lineOfMean(plan, m), ctx.doc, ctx.logic.state.tankLibrary); return { ...m, rounds: m.mean * p.rounds, shapes: m.mean * p.shapes }; }), [means, ctx.doc, ctx.logic.state.tankLibrary]);
   const sumOf = priced.reduce((s, m) => ({ bodies: s.bodies + m.mean, shapes: s.shapes + m.shapes, rounds: s.rounds + m.rounds }), { bodies: 0, shapes: 0, rounds: 0 });
   return (
     <div className="k-ev-page">
       <Group title="One Wave">
-        <FieldRow label="Wave" help="The wave these numbers are for."><NumberBox className="k-field k-ev-num" value={wave} min={1} onChange={e => setWave(Math.max(1, num(e.target.value) ?? 1))} /></FieldRow>
+        <FieldRow label="Wave" help="The wave these numbers are for."><NumberBox keepText className="k-field k-ev-num" value={wave} min={1} onChange={e => setWave(Math.max(1, num(e.target.value) ?? 1))} /></FieldRow>
         <div className="k-ev-inline">
           <Button size="sm" variant="secondary" onClick={() => setRoll(rollWave(plan, wave, seed))}>Roll This Wave</Button>
           <Button size="sm" variant="secondary" onClick={() => { const all = []; for (let k = 0; k < 10; k++) all.push(rollWave(plan, wave, seed + k).total); setTen(all); }}>Roll 10 Times</Button>
           <Button size="sm" variant="ghost" onClick={() => setSeed(s => s + 1)}>Another Roll</Button>
-          <Button size="sm" variant="ghost" title="Plays a match from this wave. Nothing is written to the map." onClick={() => { ctx.logic.mevTestStart = { planId: plan.id, wave }; closeMapEvents(); runEngineTest(); }}>Test This Wave</Button>
+          <Button size="sm" variant="ghost" title="Plays a match from this wave. Nothing is written to the map." onClick={() => { if (SMALL_FIX.G1057 === 0 || !ctx.logic.playWouldStartAsProjectile()) ctx.logic.mevTestStart = SMALL_FIX.G1056 !== 0 ? { planId: plan.id, wave, areaId: ctx.areaId } : { planId: plan.id, wave }; closeMapEvents(); runEngineTest(); }}>Test This Wave</Button>
         </div>
         <Reveal when={ten}>{() => <FieldRow stacked label="Ten Rolls Of This Wave" help="How many bodies each of ten rolls brought."><Facts items={ten!.map((n, k) => ({ key: String(k), text: String(n) }))} /></FieldRow>}</Reveal>
         <table className="k-ev-preview"><thead><tr><th>Line</th><th>About</th><th>Holds</th><th title="About how many rounds these keep in the air, by their tank files">Rounds</th></tr></thead>
@@ -206,7 +236,7 @@ const Preview: React.FC<{ plan: WavePlan; ctx: EvCtx }> = ({ plan, ctx }) => {
         <Reveal when={roll}>{() => <FieldRow stacked label="This Roll" help="What one roll of this wave brought."><Facts items={factsFrom([roll!.special ? `Special: ${roll!.special.name}` : '', ...roll!.streams.map(l => `${l.group.name}: ${l.k}`)])} /></FieldRow>}</Reveal>
       </Group>
       <Group title="Bodies That Hold The Wave, Waves 1 To 150">
-        <canvas ref={box} width={720} height={150} className="k-ev-chart" />
+        <canvas ref={box} width={backing[0]} height={backing[1]} className="k-ev-chart" />
         <Facts items={factsFrom([`Flat Line: Max Tanks Alive ${room}`, over >= 0 ? `Past It From About Wave ${over * 3 + 1}` : 'No Wave Goes Past It'])} />
         <Reveal when={over >= 0}><div className="k-ev-note">Past the flat line a wave's bodies wait for room and none is lost.</div></Reveal>
       </Group>
@@ -307,7 +337,7 @@ export const WaveEditor: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx; sear
                 <Group title={s.name} foldKey={`special-${s.id}`} collapsible count={s.groups.length} right={<IconButton size="sm" label="Remove this special wave" onClick={() => ctx.commit(d => removeAt(d, ['plans', pi, 'specials'], i))}><Trash2 size={13} /></IconButton>}>
                   <FieldRow stacked label="Name" help="What it is called in every list and menu of this map."><TextField maxLength={TEXT_LIMITS.NAME} value={s.name} onChange={v => ctx.commit(d => setAt(d, ['plans', pi, 'specials', i, 'name'], v))} /></FieldRow>
                   <FieldRow label="Share" help="How likely this special wave is beside the others." note={specialTotal > 0 ? <Facts items={factsFrom([`${Math.round(s.weight / specialTotal * 100)}% Of Special Waves`, `${(s.weight / specialTotal * chance).toFixed(2)}% Of All Waves`])} /> : undefined}>
-                    <NumberBox className="k-field k-ev-num" value={s.weight} step={0.1} min={0} onChange={e => ctx.commit(d => setAt(d, ['plans', pi, 'specials', i, 'weight'], num(e.target.value) ?? 0))} />
+                    <NumberBox keepText className="k-field k-ev-num" value={s.weight} step={0.1} min={0} onChange={e => ctx.commit(d => setAt(d, ['plans', pi, 'specials', i, 'weight'], num(e.target.value) ?? 0))} />
                   </FieldRow>
                   <FieldRow stacked label="Which Waves" help="Which waves this applies to."><WaveTestField value={s.test} onChange={v => ctx.commit(d => setAt(d, ['plans', pi, 'specials', i, 'test'], v))} /></FieldRow>
                   <LinesTable groups={s.groups} path={['plans', pi, 'specials', i, 'groups']} ctx={ctx} search={search} picked={pickNow?.id ?? null} onPick={setLine} />
@@ -341,9 +371,9 @@ export const WaveEditor: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx; sear
               <SelectRow label="Starts" help="With the match, or when a Map Event sends its Signal." value={plan.start.on} options={[{ value: 'match', label: 'With The Match' }, { value: 'signal', label: 'When Told' }]} onChange={v => put('start', { ...plan.start, on: v })} />
               <Reveal when={plan.start.on === 'signal'}>{() => <FieldRow stacked label="Signal" help="The Signal that starts this plan."><RefField of="signal" value={plan.start.signal} ctx={ctx} onChange={v => put('start', { ...plan.start, signal: v })} /></FieldRow>}</Reveal>
               <FieldRow label="First Wave After" help="How long after its start the first wave comes."><NumField value={plan.start.delay} unit="s" onChange={v => put('start', { ...plan.start, delay: v })} /></FieldRow>
-              <FieldRow label="Number Of The First Wave" help="The number it begins counting from."><NumberBox className="k-field k-ev-num" value={plan.first ?? 1} min={1} onChange={e => put('first', num(e.target.value) ?? 1)} /></FieldRow>
+              <FieldRow label="Number Of The First Wave" help="The number it begins counting from."><NumberBox keepText className="k-field k-ev-num" value={plan.first ?? 1} min={1} onChange={e => put('first', num(e.target.value) ?? 1)} /></FieldRow>
               <ToggleRow label="Endless" help="No list of waves: its numbers go on for ever." checked={endless} onChange={v => put('last', v ? null : (plan.first ?? 1) + 19)} />
-              <Reveal when={!endless}>{() => <FieldRow label="Last Wave" help="Once this wave is cleared the plan finishes."><NumberBox className="k-field k-ev-num" value={plan.last ?? 1} min={1} onChange={e => put('last', num(e.target.value) ?? 1)} /></FieldRow>}</Reveal>
+              <Reveal when={!endless}>{() => <FieldRow label="Last Wave" help="Once this wave is cleared the plan finishes."><NumberBox keepText className="k-field k-ev-num" value={plan.last ?? 1} min={1} onChange={e => put('last', num(e.target.value) ?? 1)} /></FieldRow>}</Reveal>
             </Group>
             <Group title="Who They Are">
               <SelectRow label="Side Of What It Spawns" help="The side its lines fight for, unless a line says otherwise." value={plan.side.team} options={SIDE_WORDS.map(s => ({ value: s.word, label: s.shown }))} onChange={v => put('side', { ...plan.side, team: v })} />
@@ -362,7 +392,7 @@ export const WaveEditor: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx; sear
               <Reveal when={plan.advance.on === 'timer' || plan.advance.on === 'clearedOrTimer'}>{() => <FieldRow label="A Wave Lasts" help="The time by the clock."><NumField value={plan.advance.seconds ?? 30} unit="s" onChange={v => put('advance', { ...plan.advance, seconds: v })} /></FieldRow>}</Reveal>
               <Reveal when={plan.advance.on === 'aliveBelow'}>{() => <FieldRow label="Fewer Than" help="The next wave comes when fewer than this many are alive."><NumField value={plan.advance.aliveBelow ?? 1} onChange={v => put('advance', { ...plan.advance, aliveBelow: v })} /></FieldRow>}</Reveal>
               <FieldRow label="Break Between Waves" help="The rest between one wave ending and the next starting." note={<Facts items={factsFrom([2, 16, 100].map(w => `Wave ${w}: ${breakSeconds(plan, w, false).toFixed(1)} s`))} />}><NumField value={plan.advance.break} unit="s" onChange={v => put('advance', { ...plan.advance, break: v })} /></FieldRow>
-              <FieldRow label="After A Wave With Nothing To Hold It, Times" help="A wave with nothing that holds the next one: its break is the usual break times this."><NumberBox className="k-field k-ev-num" value={plan.advance.emptyBreakMult ?? 1} step={0.01} min={0} onChange={e => put('advance', { ...plan.advance, emptyBreakMult: num(e.target.value) })} /></FieldRow>
+              <FieldRow label="After A Wave With Nothing To Hold It, Times" help="A wave with nothing that holds the next one: its break is the usual break times this."><NumberBox keepText className="k-field k-ev-num" value={plan.advance.emptyBreakMult ?? 1} step={0.01} min={0} onChange={e => put('advance', { ...plan.advance, emptyBreakMult: num(e.target.value) })} /></FieldRow>
             </Group>
             <Group title="Placement Of Every Line"><PlaceRuleField value={plan.place} ctx={ctx} onChange={v => put('place', v)} /></Group>
           </div>

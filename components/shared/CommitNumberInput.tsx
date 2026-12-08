@@ -1,3 +1,4 @@
+import { useSettingUndo } from '../kit/settingUndo';
 import React, { useState } from 'react';
 import { NumberBox } from '../kit/NumberBox';
 
@@ -12,14 +13,16 @@ interface CommitNumberInputProps {
 
 export const CommitNumberInput: React.FC<CommitNumberInputProps> = ({ value, onCommit, className, ariaLabel, title, arrows }) => {
   const [text, setText] = useState<string | null>(null);
+  const commitU = useSettingUndo(value, onCommit);
   const commit = () => {
     if (text === null) return;
     const v = parseFloat(text.replace(/,/g, ''));
     setText(null);
-    if (Number.isFinite(v)) onCommit(v);
+    if (Number.isFinite(v)) commitU(v);
   };
   return (
     <NumberBox
+      undoByOwner
       inputMode="numeric"
       arrows={arrows}
       value={text !== null ? text : String(value)}

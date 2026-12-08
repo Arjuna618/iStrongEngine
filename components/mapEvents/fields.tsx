@@ -24,7 +24,7 @@ import type { LibEntry, LibKind } from '../library/catalog';
 import { OTHER_HEAD, PROJECTILE_HEAD, SHAPE_HEAD, TURRET_HEAD, MAP_TANK_HEAD } from '../../game/mapEvents/thingWord';
 import { WALL_RULES } from '../../game/wallTypes';
 import { CM_NAMES } from '../../utils/colorMap';
-import { colourWordShown, hexWordOf } from '../../game/mapEvents/colourWord';
+import { colourWordShown, hexWordOf, colourCodeOf } from '../../game/mapEvents/colourWord';
 import { pickWordOf, shownNameOfWord, fileKeyOf } from '../../game/tankByName';
 import { Plus, Trash2, ChevronDown, ChevronRight, Pencil, SlidersHorizontal, X, Shapes } from '../ui/icons';
 
@@ -77,12 +77,12 @@ export const NumField: React.FC<{ value: Num | undefined; onChange: (v: Num) => 
     else if (m === 'curve') onChange({ curve: [[1, now], [10, now * 2 || 1]] });
     else onChange({ f: String(now) });
   };
-  if (plain) return <NumberBox className="k-field k-ev-num" value={typeof value === 'number' ? value : 0} min={min} max={max} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(n); }} />;
+  if (plain) return <NumberBox keepText className="k-field k-ev-num" value={typeof value === 'number' ? value : 0} min={min} max={max} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(n); }} />;
   const isPlain = typeof value === 'number' || value === undefined;
   return (
     <span className="k-ev-numfield">
       <SwapBox swapKey={isPlain}>{isPlain
-        ? <span className="k-ev-numbox"><NumberBox className="k-field k-ev-num" value={typeof value === 'number' ? value : ''} min={min} max={max} step={0.1} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(n); }} />{unit ? <RowUnit unit={unit} /> : null}</span>
+        ? <span className="k-ev-numbox"><NumberBox keepText className="k-field k-ev-num" value={typeof value === 'number' ? value : ''} min={min} max={max} step={0.1} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(n); }} />{unit ? <RowUnit unit={unit} /> : null}</span>
         : <button type="button" className="k-ev-numword" onClick={e => menu.toggle(e.currentTarget.getBoundingClientRect())}><span className="truncate">{wordOfNum(value, unit)}</span></button>}
       </SwapBox>
       <IconButton ref={menu.triggerRef as React.Ref<HTMLButtonElement>} size="sm" label="Random, by wave, a curve or a formula" aria-expanded={menuOpen(menu)} onClick={e => menu.toggle(e.currentTarget.getBoundingClientRect())}><SlidersHorizontal size={13} /></IconButton>
@@ -189,7 +189,7 @@ export const TankField: React.FC<{ value: string | undefined; onChange: (word: s
   const lib = ctx.logic.state.tankLibrary;
   const mode: LibMode = useMemo(() => ({
     place: 'mapEntity', title: title ?? 'Pick A Tank', subtitle: 'Any tank of the game can stand here.', kinds: ['tank'],
-    actionsOf: e => (e.item ? [{ id: 'pick', label: 'Choose', run: () => { onChange(pickWordOf(lib, e.item!, false)); return true; } }] : []),
+    actionsOf: e => (e.item ? [{ id: 'pick', label: 'Choose', run: () => { const w = SMALL_FIX.R1046 !== 0 ? thingWordOf({ ...e, kind: 'tank' }, lib) : pickWordOf(lib, e.item!, false); if (w !== null) onChange(w); return true; } }] : []),
   }), [lib, onChange, title]);
   return (
     <>
@@ -253,7 +253,8 @@ const TargetField: React.FC<{ value: Target | undefined; only?: readonly string[
     if (list.length > 0) groups.push({ label: head, options: list.map(x => ({ value: `${w}:${x.id}`, label: wordOfTarget({ w, ref: { id: x.id, n: x.name } }, names) })) });
   }
   if (allowed('team')) groups.push({ label: 'A Whole Side', options: SIDE_WORDS.map(q => ({ value: `team:${q.word}`, label: q.shown })) });
-  if (allowed('colour')) groups.push({ label: 'A Whole Colour', options: CM_NAMES.map((n, i) => ({ value: `colour:${i}`, label: `Coloured ${n}` })) });
+  const _hex1025 = SMALL_FIX.G1025 !== 0 && value?.w === 'colour' && typeof (value as { colour?: unknown }).colour === 'string' && colourCodeOf((value as { colour?: unknown }).colour) >= 0 ? String((value as { colour?: unknown }).colour) : null;
+  if (allowed('colour')) groups.push({ label: 'A Whole Colour', options: [...CM_NAMES.map((n, i) => ({ value: `colour:${i}`, label: `Coloured ${n}` })), ...(_hex1025 !== null ? [{ value: `colour:${_hex1025}`, label: `Coloured ${colourWordShown(_hex1025)}` }] : [])] });
   const key = keyOf(value);
   if (value && !groups.some(g => g.options.some(o => o.value === key))) groups.push({ label: 'It Is Gone', options: [{ value: key, label: `${wordOfTarget(value as never, names)} (it is gone)` }] });
   const pick = (k: string) => {
@@ -481,7 +482,7 @@ const PlaceField: React.FC<{ value: PlaceV | undefined; onChange: (v: PlaceV) =>
 const TOKEN_WORDS: Record<string, string> = { wave: 'Wave', seconds: 'Seconds', tier: 'Tier', name: 'Name', tank: 'Tank', team: 'Side', killer: 'Killer', area: 'Area', count: 'Count', special: 'Special Wave' };
 export const TextWords: React.FC<{ value: string; tokens: readonly string[]; onChange: (v: string) => void; max?: number; multi?: boolean; ctx?: EvCtx }> = ({ value, tokens, onChange, max, ctx }) => {
   const shown = ctx ? tokensToNames(value, namesOf(ctx.doc, ctx.zones)) : value;
-  const write = (v: string) => onChange(ctx ? tokensToIds(v, ctx.doc) : v);
+  const write = (v: string) => onChange(ctx ? tokensToIds(v, ctx.doc, value) : v);
   return (
     <div className="k-ev-text">
       <TextField value={shown} maxLength={max} onChange={write} />
@@ -493,7 +494,7 @@ export const TextWords: React.FC<{ value: string; tokens: readonly string[]; onC
 export const FieldControl: React.FC<{ field: Field; value: unknown; path: Path; ctx: EvCtx; onChange: (v: unknown) => void }> = ({ field, value, path, ctx, onChange }) => {
   switch (field.t) {
     case 'num': return <NumField value={value as Num | undefined ?? field.def} unit={field.unit} min={field.min} max={field.max} onChange={onChange} />;
-    case 'int': return <NumberBox className="k-field k-ev-num" value={typeof value === 'number' ? value : field.def} min={field.min} max={field.max} step={1} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(Math.max(field.min, Math.min(field.max, Math.round(n)))); }} />;
+    case 'int': return <NumberBox keepText className="k-field k-ev-num" value={typeof value === 'number' ? value : field.def} min={field.min} max={field.max} step={1} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(Math.max(field.min, Math.min(field.max, Math.round(n)))); }} />;
     case 'bool': return <Switch checked={value === undefined ? field.def : !!value} onChange={onChange} />;
     case 'enum': return <EvSelect value={typeof value === 'string' ? value : field.def} onChange={onChange} options={field.of.map((w, i) => ({ value: w, label: field.shown?.[i] ?? w }))} />;
     case 'text': return <TextWords value={typeof value === 'string' ? value : field.def} tokens={field.tokens} max={field.max} ctx={ctx} onChange={onChange} />;

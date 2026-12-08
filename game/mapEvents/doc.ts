@@ -94,6 +94,8 @@ export interface ZoneLike extends ZoneRect {
   behaviors?: Row[];
   showName?: boolean;
   clearWalls?: boolean;
+  clearRocks?: boolean;
+  modeRockClear?: boolean;
   note?: string;
   modeBase?: boolean;
   modeName?: string;
@@ -216,6 +218,7 @@ export interface PlacedEntity {
   angle?: number;
   home?: Ref;
   guardOf?: number;
+  guardIn?: 'custom' | 'areas';
   startForm?: Id;
   spots?: { form: Id; cx: number; cy: number }[];
   showName?: boolean;
@@ -367,6 +370,7 @@ export interface MatchRules {
   food?: boolean;
   foodIn?: Ref;
   teamBots?: 'mode' | 'off';
+  teamShare?: { team1?: number; team2?: number; team3?: number; team4?: number };
   respawn?: 'mode' | 'spawnPlacesOnly';
   treeSwaps?: { from: string; to?: string }[];
   treeAdds?: { parent: string; tier: number; tanks: string[] }[];
@@ -498,7 +502,7 @@ export function shiftEventsDoc(doc: MapEventsDoc, dx: number, dy: number): MapEv
   };
   const next = walk(doc);
   const placed = next.placed;
-  return placed ? { ...next, placed: placed.map(e => ({ ...e, cx: e.cx + dx, cy: e.cy + dy })) } : next;
+  return placed ? { ...next, placed: placed.map(e => ({ ...e, cx: e.cx + dx, cy: e.cy + dy, ...(SMALL_FIX.G1048 !== 0 && Array.isArray(e.spots) ? { spots: e.spots.map(s => ({ ...s, cx: s.cx + dx, cy: s.cy + dy })) } : {}) })) } : next;
 }
 export function shiftZoneRows<Z extends ZoneRect & { more?: ZoneRect[]; shape?: AreaShape }>(zones: readonly Z[], dx: number, dy: number): Z[] {
   return zones.map(z => ({ ...z, gx: z.gx + dx, gy: z.gy + dy, ...(z.more ? { more: z.more.map(m => ({ ...m, gx: m.gx + dx, gy: m.gy + dy })) } : {}), ...(z.shape ? { shape: shiftShape(z.shape, dx, dy) } : {}) }));

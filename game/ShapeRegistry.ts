@@ -393,6 +393,8 @@ export const CRASHER_DEFS: Record<string, {
   megaCrasher:     { sides: 3, size: 10, hp: 18.52, bodyDamage: 27.78, xpValue: 188, mass: 2.0, speed: 3.0, color: '#ef99c3', facingOffset: Math.PI / 2,        spawnWeight: 0 },
 };
 
+const _CRASHER_OWN_NAMES: Record<string, string> = { crasher: 'Crasher', megaCrasher: 'Mega Crasher' };
+
 export const RETIRED_POLYHEDRA: ReadonlySet<string> = new Set(['sphere', 'tetrahedron', 'octahedron', 'tesseract']);
 
 export const POLYHEDRA_DEFS: Record<string, {
@@ -776,7 +778,8 @@ function buildRegistry(): void {
 
   for (const [key, cr] of Object.entries(CRASHER_DEFS)) {
     const shapeName = key.slice(7);
-    const label = 'Crasher ' + shapeName.charAt(0).toUpperCase() + shapeName.slice(1);
+    const label = SMALL_FIX.CH114 !== 0 && _CRASHER_OWN_NAMES[key] !== undefined ? _CRASHER_OWN_NAMES[key]
+      : 'Crasher ' + shapeName.charAt(0).toUpperCase() + shapeName.slice(1);
     registerDef(makeDef({
       id: key,
       displayName: label,
@@ -925,6 +928,11 @@ export function savedLookNameClash(solids: readonly { id: string; fileData: { ty
 }
 export function lookClashWords(type: string): string {
   return type === 'Solid' ? 'Another saved 3D solid already uses this name. Pick a different name.' : 'Another saved Others file already uses this name. Pick a different name.';
+}
+export function importNameClashWords(lib: { tankLibrary: readonly { id: string; fileData: { type: string; data: unknown } }[]; solidLibrary: readonly { id: string; fileData: { type: string; data: unknown } }[]; otherLibrary: readonly { id: string; fileData: { type: string; data: unknown } }[] }, file: { type: string; data: unknown }): string | null {
+  if (SMALL_FIX.G852 !== 0 && savedShapeNameClash(lib.tankLibrary, file) !== null) return 'Another saved shape already uses this name. Pick a different name.';
+  if (savedLookNameClash(lib.solidLibrary, lib.otherLibrary, file) !== null) return lookClashWords(file.type);
+  return null;
 }
 export function makeUserShapeIdLegacy(name: string): string {
   return USER_SHAPE_ID_PREFIX + (nameSlugLegacy(name, USER_SHAPE_SLUG_MAX) || 'shape');
@@ -1146,3 +1154,4 @@ export const SPAWN_TIER_WEIGHTS = {
   shiny: { gem: 625, triangle: 125, square: 25, pentagon: 5, hexagon: 1 },
   legendary: { jewel: 1296, triangle: 216, square: 36, pentagon: 6, hexagon: 1 },
 };
+export const MC_SHAPEREGISTRY_MODULE = { name: 'ShapeRegistry', get: (): unknown => ({ user: getUserShapeList().slice(), ver: _shapeRegistryVersion, c0: _lastColorFrame, c1: _lastWorldColorFrame }), set: (v: unknown): void => { const s = v as { user: ShapeDefinition[]; ver: number; c0: number; c1: number }; for (const d of getUserShapeList().slice()) unregisterUserShapeDef(d.id); for (const d of s.user) registerUserShapeDef(d); _shapeRegistryVersion = s.ver; _lastColorFrame = s.c0; _lastWorldColorFrame = s.c1; } };

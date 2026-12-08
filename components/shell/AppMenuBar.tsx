@@ -1,3 +1,4 @@
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import React, { useMemo, useRef } from 'react';
 import type { GameLogic } from '../../game/GameLogic';
 import { MenuBar, type MenuDef } from '../kit/MenuBar';
@@ -130,7 +131,7 @@ export const AppMenuBar: React.FC<AppMenuProps> = (props) => {
         const onMap = toolStore.get() === 'map-designer';
         return [
           { label: 'Undo', icon: Undo2, hint: shortcutKeys('undo'), disabled: !st.canUndo, onSelect: () => { if (logic) editorUndo(logic); } },
-          { label: 'Redo', icon: Redo2, hint: shortcutKeys('redo'), disabled: !st.canRedo, tip: onMap ? undefined : 'Redo works in the Map Designer', onSelect: () => { if (logic) editorRedo(logic); } },
+          { label: 'Redo', icon: Redo2, hint: shortcutKeys('redo'), disabled: !st.canRedo, tip: SMALL_FIX.U959 !== 0 ? (toolStore.get() === 'tank' || toolStore.get() === 'turret' ? 'Redo works outside the Tank and Canvas tools' : undefined) : (onMap ? undefined : 'Redo works in the Map Designer'), onSelect: () => { if (logic) editorRedo(logic); } },
           'sep',
           { label: 'Delete', icon: Trash2, hint: shortcutKeys('delete'), disabled: !st.canDelete, onSelect: () => { if (logic) editorDelete(logic); } },
           'sep',

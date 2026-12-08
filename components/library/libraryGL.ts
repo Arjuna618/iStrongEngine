@@ -4,7 +4,7 @@ import { CT_PART_STRIDE, CT_MESH_CIRCLE } from '../../utils/classTreeIcon';
 import { getAnimatedColor } from '../../game/ShapeRegistry';
 import type { LibPicture } from './libraryPictures';
 import { rgb01 } from './libraryPictures';
-
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 export const LIB_ICON_UNITS = 80;
 
 const LIB_PART_VS = `#version 300 es
@@ -422,6 +422,12 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
     let isoN = 0;
     for (let si = 0; si < pass.count; si++) { if (this.slotAlpha(pass.slots[si]) < 1) isoN++; }
     const iso = isoN > 0 ? this.ensureIso(Math.ceil(pass.iconPx * 1.6) + 4) : null;
+    let _dAt1069 = 0, _dAll1069 = 0;
+    if (SMALL_FIX.G1069 !== 0) {
+      let all = 0;
+      for (let si = 0; si < pass.count; si++) all += pass.slots[si].pic.parts.length / CT_PART_STRIDE;
+      _dAll1069 = ctPartDepthStep(all);
+    }
     for (let si = 0; si < pass.count; si++) {
       const slot = pass.slots[si];
       const sa = this.slotAlpha(slot);
@@ -439,7 +445,9 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
       const fade = slot.fade > 0 ? slot.fade : 0, keep = 1 - fade;
       const vr = f.veil[0] * fade, vg = f.veil[1] * fade, vb = f.veil[2] * fade;
       const tx = slot.x / unit, ty = slot.y / unit;
-      const dStep = ctPartDepthStep(n);
+      const dStep = SMALL_FIX.G1069 !== 0 ? _dAll1069 : ctPartDepthStep(n);
+      const d0 = SMALL_FIX.G1069 !== 0 ? CT_PART_DEPTH0 - _dAt1069 * dStep : CT_PART_DEPTH0;
+      _dAt1069 += n;
       const turn = slot.turn || 0, tc = Math.cos(turn), ts = Math.sin(turn);
       for (let k = 0; k < n; k++) {
         const q = k * CT_PART_STRIDE;
@@ -455,7 +463,7 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
         if (p.anim) { d[o + 7] = ar * keep + vr; d[o + 8] = ag * keep + vg; d[o + 9] = ab * keep + vb; }
         else { d[o + 7] = parts[q + 6] * keep + vr; d[o + 8] = parts[q + 7] * keep + vg; d[o + 9] = parts[q + 8] * keep + vb; }
         d[o + 10] = parts[q + 9];
-        d[o + 11] = CT_PART_DEPTH0 - k * dStep;
+        d[o + 11] = d0 - k * dStep;
       }
       if (p.alpha < 1 && p.veilMesh >= 0 && !this.isoDrawing) veils++;
     }

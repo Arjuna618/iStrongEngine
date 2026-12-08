@@ -1,6 +1,6 @@
 import type { MapConfig } from '../types';
 import { WALL_RULES, BODY_PASS, ROUND_PASS } from './wallTypes';
-
+import { SMALL_FIX } from './smallFixSwitch';
 export const MAGIC_MAZE_TYPE = 30;
 export const MAGIC_MAZE_MIN_GRID = 9;
 export const MAGIC_MAZE = {
@@ -79,14 +79,16 @@ export function cleanMagicMazeField(data: { magicMaze?: unknown }): void {
   data.magicMaze = magicMazeOf(data as Pick<MapConfig, 'magicMaze'>);
 }
 
+export function mmSeedA(seed: number): number { return (seed ^ 0x6d4d617a) | 0; }
+export function mmStepA(a: number): number { return a + 0x6D2B79F5 | 0; }
+export function mmValueOf(a: number): number {
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 export function mmRandom(seed: number): () => number {
-  let a = (seed ^ 0x6d4d617a) | 0;
-  return function () {
-    a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  let a = mmSeedA(seed);
+  return function () { a = mmStepA(a); return mmValueOf(a); };
 }
 
 export function rollWallType(types: readonly number[], r: number): number {
@@ -174,6 +176,7 @@ function openPockets(wall: Int8Array, nx: number, ny: number): void {
       const c = i * ny + j;
       if (open(c) && !reach[c]) { reach[c] = 1; q[t++] = c; }
     }
+    const sealed = SMALL_FIX.G1041 !== 0 && t === 0;
     while (h < t) {
       const c = q[h++], i = (c / ny) | 0, j = c - i * ny;
       for (let d = 0; d < 4; d++) {
@@ -194,7 +197,7 @@ function openPockets(wall: Int8Array, nx: number, ny: number): void {
     while (lo < hi) {
       const c = dq[lo++], i = (c / ny) | 0, j = c - i * ny;
       if (c !== seed && reach[c]) { hit = c; break; }
-      if (open(c) && (i === 0 || j === 0 || i === nx - 1 || j === ny - 1) && c !== seed) { hit = c; break; }
+      if ((open(c) || (sealed && spotKind(i, j) === 1)) && (i === 0 || j === 0 || i === nx - 1 || j === ny - 1) && c !== seed) { hit = c; break; }
       for (let d = 0; d < 4; d++) {
         const a = i + DI[d], b = j + DJ[d];
         if (a < 0 || b < 0 || a >= nx || b >= ny) continue;

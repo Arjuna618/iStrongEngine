@@ -286,6 +286,20 @@ export function shapeTurned(s: AreaShape, a: number): AreaShape {
   return out;
 }
 
+export function shapeTurnedAbout(s: AreaShape, a: number, mx: number, my: number): AreaShape {
+  if (s.k === 'ellipse') return shapeTurned(s, a);
+  const c = Math.cos(a), n = Math.sin(a);
+  const pts = (s.pts ?? []).slice();
+  for (let i = 0; i + 1 < pts.length; i += 2) { const x = pts[i] - mx, y = pts[i + 1] - my; pts[i] = mx + x * c - y * n; pts[i + 1] = my + x * n + y * c; }
+  const out: AreaShape = { k: 'poly', pts };
+  if (s.sides !== undefined) out.sides = s.sides;
+  const r = ((s.rot ?? 0) + a) % (Math.PI * 2);
+  if (Math.abs(r) > 1e-9) out.rot = r;
+  return out;
+}
+export function ptsMeanX(p: readonly number[]): number { let s = 0, n = 0; for (let i = 0; i + 1 < p.length; i += 2) { s += p[i]; n++; } return n ? s / n : 0; }
+export function ptsMeanY(p: readonly number[]): number { let s = 0, n = 0; for (let i = 0; i + 1 < p.length; i += 2) { s += p[i + 1]; n++; } return n ? s / n : 0; }
+
 export function ellipseAsPoints(s: AreaShape, n = 16): AreaShape {
   if (s.k !== 'ellipse') return s;
   const c = Math.cos(s.rot ?? 0), sn = Math.sin(s.rot ?? 0), pts: number[] = [];

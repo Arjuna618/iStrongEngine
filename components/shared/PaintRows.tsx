@@ -5,6 +5,7 @@ import type { ColorMapValue } from './colorMapRules';
 import { SliderRow } from './mapDesignerControls';
 import { CM_USE, CM_FREE, cmHex } from '../../utils/colorMap';
 import { PAINT_DEFAULT_SLOT } from '../../game/MapSystem';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -38,7 +39,7 @@ export const PaintRows: React.FC<{
       <ColorMapControl value={value} use={CM_USE.GENERAL} onChange={v => onChange(paintOf(v, opacity))} label={`${what} Color`}
         help={`The color of ${whose}. With Color Map on it is a named color that follows light and dark mode. The usual one is Walls.`} />
       <ColorMapSwitch value={value} use={CM_USE.GENERAL} compact onChange={v => onChange(paintOf(v, opacity))} />
-      <SliderRow label={`${what} Opacity`} value={Math.round(opacity * 100)} onChange={v => onChange(paintOf(value, Math.max(5, Math.min(100, v)) / 100))}
+      <SliderRow label={`${what} Opacity`} value={SMALL_FIX.G1118 !== 0 && opacity < 1 ? Math.min(99, Math.round(opacity * 100)) : Math.round(opacity * 100)} onChange={v => onChange(paintOf(value, Math.max(5, Math.min(100, v)) / 100))}
         min={5} max={100} step={1} suffix="%" tooltip={`How solid ${whose} look. Under 100 percent you see the ground through them, and ${thing} that touch show a darker line where their edges lie over each other. Only the look changes.`} />
     </div>
   );

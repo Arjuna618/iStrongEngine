@@ -7,7 +7,7 @@ import { behaviorsOf, rectsOf, zoneShapeOf, takeId, shiftShape, shiftEventsDoc }
 import { BASE_AREAS, zoneBaseTeam, teamBaseRow, fitZonesToGrid } from './baseAreas';
 import { PLACED_PORTALS } from './placedPortalsSwitch';
 import { TEAM_NAMES } from '@/types';
-import { shapeWorldPoly, polyMiddle, polyMx, polyMy, polyTouches, polyHas, polyEdgeDist2 } from './areaShape';
+import { shapeWorldPoly, polyMiddle, polyMx, polyMy, polyTouches, polyHas, polyEdgeDist2, shapeCellBox, type AreaShape } from './areaShape';
 import type { AreaFill, MapPaint } from '@/types';
 import { DEFAULT_MAP_CONFIG } from '@/types';
 import { evalNum } from './mapEvents/num';
@@ -16,6 +16,7 @@ import { MAP_RECT, MAP_HALF_EXACT } from './mapRectSwitch';
 import { drawnLayoutOf } from './modeDrawings';
 import { MISSING_MODES } from './missingModesSwitch';
 import { SMALL_FIX } from './smallFixSwitch';
+import { ALL_MODES } from './allModesSwitch';
 import { isRockFormation } from './rockFormationWord';
 import { rockTilesOf, placeRockTiles } from './portalModes';
 import { dealRockKinds, rockDealOf, rockCircleTooNear } from './rockDeal';
@@ -157,7 +158,7 @@ export function primeMazeMemo(runs: readonly PackedMazeRun[] | undefined, areaCo
   if (areaCount > 0) _mazeMemoCap = Math.max(_MAZE_MEMO_MAX, areaCount);
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
-    if (_mazeMemo.has(r.key)) continue;
+    if (_mazeMemo.has(r.key)) { if (SMALL_FIX.G1067 !== 0) { const v = _mazeMemo.get(r.key)!; _mazeMemo.delete(r.key); _mazeMemo.set(r.key, v); } continue; }
     const squares: MazeRun['squares'] = [];
     for (let k = 0; k + 2 < r.squares.length; k += 3) squares.push({ x: r.squares[k], y: r.squares[k + 1], size: r.squares[k + 2] });
     while (_mazeMemo.size >= _mazeMemoCap) {
@@ -218,10 +219,15 @@ export function mazeGridPlan(config: MapConfig): MazeGridPlan {
   if (!arras) return { gcX: gx0, gcY: gy0, arras: false, k: 1, growW: 0, growH: 0 };
   const dims = MAZE_TEMPLATE_DIMS[config.mazeType] ?? MAZE_TEMPLATE_DIMS[0];
   if (native && config.gridCellsY === undefined) {
-    const kn = Math.max(1, Math.round(config.gridCells / Math.max(dims[0], dims[1])));
+    let kn = Math.max(1, Math.round(config.gridCells / Math.max(dims[0], dims[1])));
+    if (SMALL_FIX.G1194 !== 0) kn = Math.max(1, Math.min(kn, Math.floor(Math.sqrt(MAP_GRID_MAX_CELLS / (dims[0] * dims[1]))), Math.floor(MAP_GRID_MAX_SIDE / Math.max(dims[0], dims[1]))));
     gx0 = dims[0] * kn; gy0 = dims[1] * kn;
   }
-  const gcX = Math.max(gx0, dims[0]), gcY = Math.max(gy0, dims[1]);
+  let gcX = Math.max(gx0, dims[0]), gcY = Math.max(gy0, dims[1]);
+  if (SMALL_FIX.G1194 !== 0 && gcX * gcY > MAP_GRID_MAX_CELLS) {
+    if (gcX > gx0) gcY = Math.max(dims[1], Math.floor(MAP_GRID_MAX_CELLS / gcX));
+    else if (gcY > gy0) gcX = Math.max(dims[0], Math.floor(MAP_GRID_MAX_CELLS / gcY));
+  }
   const k = config.mazeType === 80
     ? Math.max(1, Math.ceil(Math.sqrt((gcX * gcY) / MAZE_PATTERN_MAX_CELLS)))
     : Math.max(1, Math.floor(Math.min(gcX / dims[0], gcY / dims[1])));
@@ -472,6 +478,13 @@ export function layModeBases(config: MapConfig, want: boolean): MapConfig {
   const rects = computeSpawnZoneRects(config, g.w, config.spawnAreaTeamCount ?? 2, g.h);
   const byTeam = new Map<number, PlacedZone>();
   for (const z of laid) { const t = zoneBaseTeam(z); if (t >= 0 && !byTeam.has(t)) byTeam.set(t, z); }
+  if (SMALL_FIX.G1010 !== 0) {
+    for (const z of laid) {
+      if (zoneBaseTeam(z) >= 0) continue;
+      const t = typeof z.team === 'number' && z.team >= 0 && z.team <= 3 ? Math.floor(z.team) : -1;
+      if (t >= 0 && !byTeam.has(t)) byTeam.set(t, z);
+    }
+  }
   let nextId = config.mapAreas?.nextId ?? 1;
   for (const z of zones) if (z.id >= nextId) nextId = z.id + 1;
   const doc = config.events ? { ...config.events } : null;
@@ -497,6 +510,30 @@ export function layModeBases(config: MapConfig, want: boolean): MapConfig {
   return out;
 }
 
+export function layModeRockClear(config: MapConfig, dropStale: boolean): MapConfig {
+  if (SMALL_FIX.CR893 === 0 || isCustomMap(config) || (SMALL_FIX.CR893M !== 0 && MAP_EVENTS.ON === 0)) return config;
+  const zones = config.mapAreas?.zones ?? [];
+  const laid = zones.filter(z => (z as { modeRockClear?: boolean }).modeRockClear === true);
+  const want = config.enableRocks === true && config.rockExclusionZone === true && (config.rockPattern ?? 'random') !== 'center';
+  if (!want) {
+    if (!dropStale || laid.length === 0) return config;
+    return { ...config, mapAreas: { nextId: config.mapAreas!.nextId, zones: zones.filter(z => (z as { modeRockClear?: boolean }).modeRockClear !== true) } };
+  }
+  const g = builtGridOf(config);
+  const k = Math.sqrt((config.rockExclusionSize ?? 10) / 100);
+  const cx = g.w / 2, cy = g.h / 2, hx = cx * k, hy = cy * k;
+  const shape: AreaShape = { k: 'poly', pts: [cx - hx, cy - hy, cx + hx, cy - hy, cx + hx, cy + hy, cx - hx, cy + hy], sides: 4 };
+  const box = shapeCellBox(shape);
+  let nextId = config.mapAreas?.nextId ?? 1;
+  for (const z of zones) if (z.id >= nextId) nextId = z.id + 1;
+  const was = laid[0];
+  const z: PlacedZone = was ? { ...was } : { id: nextId++, gx: 0, gy: 0, cw: 1, ch: 1, team: 0, kind: 'cosmetic', opacity: 0, name: 'Rock Free Middle' };
+  z.gx = box.gx; z.gy = box.gy; z.cw = box.cw; z.ch = box.ch; z.shape = shape; delete z.more;
+  (z as { clearRocks?: boolean }).clearRocks = true;
+  (z as { modeRockClear?: boolean }).modeRockClear = true;
+  return { ...config, rockExclusionZone: false, mapAreas: { nextId, zones: [...zones.filter(q => (q as { modeRockClear?: boolean }).modeRockClear !== true), z] } };
+}
+
 export function fitAreasToBuiltGrid(next: MapConfig, prev: MapConfig): MapConfig {
   if (BASE_AREAS.ON === 0) return next;
   const a = builtGridOf(prev), b = builtGridOf(next);
@@ -505,6 +542,7 @@ export function fitAreasToBuiltGrid(next: MapConfig, prev: MapConfig): MapConfig
   if (next.mapAreas) out.mapAreas = { nextId: next.mapAreas.nextId, zones: fitZonesToGrid(next.mapAreas.zones, a.w, a.h, b.w, b.h, gridResizeShift, shiftShape) };
   if (next.customMap && isCustomMap(next)) out.customMap = { ...next.customMap, zones: fitZonesToGrid(next.customMap.zones, a.w, a.h, b.w, b.h, gridResizeShift, shiftShape) };
   if (next.events) { const dx = gridResizeShift(b.w, a.w), dy = gridResizeShift(b.h, a.h); if (dx !== 0 || dy !== 0) out.events = shiftEventsDoc(next.events, dx, dy); }
+  if (SMALL_FIX.G1011 !== 0 && next.mapPortals) { const dx = gridResizeShift(b.w, a.w), dy = gridResizeShift(b.h, a.h); if (dx !== 0 || dy !== 0) out.mapPortals = { nextId: next.mapPortals.nextId, portals: next.mapPortals.portals.map(p => (p.appear === 'fixed' ? { ...p, gx: p.gx + dx, gy: p.gy + dy } : p)) }; }
   return out;
 }
 
@@ -581,8 +619,16 @@ function carveZoneRects(
           health: w.health,
           maxHealth: w.maxHealth,
           active: true,
-          lookDx: 0, lookDy: 0,
+          lookDx: SMALL_FIX.G1399 !== 0 ? (w.lookDx || 0) : 0, lookDy: SMALL_FIX.G1399 !== 0 ? (w.lookDy || 0) : 0,
         };
+        if (SMALL_FIX.G1071 !== 0) {
+          if (w.paintSlot !== undefined) sub.paintSlot = w.paintSlot;
+          if (w.paintHex !== undefined) sub.paintHex = w.paintHex;
+          if (w.paintAlpha !== undefined) sub.paintAlpha = w.paintAlpha;
+          if (w.kind !== undefined) sub.kind = w.kind;
+          if (w.noEye !== undefined) sub.noEye = w.noEye;
+          if (w.block !== undefined) sub.block = w.block;
+        }
         const subIdx = walls.length;
         walls.push(sub);
         for (let cx = gx; cx < ex; cx++) {
@@ -811,7 +857,7 @@ function layMagicWalls(L: MagicLattice, f: FillJob | null, tileGrid: Uint8Array,
     tileGrid[idx] = TileType.WALL; wallGrid[idx] = wIdx;
   }
 }
-function applyRockFills(fills: readonly FillJob[], config: MapConfig, rocks: RockEntity[], genKinds: string[], tileGrid: Uint8Array, gc: number, gcY: number, cellSize: number, mapHalf: number, mapHalfY: number): void {
+function applyRockFills(fills: readonly FillJob[], config: MapConfig, rocks: RockEntity[], genKinds: string[], tileGrid: Uint8Array, gc: number, gcY: number, cellSize: number, mapHalf: number, mapHalfY: number, doors: ReadonlySet<number> | null = null): void {
   const onMask = (f: FillJob, x: number, y: number): boolean => {
     const cx = Math.floor((x + mapHalf) / cellSize) - f.gx, cy = Math.floor((y + mapHalfY) / cellSize) - f.gy;
     return cx >= 0 && cy >= 0 && cx < f.w && cy < f.h && f.mask[cx * f.h + cy] === 1;
@@ -827,7 +873,7 @@ function applyRockFills(fills: readonly FillJob[], config: MapConfig, rocks: Roc
     for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
       const t = tileGrid[gx * gcY + gy];
       if (t >= TileType.BASE_BLUE && t <= TileType.BASE_PURPLE) { const cx = -mapHalf + (gx + 0.5) * cellSize, cy = -mapHalfY + (gy + 0.5) * cellSize; if (Math.abs(x - cx) < m + hs && Math.abs(y - cy) < m + hs) return true; continue; }
-      if (t !== TileType.WALL) continue;
+      if (t !== TileType.WALL && !(SMALL_FIX.G1126 !== 0 && doors !== null && doors.has(gx * gcY + gy))) continue;
       const cx = -mapHalf + (gx + 0.5) * cellSize, cy = -mapHalfY + (gy + 0.5) * cellSize;
       if (Math.abs(x - cx) < m + hs && Math.abs(y - cy) < m + hs) return true;
     }
@@ -855,7 +901,8 @@ function applyRockFills(fills: readonly FillJob[], config: MapConfig, rocks: Roc
       if (wallNear(x, y, r.size) || rockNear(x, y, r.size)) continue;
       if (laid >= want) break;
       rocks.push({ x, y, size: r.size, shape: r.shape, rotation: r.rotation, health: ROCK_HP, maxHealth: ROCK_HP, shield: ROCK_SHIELD, active: true, lookDx: 0, lookDy: 0 });
-      genKinds.push(r.shape === -9 ? 'rock' : r.size >= 24 ? 'stone' : 'gravel');
+      const fk = (sub as MapState & { _fillKinds?: string[] })._fillKinds;
+      genKinds.push(fk !== undefined && fk[i] !== undefined ? fk[i] : r.shape === -9 ? 'rock' : r.size >= 24 ? 'stone' : 'gravel');
       laid++;
     }
     }
@@ -1616,7 +1663,13 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
         if (gxEnd > gxStart && gyEnd > gyStart) _open.push({ gxStart, gyStart, gxEnd, gyEnd, type: TileType.NORMAL, anchorX: 0, anchorY: 0 });
       }
     }
+    const _keep1070: number[] = [];
+    if (SMALL_FIX.G1070 !== 0) for (const r of _open) for (let cx = r.gxStart; cx < r.gxEnd; cx++) for (let cy = r.gyStart; cy < r.gyEnd; cy++) {
+      const t = tileGrid[cx * gcY + cy];
+      if (t >= TileType.BASE_BLUE && t <= TileType.BASE_PURPLE) _keep1070.push(cx * gcY + cy, t);
+    }
     if (_open.length > 0) carveZoneRects(tileGrid, wallGrid, walls, _open, gc, cellSize, mapHalf, gcY, mapHalfY);
+    for (let i = 0; i < _keep1070.length; i += 2) tileGrid[_keep1070[i]] = _keep1070[i + 1];
   }
   const _fills = forFill ? [] : fillsOf(config, gc, gcY, cellSize, mapHalf, mapHalfY);
   for (const f of _fills) if (f.fill.k === 'maze') applyMazeFill(f, config, tileGrid, wallGrid, walls, gc, gcY, cellSize, mapHalf, mapHalfY, magic);
@@ -1673,8 +1726,19 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
       return { shape, size: baseSize * sizeMult, kind: rockType };
     };
 
+    const _clr: Float64Array[] = [];
+    if (SMALL_FIX.CR893 !== 0) for (const z of editZones(config)) {
+      if ((z as { clearRocks?: boolean }).clearRocks !== true) continue;
+      const _sh = zoneShapeOf(z);
+      if (_sh !== null) { _clr.push(shapeWorldPoly(_sh, cellSize, -mapHalf, -mapHalfY)); continue; }
+      for (const q of [z, ...(z.more ?? [])]) {
+        const x0 = -mapHalf + q.gx * cellSize, y0 = -mapHalfY + q.gy * cellSize, x1 = x0 + q.cw * cellSize, y1 = y0 + q.ch * cellSize;
+        _clr.push(Float64Array.of(x0, y0, x1, y0, x1, y1, x0, y1));
+      }
+    }
+    const _inClr = (x: number, y: number): boolean => { for (let i = 0; i < _clr.length; i++) if (polyHas(_clr[i], x, y)) return true; return false; };
     const inExclusion = (x: number, y: number): boolean =>
-      useExclusion && Math.abs(x) < exclHalf && Math.abs(y) < exclHalfY;
+      (useExclusion && Math.abs(x) < exclHalf && Math.abs(y) < exclHalfY) || (_clr.length > 0 && _inClr(x, y));
 
     const inSpawnZone = (x: number, y: number, r: number): boolean => {
       const checkR = 10 + r;
@@ -1701,7 +1765,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
       const gx0 = Math.max(0, Math.floor((x - m + mapHalf) / cellSize)), gx1 = Math.min(gc - 1, Math.floor((x + m + mapHalf) / cellSize));
       const gy0 = Math.max(0, Math.floor((y - m + mapHalfY) / cellSize)), gy1 = Math.min(gcY - 1, Math.floor((y + m + mapHalfY) / cellSize));
       for (let gx = gx0; gx <= gx1; gx++) for (let gy = gy0; gy <= gy1; gy++) {
-        if (tileGrid[gx * gcY + gy] !== TileType.WALL) continue;
+        if (tileGrid[gx * gcY + gy] !== TileType.WALL && !(SMALL_FIX.G1184 !== 0 && _doorCells !== null && _doorCells.has(gx * gcY + gy))) continue;
         const cx = -mapHalf + (gx + 0.5) * cellSize, cy = -mapHalfY + (gy + 0.5) * cellSize;
         if (Math.abs(x - cx) < m + hs && Math.abs(y - cy) < m + hs) return true;
       }
@@ -1712,6 +1776,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
       const gx = Math.floor((wx + mapHalf) / cellSize);
       const gy = Math.floor((wy + mapHalfY) / cellSize);
       if (gx < 0 || gx >= gc || gy < 0 || gy >= gcY) return false;
+      if (SMALL_FIX.G1126 !== 0 && _doorCells !== null && _doorCells.has(gx * gcY + gy)) return false;
       const t = tileGrid[gx * gcY + gy];
       return t === TileType.NORMAL;
     };
@@ -1871,8 +1936,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
     }
   }
 
-  if (_fills.length > 0) applyRockFills(_fills, config, rocks, genKinds, tileGrid, gc, gcY, cellSize, mapHalf, mapHalfY);
-
+  if (_fills.length > 0) applyRockFills(_fills, config, rocks, genKinds, tileGrid, gc, gcY, cellSize, mapHalf, mapHalfY, _doorCells);
   const _removedRockKeys = editRemovedRockKeys(config);
   if (_removedRockKeys.length > 0 && rocks.length > 0) {
     const removed = new Set(_removedRockKeys);
@@ -2061,6 +2125,12 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
       portals.push(makePortal(_randomIds[p], gx, gy, cellSize, mapHalf, false, mapHalfY));
     }
   }
+  if (SMALL_FIX.G1238 !== 0 && SMALL_FIX.G647 !== 0) {
+    for (const id of _randomIds) {
+      if (!_willStandInArea(id) || portals.some(q => q.id === id)) continue;
+      const pe = makePortal(id, 0, 0, cellSize, mapHalf, false, mapHalfY); _needArea.add(pe); portals.push(pe);
+    }
+  }
 
   if (config.portalLevels) {
     for (const lc of config.portalLevels) {
@@ -2115,7 +2185,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
       const portal = portals.find(p => p.id === kc.portalId);
       if (portal) applyPortalKind(portal, kc);
       if (portal && MISSING_MODES.ON !== 0 && typeof kc.inArea === 'number' && !_rowsSay) {
-        portal._inCells = portalAreaCells(config, kc.inArea, tileGrid, gc, gcY);
+        portal._inCells = portalAreaCells(config, kc.inArea, tileGrid, gc, gcY, SMALL_FIX.CH098 !== 0 ? _doorCells : null);
         _inGridOf.set(portal, { gcY, hx: mapHalf, hy: mapHalfY, cs: cellSize });
         if (portal._inCells !== null && portal._inCells.length > 0 && !isCustom) _inArea.push(portal);
       }
@@ -2124,7 +2194,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
       if (pp.appear !== 'area' || typeof pp.inArea !== 'number') continue;
       const portal = portals.find(q => q.id === pp.id);
       if (!portal || _inArea.includes(portal)) continue;
-      portal._inCells = portalAreaCells(config, pp.inArea, tileGrid, gc, gcY);
+      portal._inCells = portalAreaCells(config, pp.inArea, tileGrid, gc, gcY, SMALL_FIX.CH098 !== 0 ? _doorCells : null);
       _inGridOf.set(portal, { gcY, hx: mapHalf, hy: mapHalfY, cs: cellSize });
       if (portal._inCells !== null && portal._inCells.length > 0) _inArea.push(portal);
     }
@@ -2230,6 +2300,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
   buildRockBuckets(state);
 
   if (!forFill) state.navigation = createNavigationState(state);
+  if (forFill && SMALL_FIX.G1121 !== 0) (state as MapState & { _fillKinds?: string[] })._fillKinds = genKinds;
 
   return state;
 }
@@ -2243,7 +2314,7 @@ export function mapLineOf(ms: MapState): number {
   if (n === undefined) { n = ++_resizeSeq; _mapLine.set(ms, n); }
   return n;
 }
-function portalAreaCells(config: MapConfig, uid: number, tileGrid: Uint8Array, gc: number, gcY: number): Int32Array | null {
+function portalAreaCells(config: MapConfig, uid: number, tileGrid: Uint8Array, gc: number, gcY: number, doors: Set<number> | null = null): Int32Array | null {
   const zones = (config.mazeType === MAZE_TYPE_CUSTOM ? config.customMap?.zones : config.mapAreas?.zones) ?? [];
   const z = zones.find(q => q.uid === uid);
   if (!z) return null;
@@ -2256,6 +2327,7 @@ function portalAreaCells(config: MapConfig, uid: number, tileGrid: Uint8Array, g
       for (let x = Math.max(0, r.gx); x < Math.min(gc, r.gx + r.cw); x++) for (let y = Math.max(0, r.gy); y < Math.min(gcY, r.gy + r.ch); y++) {
         const t = tileGrid[x * gcY + y];
         if (t === TileType.WALL) continue;
+        if (doors !== null && doors.has(x * gcY + y)) continue;
         if (inside && poly !== null && !polyHas(poly, x + 0.5, y + 0.5)) continue;
         open.push(x * gcY + y);
         if (!wallAt(x - 1, y) && !wallAt(x + 1, y) && !wallAt(x, y - 1) && !wallAt(x, y + 1)) clear.push(x * gcY + y);
@@ -2270,6 +2342,10 @@ function portalAreaCells(config: MapConfig, uid: number, tileGrid: Uint8Array, g
 
 const _inGridOf = new WeakMap<PortalEntity, { gcY: number; hx: number; hy: number; cs: number }>();
 const _inCellsNow = new WeakMap<PortalEntity, { ms: MapState; src: Int32Array; cells: Int32Array }>();
+export function adoptBuiltPortalGrid(st: MapState): void {
+  if (SMALL_FIX.R1081 === 0 || !st || !st.portals) return;
+  for (const p of st.portals) if (p._inCells && !_inGridOf.has(p)) _inGridOf.set(p, { gcY: st.gridCellsY, hx: st.mapHalf, hy: st.mapHalfY, cs: st.cellSize });
+}
 function _inCellsOn(p: PortalEntity, src: Int32Array, ms: MapState): Int32Array {
   const g = _inGridOf.get(p);
   if (g === undefined || (g.gcY === ms.gridCellsY && g.hx === ms.mapHalf && g.hy === ms.mapHalfY && g.cs === ms.cellSize)) return src;
@@ -2292,6 +2368,22 @@ function _portalOnCell(portals: MapState['portals'], gx: number, gy: number, cs:
     if (Math.round((p.x + mapHalf - cs * 0.5) / cs) === gx && Math.round((p.y + mapHalfY - cs * 0.5) / cs) === gy) return true;
   }
   return false;
+}
+function spawnableWithoutDoors(tileGrid: Uint8Array, walls: readonly WallEntity[], gc: number, gcY: number, cs: number, mapHalf: number, mapHalfY: number): number[] {
+  const list = spawnableTilesOf(tileGrid);
+  let cells: Set<number> | null = null;
+  for (const w of walls) {
+    if (w.door === undefined) continue;
+    const gx = Math.floor((w.x + mapHalf) / cs), gy = Math.floor((w.y + mapHalfY) / cs);
+    if (gx < 0 || gy < 0 || gx >= gc || gy >= gcY) continue;
+    if (cells === null) cells = new Set<number>();
+    cells.add(gx * gcY + gy);
+  }
+  if (cells === null) return list;
+  let n = 0;
+  for (let i = 0; i < list.length; i++) if (!cells.has(list[i])) list[n++] = list[i];
+  list.length = n;
+  return list;
 }
 export function resizeMapState(old: MapState, gc: number, gcY: number): MapState {
   const cs = old.cellSize;
@@ -2318,7 +2410,7 @@ export function resizeMapState(old: MapState, gc: number, gcY: number): MapState
   }
   const panel = new Set<number>(old.extraWalls ?? []);
   const held = new Set<number>(old.outWalls ?? []);
-  for (const i of held) panel.delete(i);
+  for (const i of held) if (SMALL_FIX.G1376 === 0 || old.walls[i] === undefined || !old.walls[i].active) panel.delete(i);
   const walls: WallEntity[] = [];
   const extraWalls: number[] = [];
   const outWalls: number[] = [];
@@ -2339,12 +2431,13 @@ export function resizeMapState(old: MapState, gc: number, gcY: number): MapState
       const b = boxCells(w);
       const ni = walls.length;
       newIdx[i] = ni; walls.push(keepWall ? w : { ...w });
-      if (b === null) { outWalls.push(ni); continue; }
+      if (b === null || (SMALL_FIX.G1222 !== 0 && !w.active)) { outWalls.push(ni); continue; }
       for (let gx = b[0]; gx < b[1]; gx++) for (let gy = b[2]; gy < b[3]; gy++) { wallGrid[gx * gcY + gy] = ni; tileGrid[gx * gcY + gy] = w.type; }
       continue;
     }
     if (cellsAll[i] === 0) {
       if (SMALL_FIX.R879 !== 0 && w.active && mmOpenKind(w.kind)) { newIdx[i] = walls.length; walls.push(keepWall ? w : { ...w }); }
+      else if (SMALL_FIX.G1255 !== 0 && w.door !== undefined) { newIdx[i] = walls.length; walls.push(keepWall ? w : { ...w }); }
       continue;
     }
     const ni = walls.length;
@@ -2405,7 +2498,7 @@ export function resizeMapState(old: MapState, gc: number, gcY: number): MapState
     tileGrid, wallGrid, rockGrid: rockGridOf(rocks, gc, gcY, cs, mapHalf, mapHalfY),
     rockBucketCell: 0, rockBucketDim: 0, rockBucketMinX: 0, rockBucketMinY: 0,
     rockBucketStart: new Int32Array(1), rockBucketIdx: new Int32Array(0), rockBucketCount: 0,
-    spawnableTiles: spawnableTilesOf(tileGrid),
+    spawnableTiles: SMALL_FIX.G1255 !== 0 ? spawnableWithoutDoors(tileGrid, walls, gc, gcY, cs, mapHalf, mapHalfY) : spawnableTilesOf(tileGrid),
     mapHalf, mapHalfY, cellSize: cs, gridCells: gc, gridCellsY: gcY,
     wallCanvasDirty: true, navigation: null,
   };
@@ -2424,9 +2517,10 @@ export interface AreaBounds {
 }
 
 export const AREA_GAP_MIN = 600;
-export const AREA_GAP_MAX = 1560;
+export const AREA_GAP_MAX = SMALL_FIX.R643 !== 0 && ALL_MODES.ON !== 0 ? 1920 : 1560;
+export const AREA_GAP_DEFAULT = 1560;
 export function areaGapOf(area: { gapBefore?: number }): number {
-  const g = typeof area.gapBefore === 'number' && Number.isFinite(area.gapBefore) ? area.gapBefore : AREA_GAP_MAX;
+  const g = typeof area.gapBefore === 'number' && Number.isFinite(area.gapBefore) ? area.gapBefore : AREA_GAP_DEFAULT;
   return Math.round(Math.max(AREA_GAP_MIN, Math.min(AREA_GAP_MAX, g)) / GRID_SPACING) * GRID_SPACING;
 }
 export function minimapShowsAllAreas(mac: MultiAreaMapConfig): boolean {
@@ -2474,6 +2568,7 @@ export function computeAreaLayout(multiAreaConfig: MultiAreaMapConfig): AreaBoun
       b.maxY = Math.round(b.maxY / GRID_SPACING) * GRID_SPACING;
       b.centerX = (b.minX + b.maxX) / 2;
       b.centerY = (b.minY + b.maxY) / 2;
+      if (SMALL_FIX.G1005 !== 0) { b.minX = b.centerX - dims[i].mapHalf; b.maxX = b.centerX + dims[i].mapHalf; b.minY = b.centerY - dims[i].mapHalfY; b.maxY = b.centerY + dims[i].mapHalfY; }
       areas[i].worldOffsetX = b.centerX;
       areas[i].worldOffsetY = b.centerY;
     }
@@ -2517,6 +2612,7 @@ export function computeAreaLayout(multiAreaConfig: MultiAreaMapConfig): AreaBoun
     bounds[i].maxY = Math.round(bounds[i].maxY / GRID_SPACING) * GRID_SPACING;
     bounds[i].centerX = (bounds[i].minX + bounds[i].maxX) / 2;
     bounds[i].centerY = (bounds[i].minY + bounds[i].maxY) / 2;
+    if (SMALL_FIX.G1005 !== 0) { const d = dims[i]; bounds[i].minX = bounds[i].centerX - d.mapHalf; bounds[i].maxX = bounds[i].centerX + d.mapHalf; bounds[i].minY = bounds[i].centerY - d.mapHalfY; bounds[i].maxY = bounds[i].centerY + d.mapHalfY; }
     areas[i].worldOffsetX = bounds[i].centerX;
     areas[i].worldOffsetY = bounds[i].centerY;
   }
@@ -2600,7 +2696,7 @@ export function generateMultiAreaMap(
   for (let i = 0; i < areaStates.length; i++) {
     const s = areaStates[i];
     if (multiAreaConfig.areas[i] && isCustomMap(multiAreaConfig.areas[i].mapConfig)) continue;
-    s.portals = s.portals.filter(p => p.destinationAreaId !== null || p._exit !== null || _exitsInUse.has(p));
+    s.portals = s.portals.filter(p => p.destinationAreaId !== null || p._exit !== null || _exitsInUse.has(p) || (SMALL_FIX.G1104 !== 0 && !!p.toMode));
   }
 
   const allWalls: WallEntity[] = [];
@@ -3165,8 +3261,9 @@ export function updatePortalVisuals(
     if (p._dying) {
       const elapsed = now - p._deathTime;
       const t = Math.min(1, elapsed / PORTAL_DEATH_DURATION);
-      p._opacity = 1 - t;
-      p._scale = 1 + 0.5 * t;
+      const g0 = SMALL_FIX.G1223 !== 0 && p._spawnTime > 0 && p._deathTime >= p._spawnTime ? Math.min(1, (p._deathTime - p._spawnTime) / PORTAL_SPAWN_DURATION) : 1;
+      p._opacity = g0 * (1 - t);
+      p._scale = g0 * (1 + 0.5 * t);
     }
   }
 }
@@ -3229,6 +3326,7 @@ function _relocateTimedPortal(
   const minDist2 = (PORTAL_TILE_SIZE * 0.8) * (PORTAL_TILE_SIZE * 0.8);
   for (let attempts = 0; attempts < 80; attempts++) {
     const tileIdx = inCells !== null && inCells.length > 0 ? inCells[(Math.random() * inCells.length) | 0] : spawnableTiles[(Math.random() * spawnableTiles.length) | 0];
+    if (SMALL_FIX.G1254 !== 0 && clearedOld && tileIdx === oldIdx) continue;
     if (tileGrid[tileIdx] !== TileType.NORMAL && !(inCells !== null && tileGrid[tileIdx] === TileType.PORTAL)) continue;
 
     const gx = (tileIdx / gcY) | 0;
@@ -3325,6 +3423,11 @@ export function resetTimedPortalRuntime(
     p._particlesDraining = false;
     p._deathTime = 0;
     p._scale = 0;
+    if (SMALL_FIX.G1267 !== 0) {
+      const pT = p._particleT;
+      for (let r = 0; r < pT.length; r++) if (pT[r] >= 1) pT[r] = -(_vRand(p) * 1.5);
+      if (portalRandomised(p)) { const vT = p._vT; for (let r = 0; r < vT.length; r++) if (vT[r] >= 1) vT[r] = -(_vRand(p) * 1.5); }
+    }
     const tc = timings?.find(t => t.portalId === p.id);
     if (tc && tc.timed) {
       p.timed = true;
@@ -3685,8 +3788,14 @@ export function applyPortalPhysics(
 }
 
 export function getSpawnPosition(state: MapState, offX: number = 0, offY: number = 0): { x: number; y: number } {
+  return _spawnPos(state, offX, offY, 100, false)!;
+}
+export function getSpawnPositionClear(state: MapState, clear: number): { x: number; y: number } | null {
+  return _spawnPos(state, 0, 0, Math.max(100, clear), true);
+}
+function _spawnPos(state: MapState, offX: number, offY: number, clear: number, strict: boolean): { x: number; y: number } | null {
   if (state.spawnableTiles.length === 0) {
-    return { x: offX, y: offY };
+    return strict ? null : { x: offX, y: offY };
   }
 
   const gcY = state.gridCellsY;
@@ -3700,7 +3809,7 @@ export function getSpawnPosition(state: MapState, offX: number = 0, offY: number
     const x = offX - state.mapHalf + gx * state.cellSize + state.cellSize / 2 + (Math.random() - 0.5) * state.cellSize * 0.5;
     const y = offY - state.mapHalfY + gy * state.cellSize + state.cellSize / 2 + (Math.random() - 0.5) * state.cellSize * 0.5;
 
-    const safetyDist = 100;
+    const safetyDist = clear;
     let wallTooClose = false;
     for (let i = 0; i < state.walls.length; i++) {
       const w = state.walls[i];
@@ -3729,6 +3838,7 @@ export function getSpawnPosition(state: MapState, offX: number = 0, offY: number
 
     if (!wallTooClose) return { x, y };
   }
+  if (strict) return null;
 
   const tileIdx = state.spawnableTiles[0];
   const gx = Math.floor(tileIdx / gcY);
@@ -3783,6 +3893,7 @@ export function findSafeSpawnInArea(
 
     for (let i = 0; i < allPortals.length; i++) {
       const pp = allPortals[i];
+      if (SMALL_FIX.G1371 !== 0 && pp.timed && (!pp._timedActive || pp._particlesDraining)) continue;
       const pdx = wx - pp.x;
       const pdy = wy - pp.y;
       if (pdx * pdx + pdy * pdy < 200 * 200) {
@@ -3845,6 +3956,7 @@ export function findSafeSpawnInArea(
       if (k === 0) { fx = wx; fy = wy; }
       let bad = false;
       for (let i = 0; i < allPortals.length && !bad; i++) {
+        if (SMALL_FIX.G1371 !== 0 && allPortals[i].timed && (!allPortals[i]._timedActive || allPortals[i]._particlesDraining)) continue;
         const pdx = wx - allPortals[i].x, pdy = wy - allPortals[i].y;
         if (pdx * pdx + pdy * pdy < 200 * 200) bad = true;
       }
@@ -3902,3 +4014,4 @@ export function releaseMapState(state: MapState | null): void {
   state.baseZones.length = 0;
   if (state.connectedBases) state.connectedBases.length = 0;
 }
+export const MC_MAPSYSTEM_MODULE = { name: 'MapSystem', get: (): unknown => [_portalMoves, _resizeSeq, _processedWallCount], set: (v: unknown): void => { const s = v as number[]; _portalMoves = s[0]; _resizeSeq = s[1]; _processedWallCount = s[2]; } };
