@@ -2602,6 +2602,11 @@ export function checkWallLineOfSight(
   if (gx1 < 0) gx1 = 0; else if (gx1 >= gc) gx1 = gc - 1;
   if (gy1 < 0) gy1 = 0; else if (gy1 >= gcY) gy1 = gcY - 1;
 
+  if (_wallWalkClear(wallGrid, gc, gcY, gx0, gy0, gx1, gy1)) return true;
+  return SMALL_FIX.G1379 !== 0 && gx0 !== gx1 && gy0 !== gy1 && _wallWalkClear(wallGrid, gc, gcY, gx1, gy1, gx0, gy0);
+}
+
+function _wallWalkClear(wallGrid: Int16Array, gc: number, gcY: number, gx0: number, gy0: number, gx1: number, gy1: number): boolean {
   let dx = Math.abs(gx1 - gx0);
   let dy = Math.abs(gy1 - gy0);
   const sx = gx0 < gx1 ? 1 : -1;

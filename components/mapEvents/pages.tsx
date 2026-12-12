@@ -769,6 +769,8 @@ export const MatchPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
             <FieldRow label="Most Tanks" help="The most tanks it holds at first."><NumBox value={m.travellers!.max} min={m.travellers!.min} max={120} onChange={v => put('travellers', { ...m.travellers!, max: v ?? 0 })} /></FieldRow>
           </div>}</Reveal>
           <ToggleRow label="Peaceful" help="On: no tank can hurt or aim at another, whatever its side, the player too. The bases hurt nobody." checked={!!m.peaceful} onChange={v => put('peaceful', v || undefined)} />
+          <ToggleRow label="Spectate After Death" help="On: a player who dies and may not respawn can Spectate: a Basic in Ghost Mode that stays on, seen by no rule and no bot. The arena's close puts the spectator out." checked={!!m.spectateAfterDeath} onChange={v => put('spectateAfterDeath', v || undefined)} />
+          <ToggleRow label="Bots Never Flee" help="On: no bot runs away or leaves a fight it is losing, whatever the other tank is. It still dodges rounds and keeps its fighting distance." checked={!!m.botsNeverFlee} onChange={v => put('botsNeverFlee', v || undefined)} />
           <ToggleRow label="Starts As If Time Had Passed" help="On: the match starts as if it had been open for a while: the tanks are spread out and many have grown." checked={!!m.startAged} onChange={v => put('startAged', v ? 5 : undefined)} />
           <Reveal when={!!m.startAged}>{() => <FieldRow label="Minutes Already Passed" help="How long the match has been open when it starts."><NumBox value={m.startAged!} min={1} max={60} unit="min" onChange={v => put('startAged', v ?? 5)} /></FieldRow>}</Reveal>
         </Group>

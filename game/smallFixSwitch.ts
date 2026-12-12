@@ -1676,6 +1676,7 @@ type SmallFixKeys = {
   G1329B: number;
   G1329C: number;
   R204C: number;
+  R204L: number;
   G1317: number;
   G1317B: number;
   G1317C: number;
@@ -1784,6 +1785,7 @@ type SmallFixKeys = {
   G1422: number;
   G1417F: number;
   G1417G: number;
+  G1417H: number;
   G1423: number;
   G1423B: number;
   G1423C: number;
@@ -1814,6 +1816,72 @@ type SmallFixKeys = {
   R1168: number;
   R1171: number;
   R1169: number;
+  R1179N: number;
+  R562: number;
+  R1179R: number;
+  R1179P: number;
+  R1179E: number;
+  R1179T: number;
+  R1179B: number;
+  R1179A: number;
+  R1179C: number;
+  R1179S: number;
+  R1179M: number;
+  R1179F: number;
+  R1179Q: number;
+  R1179H: number;
+  R1179J: number;
+  R1179K: number;
+  R1179O: number;
+  R1179X: number;
+  R325C: number;
+  R268W: number;
+  R1178: number;
+  R1183: number;
+  G1362: number;
+  R1186: number;
+  G1372: number;
+  G1379: number;
+  R1188: number;
+  R1189: number;
+  R1189G: number;
+  R1190: number;
+  R1190F: number;
+  R1184: number;
+  MC1187: number;
+  R1187P: number;
+  R1187X: number;
+  R1187N: number;
+  R1187D: number;
+  R1187W: number;
+  R1187L: number;
+  R1187U: number;
+  R1187C: number;
+  R1187G: number;
+  R1187K: number;
+  R1187A: number;
+  R1187T: number;
+  R1187R: number;
+  R1187M: number;
+  R1187V: number;
+  R1187F: number;
+  R1187H: number;
+  R1187E: number;
+  R1187Y: number;
+  R1187WH: number;
+  R1195C: number;
+  R1195D: number;
+  R1195E: number;
+  R1195F: number;
+  R1195G: number;
+  R1187I: number;
+  R1187DM: number;
+  R1187LA: number;
+  R1187Z: number;
+  R1187B: number;
+  R1187J: number;
+  R1195A: number;
+  R1195B: number;
 };
 
 const SMALL_FIX_DEF: SmallFixKeys = {
@@ -3490,6 +3558,7 @@ const SMALL_FIX_DEF: SmallFixKeys = {
   G1329B: _on('G1329B'),
   G1329C: _on('G1329C'),
   R204C: _on('R204C'),
+  R204L: _on('R204L'),
   G1317: _on('G1317'),
   G1317B: _on('G1317B'),
   G1317C: _on('G1317C'),
@@ -3598,6 +3667,7 @@ const SMALL_FIX_DEF: SmallFixKeys = {
   G1422: _on('G1422'),
   G1417F: _on('G1417F'),
   G1417G: _on('G1417G'),
+  G1417H: _on('G1417H'),
   G1423: _on('G1423'),
   G1423B: _on('G1423B'),
   G1423C: _on('G1423C'),
@@ -3628,6 +3698,72 @@ const SMALL_FIX_DEF: SmallFixKeys = {
   R1168: _on('R1168'),
   R1171: _on('R1171'),
   R1169: _on('R1169'),
+  R1179N: _on('R1179N'),
+  R562: _on('R562'),
+  R1179R: _on('R1179R'),
+  R1179P: _on('R1179P'),
+  R1179E: _on('R1179E'),
+  R1179T: _on('R1179T'),
+  R1179B: _on('R1179B'),
+  R1179A: _on('R1179A'),
+  R1179C: _on('R1179C'),
+  R1179S: _on('R1179S'),
+  R1179M: _on('R1179M'),
+  R1179F: _on('R1179F'),
+  R1179Q: _on('R1179Q'),
+  R1179H: _on('R1179H'),
+  R1179J: _on('R1179J'),
+  R1179K: _on('R1179K'),
+  R1179O: _on('R1179O'),
+  R1179X: _on('R1179X'),
+  R325C: _on('R325C'),
+  R268W: _on('R268W'),
+  R1178: _on('R1178'),
+  R1183: _on('R1183'),
+  G1362: _on('G1362'),
+  R1186: _on('R1186'),
+  G1372: _on('G1372'),
+  G1379: _on('G1379'),
+  R1188: _on('R1188'),
+  R1189: _on('R1189'),
+  R1189G: _on('R1189G'),
+  R1190: _on('R1190'),
+  R1190F: _on('R1190F'),
+  R1184: _on('R1184'),
+  MC1187: _on('MC1187'),
+  R1187P: _on('R1187P'),
+  R1187X: _on('R1187X'),
+  R1187N: _on('R1187N'),
+  R1187D: _on('R1187D'),
+  R1187W: _on('R1187W'),
+  R1187L: _on('R1187L'),
+  R1187U: _on('R1187U'),
+  R1187C: _on('R1187C'),
+  R1187G: _on('R1187G'),
+  R1187K: _on('R1187K'),
+  R1187A: _on('R1187A'),
+  R1187T: _on('R1187T'),
+  R1187R: _on('R1187R'),
+  R1187M: _on('R1187M'),
+  R1187V: _on('R1187V'),
+  R1187F: _on('R1187F'),
+  R1187H: _on('R1187H'),
+  R1187E: _on('R1187E'),
+  R1187Y: _on('R1187Y'),
+  R1187WH: _on('R1187WH'),
+  R1195C: _on('R1195C'),
+  R1195D: _on('R1195D'),
+  R1195E: _on('R1195E'),
+  R1195F: _on('R1195F'),
+  R1195G: _on('R1195G'),
+  R1187I: _on('R1187I'),
+  R1187DM: _on('R1187DM'),
+  R1187LA: _on('R1187LA'),
+  R1187Z: _on('R1187Z'),
+  R1187B: _on('R1187B'),
+  R1187J: _on('R1187J'),
+  R1195A: _on('R1195A'),
+  R1195B: _on('R1195B'),
 };
 
 function SmallFixShell(this: SmallFixKeys, d: SmallFixKeys): void {
@@ -5302,6 +5438,7 @@ function SmallFixShell(this: SmallFixKeys, d: SmallFixKeys): void {
   this.G1329B = d.G1329B;
   this.G1329C = d.G1329C;
   this.R204C = d.R204C;
+  this.R204L = d.R204L;
   this.G1317 = d.G1317;
   this.G1317B = d.G1317B;
   this.G1317C = d.G1317C;
@@ -5410,6 +5547,7 @@ function SmallFixShell(this: SmallFixKeys, d: SmallFixKeys): void {
   this.G1422 = d.G1422;
   this.G1417F = d.G1417F;
   this.G1417G = d.G1417G;
+  this.G1417H = d.G1417H;
   this.G1423 = d.G1423;
   this.G1423B = d.G1423B;
   this.G1423C = d.G1423C;
@@ -5440,6 +5578,72 @@ function SmallFixShell(this: SmallFixKeys, d: SmallFixKeys): void {
   this.R1168 = d.R1168;
   this.R1171 = d.R1171;
   this.R1169 = d.R1169;
+  this.R1179N = d.R1179N;
+  this.R562 = d.R562;
+  this.R1179R = d.R1179R;
+  this.R1179P = d.R1179P;
+  this.R1179E = d.R1179E;
+  this.R1179T = d.R1179T;
+  this.R1179B = d.R1179B;
+  this.R1179A = d.R1179A;
+  this.R1179C = d.R1179C;
+  this.R1179S = d.R1179S;
+  this.R1179M = d.R1179M;
+  this.R1179F = d.R1179F;
+  this.R1179Q = d.R1179Q;
+  this.R1179H = d.R1179H;
+  this.R1179J = d.R1179J;
+  this.R1179K = d.R1179K;
+  this.R1179O = d.R1179O;
+  this.R1179X = d.R1179X;
+  this.R325C = d.R325C;
+  this.R268W = d.R268W;
+  this.R1178 = d.R1178;
+  this.R1183 = d.R1183;
+  this.G1362 = d.G1362;
+  this.R1186 = d.R1186;
+  this.G1372 = d.G1372;
+  this.G1379 = d.G1379;
+  this.R1188 = d.R1188;
+  this.R1189 = d.R1189;
+  this.R1189G = d.R1189G;
+  this.R1190 = d.R1190;
+  this.R1190F = d.R1190F;
+  this.R1184 = d.R1184;
+  this.MC1187 = d.MC1187;
+  this.R1187P = d.R1187P;
+  this.R1187X = d.R1187X;
+  this.R1187N = d.R1187N;
+  this.R1187D = d.R1187D;
+  this.R1187W = d.R1187W;
+  this.R1187L = d.R1187L;
+  this.R1187U = d.R1187U;
+  this.R1187C = d.R1187C;
+  this.R1187G = d.R1187G;
+  this.R1187K = d.R1187K;
+  this.R1187A = d.R1187A;
+  this.R1187T = d.R1187T;
+  this.R1187R = d.R1187R;
+  this.R1187M = d.R1187M;
+  this.R1187V = d.R1187V;
+  this.R1187F = d.R1187F;
+  this.R1187H = d.R1187H;
+  this.R1187E = d.R1187E;
+  this.R1187Y = d.R1187Y;
+  this.R1187WH = d.R1187WH;
+  this.R1195C = d.R1195C;
+  this.R1195D = d.R1195D;
+  this.R1195E = d.R1195E;
+  this.R1195F = d.R1195F;
+  this.R1195G = d.R1195G;
+  this.R1187I = d.R1187I;
+  this.R1187DM = d.R1187DM;
+  this.R1187LA = d.R1187LA;
+  this.R1187Z = d.R1187Z;
+  this.R1187B = d.R1187B;
+  this.R1187J = d.R1187J;
+  this.R1195A = d.R1195A;
+  this.R1195B = d.R1195B;
 }
 export const SMALL_FIX: SmallFixKeys = new (SmallFixShell as unknown as { new (d: SmallFixKeys): SmallFixKeys })(SMALL_FIX_DEF);
 if (Object.keys(SMALL_FIX).length !== Object.keys(SMALL_FIX_DEF).length) {

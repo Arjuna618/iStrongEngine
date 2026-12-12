@@ -146,6 +146,7 @@ export const FIELD_HELP: Readonly<Record<string, string>> = {
   'Sees': 'What the bot must see: a Custom Area, a Map Entity or a portal.',
   'Which Custom Area': 'The Custom Area it must see.',
   'Which Map Entity': 'Only a Map Entity like this counts. Empty: any Map Entity.',
+  'Only This One': 'This placed Map Entity alone counts, its new body too after it comes back. None: any Map Entity the filter above lets through.',
   'Which Portal': 'Which portals count.',
   'Asks Again After': 'After it fires for a bot, that bot waits this long before the same sight can fire again.',
   'Which Bot': 'The bot that gets the errand.',
@@ -213,6 +214,15 @@ export const FIELD_HELP: Readonly<Record<string, string>> = {
   'Light While Shut': 'How much of its light the door gives while it is shut, in percent.',
   'Light Reach, Cells': 'How far its light spreads in the dark, in cells: along open ground, round corners and down hallways, never through a wall. It fades the farther it goes.',
   'Light Strength': 'How strong its light is where it starts, in percent. 100 clears the dark there.',
+  'Walls To Strengthen': 'Every wall of this type in the match does more from now on. Only the types whose effect can safely grow are here: Optical (a wider view), Deadly and Base (more harm), Healing (more heal).',
+  'Stronger By': 'How much more these walls do, in percent: 25 is a quarter more. Under 0 they do less, never under a tenth of it. A later step for the same type takes its place.',
+  'Throw Way': 'Which way it is thrown: a random way whose path and landing are clear of walls and danger, or toward the direction below.',
+  'Throw Direction': 'The way it is thrown when the way is Toward A Direction, in degrees: 0 to the right, 90 down, 180 to the left, 270 up.',
+  'Throw Distance, Cells': 'How far it glides, in cells of the map, before it stops. A wall on the way stops it sooner.',
+  'Skill Points To Give': 'How many skill points it gets, on top of the ones it has.',
+  'Portal': 'Which portal of this map, by its number as the Map Designer lists them: 1 is the first. A number past the map\'s portals does nothing.',
+  'Open Or Close': 'Open: it appears where it stands, with its own pull, trip and throw, and stays open until a rule closes it. Close: it fades away and stays shut until a rule opens it.',
+  'Wall Type': 'The type every wall inside this area takes while the behaviour is on: an Optical Wall lets a tank that touches it see farther, a Bouncy Wall throws back what hits it, and so on. Off, each wall takes back its own type.',
 };
 
 export const helpOfLabel = (label: string): string | undefined => FIELD_HELP[label];
@@ -224,6 +234,8 @@ export const OPTION_HELP: Readonly<Record<string, string>> = {
   'A Map Event': 'Only a death made by a Map Event counts, like Kill or Damage.',
   'Become': 'Only Become counts: a new body takes its place.',
   'Change Tank': 'Only Change Tank counts: the same body turns into another tank.',
+  'A Random Way': 'A way picked at random, whose path and landing are clear of walls and danger.',
+  'Toward A Direction': 'Toward the direction given below.',
   'Always': 'It is invisible all the time.',
   'When Standing Still': 'It is invisible only while it stands still, like a stealth tank.',
   'Falls To': 'Only when the count drops down to the number.',

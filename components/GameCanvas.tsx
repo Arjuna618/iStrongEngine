@@ -84,6 +84,7 @@ import { drawCanvasGesture, canvasGestureCursor, drawMatchHitAreas } from './sha
 import { openCanvasMenu } from './shell/canvasMenuBridge';
 import { setGameDarkMode, canvasBg, gridBg, gridStroke, strokeHex, wallDefault, wallFill, turretGrey, turretFill, healerCrossFill, healthBarColor, shieldBarColor, bodyFill, shapeFill, isGameDark } from '../utils/gameColors';
 import { CM, CM_USE, CM_FREE, cmHex, cmRgb } from '../utils/colorMap';
+import { colorFxWord } from '../utils/colorFx';
 import { AURA_RING_SLOT } from '../utils/aura';
 import { lookList, lookUnit, lookReach, CROSS_LOOK_ID } from '../utils/placedLook';
 import { drawOtherDesign, drawOtherList, otherDrawList, type OtherDrawList } from '../utils/otherDraw';
@@ -319,6 +320,9 @@ function _r1149Cut(webgl: import('../game/WebGLRenderer').WebGLBulletRenderer, k
 let _geoForceDepth = -1;
 let _wantAboveRoundSlot = false;
 let _aboveRoundDepth = -1;
+let _aboveNeed = 0;
+let _aboveCursor = 0;
+let _aboveFloor = 0;
 let _lookOneOn = 0;
 const _lookOneDepth = new Float64Array(1);
 let _lookOneDrew = false;
@@ -354,11 +358,14 @@ function _geoEmit(
     if (scaleX < 0 && batchKey === 'barrel' && SMALL_FIX.G945 !== 0) { rotation += Math.PI; scaleX = -scaleX; }
     if (_geoUnitDepthOn === 3 && _geoUnitSub >= _mlLadderCap && !_puOpen && SMALL_FIX.G1417C !== 0) _mlPastCap(webgl, batchKey);
     const pe = _geoUseBulletDepth && _geoUnitDepthOn === 0 && SMALL_FIX.G1417F !== 0 && _bandPastEnd();
+    const sp = _geoUnitDepthOn === 2 && _lookOneOn === 0 && !_puOpen && SMALL_FIX.G1417H !== 0 && _geoUnitSub >= _subLadderEnd();
+    if (sp) _spPastEnd(webgl, batchKey);
     if (_r1149Lad) _r1149Cut(webgl, batchKey, worldX, worldY, rotation, scaleX, scaleY, aspect);
     const depth = _nextGeoDepth();
     if (_puOpen) { _puRecord(batchKey, worldX, worldY, rotation, scaleX, scaleY, r, g, b, _geoHl ? dmgOverlay + 2 : dmgOverlay, depth, aspect, _puShare * (_entityAlpha > 0 ? alpha / _entityAlpha : 1)); return; }
-    (pe ? _peSink : webgl).pushGeomInstance(batchKey, worldX, worldY, rotation, scaleX, scaleY, r, g, b, _geoHl ? dmgOverlay + 2 : dmgOverlay, depth, aspect,
-        _puNow ? _puShare * (_entityAlpha > 0 ? alpha / _entityAlpha : 1) : _puShare === 1 ? alpha : alpha * _puShare);
+    const pa = _puNow ? _puShare * (_entityAlpha > 0 ? alpha / _entityAlpha : 1) : _puShare === 1 ? alpha : alpha * _puShare;
+    (pe ? _peSink : webgl).pushGeomInstance(batchKey, worldX, worldY, rotation, scaleX, scaleY, r, g, b, _geoHl ? dmgOverlay + 2 : dmgOverlay, depth, aspect, pa);
+    if (sp) _spNote(batchKey, worldX, worldY, rotation, scaleX, scaleY, r, g, b, _geoHl ? dmgOverlay + 2 : dmgOverlay, depth, aspect, pa);
 }
 let _geoHl = false;
 function _edPicked(t: Turret): boolean {
@@ -480,6 +487,7 @@ function _drainLookUnit(
         _geoUnitDepthOn = 2;
         _pushLookParts(webgl, look, _lookDeferNum[o], _lookDeferNum[o + 1], _lookDeferNum[o + 2], _lookDeferNum[o + 3], _lookDeferNum[o + 4], 1.0);
         _lookUnitDrain = false;
+        if (SMALL_FIX.G1417H !== 0) _spClose(webgl);
         const has = webgl.hasGeomContent() || _lookOneDrew;
         webgl.flushGeom();
         _geoUnitDepthOn = 0;
@@ -747,6 +755,46 @@ function _lookOneEnd(
     webgl.flushGeom(); webgl.beginGeomFrame();
     webgl.setColorMask(true);
     _lookOneOn = 0;
+    _lookOneDrew = true;
+    _spKeyNow = '';
+}
+let _spKeyNow = '';
+let _spCap = 64;
+let _spKey: string[] = new Array(_spCap).fill('');
+let _spNum = new Float64Array(_spCap * 12);
+let _spN = 0;
+function _subLadderEnd(): number { return ROUND_FINE_LADDER ? _FINE_SUB_MAX : _UNIT_SUB_MAX; }
+function _spPastEnd(webgl: import('../game/WebGLRenderer').WebGLBulletRenderer, key: string): void {
+    if (_spKeyNow === '') { webgl.flushGeom(); webgl.beginGeomFrame(); webgl.setDepthMask(false); }
+    else if (key !== _spKeyNow) { webgl.flushGeom(); webgl.beginGeomFrame(); }
+    _spKeyNow = key;
+}
+function _spNote(key: string, x: number, y: number, rot: number, sx: number, sy: number, r: number, g: number, b: number, dm: number, depth: number, aspect: number, alpha: number): void {
+    if (_spN >= _spCap) {
+        const cap = _spCap * 2, num = new Float64Array(cap * 12), keys: string[] = new Array(cap).fill('');
+        num.set(_spNum); for (let i = 0; i < _spCap; i++) keys[i] = _spKey[i];
+        _spNum = num; _spKey = keys; _spCap = cap;
+    }
+    const o = _spN * 12;
+    _spKey[_spN] = key;
+    _spNum[o] = x; _spNum[o + 1] = y; _spNum[o + 2] = rot; _spNum[o + 3] = sx; _spNum[o + 4] = sy; _spNum[o + 5] = r; _spNum[o + 6] = g;
+    _spNum[o + 7] = b; _spNum[o + 8] = dm; _spNum[o + 9] = depth; _spNum[o + 10] = aspect; _spNum[o + 11] = alpha;
+    _spN++;
+}
+function _spClose(webgl: import('../game/WebGLRenderer').WebGLBulletRenderer): void {
+    _spKeyNow = '';
+    if (_spN === 0) return;
+    webgl.flushGeom(); webgl.beginGeomFrame();
+    webgl.setColorMask(false);
+    webgl.setDepthMask(true);
+    for (let i = 0; i < _spN; i++) {
+        const o = i * 12;
+        webgl.pushGeomInstance(_spKey[i], _spNum[o], _spNum[o + 1], _spNum[o + 2], _spNum[o + 3], _spNum[o + 4], _spNum[o + 5], _spNum[o + 6],
+            _spNum[o + 7], _spNum[o + 8], _spNum[o + 9], _spNum[o + 10], _spNum[o + 11]);
+    }
+    webgl.flushGeom(); webgl.beginGeomFrame();
+    webgl.setColorMask(true);
+    _spN = 0;
     _lookOneDrew = true;
 }
 
@@ -1118,7 +1166,12 @@ function _addTankGeometry(
         if (_rd.bodyOpacity < 1) _partEnd(_bTok, webgl);
     }
 
-    if (_wantAboveRoundSlot) { _aboveRoundDepth = _nextGeoDepth(); _geoSubSlot += _ABOVE_ROUND_SLOTS - 1; }
+    if (_wantAboveRoundSlot) {
+        _aboveRoundDepth = _nextGeoDepth();
+        const _arS = SMALL_FIX.R1178 !== 0 ? _aboveSlotsFor(_aboveNeed) : _ABOVE_ROUND_SLOTS;
+        _geoSubSlot += _arS - 1;
+        _aboveCursor = _aboveRoundDepth; _aboveFloor = _aboveRoundDepth - (_arS - 1) * _GEO_DEPTH_SPACING;
+    }
 
     for (let i = 0; i < sorted.length; i++) {
         if (sorted[i].aboveTankBody && !_turretOnLayerFlags[i]) {
@@ -2305,7 +2358,33 @@ function _emitOneRoundThreePhases(webgl: import('../game/WebGLRenderer').WebGLBu
     webgl.flushGeom();
 }
 function _aboveOr(b: Bullet, ladder: number): number {
-    return _aboveRoundDepth >= 0 && b.aboveBody ? _aboveRoundDepth : ladder;
+    return _aboveRoundDepth >= 0 && b.aboveBody ? (SMALL_FIX.R1178 !== 0 ? _aboveTake(b) : _aboveRoundDepth) : ladder;
+}
+function _aboveStepsOf(b: Bullet): number {
+    if ((b.subTurrets && b.subTurrets.length > 0) || (b._bulletBodyLayers !== null && b._bulletBodyLayers.length > 0)) return _ABOVE_ROUND_SLOTS;
+    return b.labyLevel > 0 ? 1 + (b.labyLevel < _UNIT_SUB_MAX ? b.labyLevel : _UNIT_SUB_MAX) : 1;
+}
+function _aboveNeedOf(idx: Int32Array, len: number, arr: Bullet[]): number {
+    let n = 0;
+    for (let i = 0; i < len; i++) { const b = arr[idx[i]]; if (b.active && b.aboveBody) n += _aboveStepsOf(b); }
+    return n;
+}
+function _aboveSlotsFor(need: number): number {
+    if (need <= _ABOVE_ROUND_SLOTS) return _ABOVE_ROUND_SLOTS;
+    const room = (((_bodyRangePerEntity / _GEO_DEPTH_SPACING) | 0) - _geoSubSlot) >> 1;
+    return need < room ? need : (room > _ABOVE_ROUND_SLOTS ? room : _ABOVE_ROUND_SLOTS);
+}
+function _aboveTake(b: Bullet): number {
+    const k = _aboveStepsOf(b);
+    const last = _aboveFloor + (k - 1) * _GEO_DEPTH_SPACING;
+    const d = _aboveCursor > last ? _aboveCursor : last;
+    _aboveCursor = d - k * _GEO_DEPTH_SPACING;
+    return d;
+}
+function _aboveBandAt(idx: number): void {
+    _aboveRoundDepth = _r56BandDepth(idx);
+    _aboveCursor = _aboveRoundDepth;
+    _aboveFloor = _BODY_DEPTH_END - (idx + 1) * _bodyRangePerEntity + _GEO_DEPTH_SPACING;
 }
 
 const FADE_KEEPS_ALIVE_Z: number = 1;
@@ -2566,6 +2645,7 @@ function _drainDyingBulletUnits(
         if (!(_dbSubs && _dbSubs.length > 0) && (_db._bulletBodyLayers === null || _db._bulletBodyLayers.length === 0)) _emitPlainRoundUnit(webgl, _db, 0, false);
         else
         _addTankGeometry(webgl, 0);
+        if (SMALL_FIX.G1417H !== 0) _spClose(webgl);
         const _hasBulletGeom = webgl.hasGeomContent() || _lookOneDrew;
         webgl.flushGeom();
         _geoUnitDepthOn = 0;
@@ -3783,7 +3863,7 @@ function fillEnemyRenderData(enemy: EnemyTank, logic: GameLogic) {
     _rd.color = _elf; _rd.colorMap = CM_FREE;
     _rd.teamColorOverride = true;
   } else {
-    _rd.color = bodyFill(enemy.color, enemy.colorMap); _rd.colorMap = CM_FREE;
+    _rd.color = SMALL_FIX.R1179C !== 0 && enemy._fxColour !== 0 ? _fxFillOf(logic, enemy._fxColour) : bodyFill(enemy.color, enemy.colorMap); _rd.colorMap = CM_FREE;
     _rd.teamColorOverride = false;
   }
   _rd.layerTeamFill = !_rd.teamColorOverride && anyForcedTeamLayer(enemy.bodyLayers) ? _layerTeamFillOf(logic.enemyLayerTeamIndex(enemy)) : '';
@@ -6382,6 +6462,13 @@ function _pushWallLook(webgl: WebGLBulletRenderer, wl: WallLook, px: number, py:
     return depth;
 }
 
+function _lookFrameSpent(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl: WebGLBulletRenderer, width: number, height: number): number {
+    const has = webgl.hasGeomContent();
+    webgl.flushGeom();
+    if (has) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); _compositeWorld(ctx, webgl); ctx.restore(); _restoreCameraTransform(ctx, logic, width, height); }
+    webgl.beginFrame();
+    return _LOOK_DEPTH_START;
+}
 function _drawPanelWalls(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl: WebGLBulletRenderer, width: number, height: number,
     hw: ReturnType<typeof halloweenLook>): void {
     const ad = logic.admin;
@@ -6396,15 +6483,18 @@ function _drawPanelWalls(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl:
             const w = walls[i];
             if (!w.active || !w.look) continue;
             if (w.kind !== undefined && w.kind !== 0 && logic.wallDrawAlpha(w) < 0.999) { seeThrough = true; continue; }
-            if (depth < _LOOK_DEPTH_FLOOR) {
-                const has = webgl.hasGeomContent();
-                webgl.flushGeom();
-                if (has) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); _compositeWorld(ctx, webgl); ctx.restore(); _restoreCameraTransform(ctx, logic, width, height); }
-                webgl.beginFrame();
-                depth = _LOOK_DEPTH_START;
-            }
+            if (depth < _LOOK_DEPTH_FLOOR) depth = _lookFrameSpent(ctx, logic, webgl, width, height);
             const ts = logic.wallTintSlot(w);
             if (ts === -2 && mineHex === '') mineHex = _adminPlayerFill(logic);
+            const bk = SMALL_FIX.R1179B !== 0 && w.block !== undefined && w.block > 0 ? w.block : 0;
+            if (bk > 0) {
+                const nbx = Math.max(1, Math.round(w.halfW * 2 / bk)), nby = Math.max(1, Math.round(w.halfH * 2 / bk));
+                const bx0 = w.x - w.halfW, by0 = w.y - w.halfH;
+                for (let bi = 0; bi < nbx; bi++) for (let bc = 0; bc < nby; bc++) {
+                    if (depth < _LOOK_DEPTH_FLOOR) depth = _lookFrameSpent(ctx, logic, webgl, width, height);
+                    depth = _pushWallLook(webgl, w.look, bx0 + (bi + 0.5) * bk, by0 + (bc + 0.5) * bk, bk / 2 - 1.5, depth, ts, mineHex);
+                }
+            } else
             depth = _pushWallLook(webgl, w.look, w.x, w.y, Math.min(w.halfW, w.halfH) - 1.5, depth, ts, mineHex);
         }
         const has = webgl.hasGeomContent();
@@ -6434,6 +6524,21 @@ function _drawPanelWalls(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl:
                 }
                 const ts = logic.wallTintSlot(w);
                 if (ts === -2 && mineHex === '') mineHex = _adminPlayerFill(logic);
+                const bk2 = SMALL_FIX.R1179B !== 0 && w.block !== undefined && w.block > 0 ? w.block : 0;
+                if (bk2 > 0) {
+                    const nbx = Math.max(1, Math.round(w.halfW * 2 / bk2)), nby = Math.max(1, Math.round(w.halfH * 2 / bk2));
+                    const bx0 = w.x - w.halfW, by0 = w.y - w.halfH;
+                    for (let bi = 0; bi < nbx; bi++) for (let bc = 0; bc < nby; bc++) {
+                        if (d2 < _LOOK_DEPTH_FLOOR) {
+                            const hb = webgl.hasGeomContent();
+                            webgl.flushGeom();
+                            if (hb) _pastePanelFrame(ctx, logic, webgl, width, height, a);
+                            webgl.beginFrame();
+                            d2 = _LOOK_DEPTH_START;
+                        }
+                        d2 = _pushWallLook(webgl, w.look, bx0 + (bi + 0.5) * bk2, by0 + (bc + 0.5) * bk2, bk2 / 2 - 1.5, d2, ts, mineHex);
+                    }
+                } else
                 d2 = _pushWallLook(webgl, w.look, w.x, w.y, Math.min(w.halfW, w.halfH) - 1.5, d2, ts, mineHex);
             }
             const h2 = webgl.hasGeomContent();
@@ -6806,7 +6911,7 @@ function _renderBulletBatch(
                         const layerR = (sz / 2) * Math.pow(ds, li);
                         const _bpL = !_aAbove && SMALL_FIX.G1417G !== 0 && _bandPastEnd() ? _peSink : webgl;
                         const ldl = Math.max(_BULLET_DEPTH_START, _BULLET_DEPTH_END - (_geoBulletGlobalSlot++) * _BULLET_DEPTH_STEP);
-                        const ld = _aAbove ? _aboveRoundDepth - (li < _UNIT_SUB_MAX ? li : _UNIT_SUB_MAX) * _GEO_DEPTH_SPACING : ldl;
+                        const ld = _aAbove ? bulletDepth - (li < _UNIT_SUB_MAX ? li : _UNIT_SUB_MAX) * _GEO_DEPTH_SPACING : ldl;
                         _bpL.pushGeomInstance('circle', b.position.x, b.position.y, 0,
                             layerR, layerR, br, bg, bb, b.damageOverlay, ld, 1.0, alpha);
                     }
@@ -6821,7 +6926,7 @@ function _renderBulletBatch(
                         const layerRot = (li % 2 !== 0) ? mainRot + Math.PI / intSides : mainRot;
                         const _bpL = !_aAbove && SMALL_FIX.G1417G !== 0 && _bandPastEnd() ? _peSink : webgl;
                         const ldl = Math.max(_BULLET_DEPTH_START, _BULLET_DEPTH_END - (_geoBulletGlobalSlot++) * _BULLET_DEPTH_STEP);
-                        const ld = _aAbove ? _aboveRoundDepth - (li < _UNIT_SUB_MAX ? li : _UNIT_SUB_MAX) * _GEO_DEPTH_SPACING : ldl;
+                        const ld = _aAbove ? bulletDepth - (li < _UNIT_SUB_MAX ? li : _UNIT_SUB_MAX) * _GEO_DEPTH_SPACING : ldl;
                         _bpL.pushGeomInstance(nestKey, b.position.x, b.position.y,
                             layerRot, layerR, layerR, br, bg, bb, b.damageOverlay, ld, 1.0, alpha);
                     }
@@ -6859,10 +6964,10 @@ function _renderBulletBatch(
                 } else {
                     const _hpSlot0 = _geoBulletGlobalSlot;
                     const _tAbove = _aboveRoundDepth >= 0 && b.aboveBody && _geoUnitDepthOn === 0;
-                    if (_tAbove) { _geoUnitDepthBuf[0] = _aboveRoundDepth; _geoUnitSub = 0; _geoUnitDepthOn = 2; }
+                    if (_tAbove) { _geoUnitDepthBuf[0] = SMALL_FIX.R1178 !== 0 ? _aboveTake(b) : _aboveRoundDepth; _geoUnitSub = 0; _geoUnitDepthOn = 2; }
                     _emitTurrettedBulletGeometry(webgl, b, alpha);
                     const _hp1389 = _tAbove && SMALL_FIX.G1389 !== 0 && _idx3 < _bulletDepthMap.length ? _nextGeoDepth() : 0;
-                    if (_tAbove) _geoUnitDepthOn = 0;
+                    if (_tAbove) { if (SMALL_FIX.G1417H !== 0) _spClose(webgl); _geoUnitDepthOn = 0; }
                     if (_idx3 < _bulletDepthMap.length) _bulletDepthMap[_idx3] = _tAbove && SMALL_FIX.G1389 !== 0 ? _hp1389 : _geoBulletGlobalSlot > _hpSlot0
                         ? Math.max(_BULLET_DEPTH_START, _BULLET_DEPTH_END - (_geoBulletGlobalSlot - 1) * _BULLET_DEPTH_STEP)
                         : _bulletDepth(_geoEntityIdx, 0);
@@ -6877,9 +6982,11 @@ function _renderBulletBatch(
 
 type GeomSink = GeomPusher & Pick<WebGLBulletRenderer, 'getOrCreateStarBatch'>;
 
+let _wallFxLive = false;
 function _wallShownHex(w: NonNullable<typeof GameLogic.prototype.mapState>['walls'][number], slot: number | undefined, mine: boolean, mineHex: string): string {
     return mine ? mineHex
         : slot !== undefined ? wallFill(slot) : w.door !== undefined ? _doorHex(false)
+        : _wallFxLive && w.paintFx !== undefined ? getWorldAnimatedColor(colorFxWord(w.paintFx), false)
         : w.paintSlot !== undefined ? wallFill(w.paintSlot) : w.paintHex !== undefined ? w.paintHex
         : w.kind !== undefined && w.kind > 0 && WALL_TYPES_4S.ON && WALL_RULES[w.kind] !== undefined && WALL_RULES[w.kind].slot !== 7 ? wallFill(w.wslot !== undefined && w.wslot >= 0 ? w.wslot : WALL_RULES[w.kind].slot)
         : w.type === TileType.WALL ? wallDefault()
@@ -8274,6 +8381,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     if (_lookDeferCount > 0) { for (let i = 0; i < _lookDeferCount; i++) _lookDeferRef[i] = null; _lookDeferCount = 0; }
     _partUnitsReset();
     _peN = 0; _peOpen = false; _peUnitN = 0;
+    _spN = 0; _spKeyNow = '';
     _edTankGL = null; _edCtx = null; _edLogic = null; _edHookOn = false; _ghostOn = false; _edSegOpen = false; _geoHl = false;
 
     _diagDrawOps = 0;
@@ -8294,7 +8402,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     _dyingBulletDeferCount = 0;
     _geoUnitDepthOn = 0;
     _geoUnitSub = 0;
-    _wantAboveRoundSlot = false; _aboveRoundDepth = -1;
+    _wantAboveRoundSlot = false; _aboveRoundDepth = -1; _aboveNeed = 0;
     _dyingShapeDeferCount = 0;
 
     if (logic.state.debugMode && logic.state.debugShowProjectileHP) {
@@ -8511,7 +8619,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
           if (_dragHide !== null && _dragHide.kind === 'zone' && _dragHide.areaId === ca.areaId
               && ((_dragHide.gx === ca.gx && _dragHide.gy === ca.gy) || (_dragHide.uid >= 0 && _dragHide.uid === ca.uid))) continue;
           ctx.globalAlpha = ca.opacity;
-          ctx.fillStyle = customAreaFill(ca, _isDarkMode);
+          ctx.fillStyle = ca.fx !== undefined && ca.fx !== 0 && logic.state.isTestMode ? _fxFillOf(logic, ca.fx) : customAreaFill(ca, _isDarkMode);
           if (ca.poly != null) { ctx.beginPath(); tracePoly(ctx, ca.poly); ctx.fill(); }
           else ctx.fillRect(ca.x0, ca.y0, ca.x1 - ca.x0, ca.y1 - ca.y0);
         }
@@ -9197,7 +9305,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                                 if (SMALL_FIX.R56B !== 0) _invisDeferSlot[_invisDeferCount - 1] = _eHasBullets && LAYER_ROUNDS_ABOVE !== 0 && !_eHasLayers ? _eSlot! : -2;
                                 if (_eHasBullets) {
                                     const _r56On = SMALL_FIX.R56B !== 0 && _invisDeferSlot[_invisDeferCount - 1] !== -2;
-                                    if (_r56On) _aboveRoundDepth = _r56BandDepth(_invisDeferIdx[_invisDeferCount - 1]);
+                                    if (_r56On) _aboveBandAt(_invisDeferIdx[_invisDeferCount - 1]);
                                     _renderBulletBatch(ctx, logic, webgl, useWebGL,
                                         _perEnemyBulletIdx[_eSlot!], _perEnemyBulletLen[_eSlot!], _bulletsArr,
                                         viewportBounds, bulletStrokeWidth,
@@ -9206,8 +9314,9 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                                 }
                             } else {
                                 _wantAboveRoundSlot = LAYER_ROUNDS_ABOVE !== 0;
+                                if (SMALL_FIX.R1178 !== 0 && _wantAboveRoundSlot && _eHasBullets) _aboveNeed = _aboveNeedOf(_perEnemyBulletIdx[_eSlot!], _perEnemyBulletLen[_eSlot!], _bulletsArr);
                                 _addTankGeometry(webgl!, _wglVisibleEntityIdx);
-                                _wantAboveRoundSlot = false;
+                                _wantAboveRoundSlot = false; _aboveNeed = 0;
                                 if (_eHasBullets) {
                                     _renderBulletBatch(ctx, logic, webgl, useWebGL,
                                         _perEnemyBulletIdx[_eSlot!], _perEnemyBulletLen[_eSlot!], _bulletsArr,
@@ -9329,7 +9438,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                     if (SMALL_FIX.R56B !== 0) _invisDeferSlot[_invisDeferCount - 1] = _playerAllLen > 0 && LAYER_ROUNDS_ABOVE !== 0 && !_pHasLayers ? -1 : -2;
                     if (_playerAllLen > 0) {
                         const _r56On = SMALL_FIX.R56B !== 0 && _invisDeferSlot[_invisDeferCount - 1] === -1;
-                        if (_r56On) _aboveRoundDepth = _r56BandDepth(_invisDeferIdx[_invisDeferCount - 1]);
+                        if (_r56On) _aboveBandAt(_invisDeferIdx[_invisDeferCount - 1]);
                         _renderBulletBatch(ctx, logic, webgl, useWebGL,
                             _playerAllIdx, _playerAllLen, _bulletsArr,
                             viewportBounds, bulletStrokeWidth,
@@ -9338,8 +9447,9 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                     }
                 } else {
                     _wantAboveRoundSlot = LAYER_ROUNDS_ABOVE !== 0;
+                    if (SMALL_FIX.R1178 !== 0 && _wantAboveRoundSlot && _playerAllLen > 0) _aboveNeed = _aboveNeedOf(_playerAllIdx, _playerAllLen, _bulletsArr);
                     _addTankGeometry(webgl, _wglVisibleEntityIdx);
-                    _wantAboveRoundSlot = false;
+                    _wantAboveRoundSlot = false; _aboveNeed = 0;
                     if (_playerAllLen > 0) {
                         _renderBulletBatch(ctx, logic, webgl, useWebGL,
                             _playerAllIdx, _playerAllLen, _bulletsArr,
@@ -9491,10 +9601,11 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                 webgl.beginFrame();
                 const _r56n = SMALL_FIX.R56B !== 0 ? _r56HeldOf(_idi, logic, webgl, false) : 0;
                 _wantAboveRoundSlot = _r56n > 0;
+                _aboveNeed = _r56n;
                 if (SMALL_FIX.R56C !== 0 && (_rd.bodyLayers === null || _rd.bodyLayers.length === 0)) _lookDeferOn = true;
                 _addTankGeometry(webgl, _invisDeferIdx[_idi]);
                 if (SMALL_FIX.R56C !== 0) _lookDeferOn = false;
-                _wantAboveRoundSlot = false;
+                _wantAboveRoundSlot = false; _aboveNeed = 0;
                 const _hasInvisGeom = webgl.hasGeomContent();
                 webgl.flushGeom();
                 if (_r56n > 0) {
@@ -9835,8 +9946,11 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
             const walls = ms.walls;
 
             const _wtMine = WALL_TYPES_4S.ON && logic.state.isTestMode ? logic.admin.myTeam() : 0;
+            _wallFxLive = SMALL_FIX.R1179C !== 0 && logic.state.isTestMode;
+            if (_wallFxLive) _worldColorsOfFrame(logic, _shapeCacheFrame);
             _glPushWalls(webgl, walls, null, logic.admin.wallSlotsOn ? logic.admin.wallSlots : null,
                 _wtMine, _wtMine === WALL_TEAM ? _adminPlayerFill(logic) : '');
+            _wallFxLive = false;
             _veilWalls = walls; _veilSlots = logic.admin.wallSlotsOn ? logic.admin.wallSlots : null;
             _veilTeam = _wtMine; _veilMineHex = _wtMine === WALL_TEAM ? _adminPlayerFill(logic) : '';
 
@@ -12093,6 +12207,10 @@ function drawTurrettedBulletWithScratch(targetCtx: CanvasRenderingContext2D, log
 
 function _worldColorsOfFrame(logic: GameLogic, frame: number): void {
     updateWorldAnimatedColors(frame, logic.gameNow());
+}
+function _fxFillOf(logic: GameLogic, cycle: number): string {
+    _worldColorsOfFrame(logic, _shapeCacheFrame);
+    return getWorldAnimatedColor(colorFxWord(cycle), false);
 }
 
 function _drawSolid(c: CanvasRenderingContext2D, solid: ArrasSolid, wx: number, wy: number, r: number, fill: string, stroke: string, borderWidth: number): void {

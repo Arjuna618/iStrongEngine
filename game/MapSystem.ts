@@ -25,6 +25,7 @@ import { MAGIC_MAZE, MAGIC_MAZE_TYPE, MAGIC_MAZE_MIN_GRID, magicMazeOf, latticeI
 export const MAP_RULES = { ROCK_NO_OVERLAP: 1 };
 import { darkenColor } from '@/utils/p5Utils';
 import { CM, CM_USE, cmHex, customAreaFill } from '@/utils/colorMap';
+import { COLOR_FX_SHADOW_ALPHA, colorFxCycle, colorFxOf, colorFxSlot } from '@/utils/colorFx';
 import { GRID_SPACING, PORTAL_TILE_SIZE, PORTAL_EVENT_HORIZON, GEN_ROCK_SIZES, ARRAS_ROCK_SIZES, ARRAS_ROCK_MIX, ARRAS_ROCK_VARIATION } from './constants';
 import { ROCK_FORMATIONS, type RockFormationWord } from './rockFormations.generated';
 import { createNavigationState, buildRockBuckets, heldWallsReach } from './Navigation';
@@ -988,7 +989,7 @@ function areaRowsOf(out: CustomAreaRect[], z: PlacedZone, gc: number, cellSize: 
         x0, y0, x1, y1,
         kind: isBounce ? AREA_KIND_BOUNCY : isKill ? AREA_KIND_KILL : isSolid ? AREA_KIND_SOLID : isBelt ? AREA_KIND_CONVEYOR : isPeace ? AREA_KIND_PEACE : isKeepOut ? AREA_KIND_KEEPOUT : AREA_KIND_COSMETIC,
         ...(isKeepOut ? { crossChance: Math.max(0, Math.min(100, _areaNum(a.chance, 10))), crossHold: Math.max(1, Math.min(600, _areaNum(a.hold, 30))) * 1000 } : {}),
-        color: look.color, colorMap: look.colorMap, opacity: look.opacity,
+        color: look.color, colorMap: look.colorMap, opacity: look.opacity, fx: look.fx,
         beltX: isBelt ? Math.cos(beltDeg * Math.PI / 180) * beltSpeed : 0, beltY: isBelt ? Math.sin(beltDeg * Math.PI / 180) * beltSpeed : 0,
         bounce: isBounce ? _areaNum(a.strength, z.bounce ?? 1) : (z.bounce ?? 1),
         spare,
@@ -1039,12 +1040,20 @@ export function shiftAreaRows(rows: readonly CustomAreaRect[], ox: number, oy: n
 }
 export const CUSTOM_AREA_DEFAULT_LOOK = { color: cmHex(CM.PENTAGONS, false, CM_USE.GENERAL), colorMap: CM.PENTAGONS as number | undefined, opacity: 0.5 } as const;
 
-export interface CustomAreaLook { color: string; colorMap: number | undefined; opacity: number }
+export interface CustomAreaLook { color: string; colorMap: number | undefined; opacity: number; fx: number }
 export function customAreaLook(z: PlacedZone, out?: CustomAreaLook): CustomAreaLook {
-  const o = out ?? { color: '', colorMap: undefined, opacity: 0 };
+  const o = out ?? { color: '', colorMap: undefined, opacity: 0, fx: 0 };
   o.color = z.color ?? CUSTOM_AREA_DEFAULT_LOOK.color;
   o.colorMap = z.color === undefined && z.colorMap === undefined ? CUSTOM_AREA_DEFAULT_LOOK.colorMap : z.colorMap;
   o.opacity = z.opacity ?? (BASE_AREAS.ON !== 0 && zoneBaseTeam(z) >= 0 ? 0 : CUSTOM_AREA_DEFAULT_LOOK.opacity);
+  o.fx = 0;
+  const fx = SMALL_FIX.R1179C !== 0 ? colorFxOf(z.colorFx) : undefined;
+  if (fx !== undefined) {
+    const s = colorFxSlot(fx);
+    if (s >= 0) { o.colorMap = s; o.color = cmHex(s, false, CM_USE.GENERAL); }
+    if (fx === 'shadow') o.opacity *= COLOR_FX_SHADOW_ALPHA;
+    o.fx = colorFxCycle(fx);
+  }
   return o;
 }
 
@@ -1256,21 +1265,30 @@ export function applyPortalKind(p: PortalEntity, kc: PortalKindConfig): void {
 
 export function cleanMapPaint(p: unknown): MapPaint | null {
   if (!p || typeof p !== 'object') return null;
-  const o = p as { slot?: unknown; hex?: unknown; opacity?: unknown };
+  const o = p as { slot?: unknown; hex?: unknown; opacity?: unknown; fx?: unknown };
   const out: MapPaint = {};
   if (Number.isInteger(o.slot) && (o.slot as number) >= 0 && (o.slot as number) < 20) out.slot = o.slot as number;
   if (typeof o.hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.hex)) out.hex = o.hex.toLowerCase();
-  if (out.slot === undefined && out.hex === undefined) return null;
+  const fx = colorFxOf(o.fx);
+  if (fx !== undefined) out.fx = fx;
+  if (out.slot === undefined && out.hex === undefined && out.fx === undefined) return null;
   if (typeof o.opacity === 'number' && Number.isFinite(o.opacity) && o.opacity < 1) out.opacity = Math.max(0.05, o.opacity);
   return out;
 }
 export const PAINT_DEFAULT_SLOT = 7;
-function _paintOn(e: { paintSlot?: number; paintHex?: string; paintAlpha?: number }, p: MapPaint | undefined, asMap: boolean): void {
+function _paintOn(e: { paintSlot?: number; paintHex?: string; paintAlpha?: number; paintFx?: number }, p: MapPaint | undefined, asMap: boolean): void {
   const c = cleanMapPaint(p);
   if (c === null) return;
-  if (asMap && c.slot === PAINT_DEFAULT_SLOT && c.opacity === undefined) return;
-  if (c.slot !== undefined) e.paintSlot = c.slot; else e.paintHex = c.hex;
+  if (asMap && c.slot === PAINT_DEFAULT_SLOT && c.opacity === undefined && c.fx === undefined) return;
+  if (c.slot !== undefined) e.paintSlot = c.slot; else if (c.hex !== undefined) e.paintHex = c.hex;
   if (c.opacity !== undefined) e.paintAlpha = c.opacity;
+  if (c.fx !== undefined && SMALL_FIX.R1179C !== 0) {
+    const s = colorFxSlot(c.fx);
+    if (s >= 0) { e.paintSlot = s; delete e.paintHex; }
+    if (c.fx === 'shadow') e.paintAlpha = Math.max(0.05, (c.opacity ?? 1) * COLOR_FX_SHADOW_ALPHA);
+    const cy = colorFxCycle(c.fx);
+    if (cy !== 0) e.paintFx = cy;
+  }
 }
 
 export function portalNameAreaId(p: PortalEntity, inMatch: boolean): string | null {
@@ -3458,6 +3476,37 @@ function _portalOnGuard(p: PortalEntity, x: number, y: number): boolean {
   try { return _portalTakesGuard(p); } finally { p.x = ox; p.y = oy; }
 }
 export function rollPortalMode(p: PortalEntity): void { if (p.toMode === 'random' && _portalModeRoll !== null) p._toModeNow = _portalModeRoll(); }
+export const PORTAL_HELD_MS = 1e12;
+export function holdPortal(p: PortalEntity, open: boolean, now: number): void {
+  p.timed = true;
+  p.appearDuration = 0;
+  p.disappearDuration = PORTAL_HELD_MS;
+  p.initialDelay = 0;
+  if (p._timedPhaseStart === 0) p._timedPhaseStart = now;
+  const shown = p._timedActive && !p._dying && !p._particlesDraining;
+  if (!open) {
+    if (shown) { p._dying = true; p._deathTime = now; }
+    return;
+  }
+  if (shown) return;
+  p._timedActive = true;
+  p._timedPhaseStart = now;
+  p._spawnTime = now;
+  p._dying = false;
+  p._particlesDraining = false;
+  p._opacity = 0;
+  p._scale = 0;
+  if (p.toMode === 'random') rollPortalMode(p);
+  if (portalRandomised(p)) portalParticleRoll(p);
+  const pT = p._particleT, pAngle = p._particleAngle, pSpawnR = p._particleSpawnR, pSize = p._particleSize, pOpac = p._particleOpacity;
+  for (let r = 0; r < pT.length; r++) {
+    pAngle[r] = _vRand(p) * 6.283185307;
+    pT[r] = -(_vRand(p) * 1.5);
+    pSpawnR[r] = PORTAL_PARTICLE_SPAWN_MIN + _vRand(p) * (PORTAL_PARTICLE_SPAWN_MAX - PORTAL_PARTICLE_SPAWN_MIN);
+    pSize[r] = PORTAL_PARTICLE_DOT_MIN + _vRand(p) * (PORTAL_PARTICLE_DOT_MAX - PORTAL_PARTICLE_DOT_MIN);
+    pOpac[r] = 0.2 + _vRand(p) * 0.1;
+  }
+}
 export function updateTimedPortals(
   portals: PortalEntity[],
   now: number,

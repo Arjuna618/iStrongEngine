@@ -3,6 +3,7 @@ import { StepAccumulator, runFixedStepFrame } from '../../game/fixedStep';
 import { sameNavComponent, ensureRegionFields } from '../../game/Navigation';
 import { ASYLUM_GRID, ASYLUM_FLOOR, ASYLUM_PATCH } from '../../game/mapEvents/presets/asylum.generated';
 import { planCamera, type CamPlan, type InterestGrid } from './cameraPlan';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 export type SceneKind = 'plain' | 'siege' | 'outbreak' | 'halloween' | 'soccer' | 'dreads';
 
@@ -14,6 +15,7 @@ export interface ScenePick {
   kind: SceneKind;
   roomMin: number;
   wave: number;
+  ageless?: boolean;
 }
 
 const STEP_S = 1 / 60;
@@ -47,7 +49,8 @@ export function pickScene(rand: () => number, recentFamilies: readonly string[],
   let entry: PlayModeEntry | undefined = only ? all.find(e => e.key === only) : undefined;
   if (!entry) {
     const cats = Array.from(new Set(all.map(e => e.category)));
-    const catPool = cats.length > 1 ? cats.filter(c => c !== lastCategory) : cats;
+    let catPool = cats.length > 1 ? cats.filter(c => c !== lastCategory) : cats;
+    if (SMALL_FIX.R1179F !== 0) { const withFresh = catPool.filter(c => all.some(e => e.category === c && !recentFamilies.includes(familyOf(e)))); if (withFresh.length > 0) catPool = withFresh; }
     const cat = catPool[Math.floor(rand() * catPool.length) % catPool.length];
     const inCat = all.filter(e => e.category === cat);
     const fams = Array.from(new Set(inCat.map(familyOf)));
@@ -62,6 +65,7 @@ export function pickScene(rand: () => number, recentFamilies: readonly string[],
     key: entry.key, title: entry.title, category: entry.category, family: familyOf(entry), kind,
     roomMin: 10 + Math.floor(rand() * 21),
     wave: kind === 'siege' ? 5 + Math.floor(rand() * 46) : 0,
+    ageless: SMALL_FIX.R1179M !== 0 && entry.ageless === true,
   };
 }
 
@@ -150,14 +154,14 @@ export function* makeScene(g: any, pick: ScenePick, clock: SceneClock, budget: S
 
   let choosing = 0;
   for (const e of g.state.enemyTanks) if (ordinaryBot(g, e) && e.graceActive && !e.tripGrace && !e.evolutionComplete) choosing++;
-  try { (g._chatTimeSkip ?? g._chatSkipTime).call(g, ['skip', String(pick.roomMin)]); } catch { }
+  if (pick.ageless !== true) try { (g._chatTimeSkip ?? g._chatSkipTime).call(g, ['skip', String(pick.roomMin)]); } catch { }
   if (waveOn) yield* runFor(2.5, 8, budget.runMs * 0.9);
   for (let k = 0; k < 12 && (g._skipQueueSize?.() ?? 0) > 0; k++) { step(CHUNK); yield; }
 
   primeReach(g);
   const moves: { id: string; fx: number; fy: number; tx: number; ty: number; r: number }[] = [];
   _moves = moves;
-  const spread = spreadBots(g, pick.kind, rand);
+  const spread = pick.ageless === true ? { moved: 0, kept: 0 } : spreadBots(g, pick.kind, rand);
   _moves = null;
   let horde = 0;
   if (pick.kind === 'outbreak' || (pick.kind === 'halloween' && rand() < 0.35)) horde = raiseHorde(g, rand);

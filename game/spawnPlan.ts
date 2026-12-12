@@ -5,6 +5,8 @@ export { SPAWN_PROFILES, SPAWN_PROFILE_IDS };
 
 const BASE_KEYS = ['egg', 'square', 'triangle', 'pentagon', 'hexagon'] as const;
 
+export const PLAN_ROOMS_MAX = 8;
+
 export function applySpawnProfile(cfg: ShapeSpawnConfig, id: string): ShapeSpawnConfig {
   const key = SPAWN_PROFILES[id] ? id : SPAWN_PROFILE_DEFAULT;
   const p = SPAWN_PROFILES[key];
@@ -44,6 +46,8 @@ export function applySpawnProfile(cfg: ShapeSpawnConfig, id: string): ShapeSpawn
     scaledOneIn: p.scaledOneIn,
     relicOneIn: p.relicOneIn, relicWeights: { ...p.relicWeights },
   };
+  if (p.scaledBirthOneIn > 0) cfg.plan.scaledBirthOneIn = p.scaledBirthOneIn;
+  if (p.rooms.length > 0) cfg.plan.rooms = p.rooms.map((r) => ({ ...r, ...(r.kinds ? { kinds: { ...r.kinds } } : {}) }));
   return cfg;
 }
 

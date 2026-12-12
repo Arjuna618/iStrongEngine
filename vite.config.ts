@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { buildCatalogFacts, type CatalogRecord } from './components/library/catalogCore';
+import { tankPackOf, packBuiltForCatalog } from './game/istrong/packStore';
+import { ISTRONG_PACK_ROWS } from './game/istrong/packSwitch';
 import { MENU_SCENES } from './components/menuScene/menuSceneSwitch';
 import { classicPalettes } from './utils/uiTheme';
 import { buildSourceCode } from './scripts/sourceCode.ts';
@@ -64,6 +66,11 @@ function contentCatalogPlugin(): Plugin {
         for (const p of list.order || []) {
           const f = byPath.get(p);
           if (!f || !f.data || f.type === 'FoodShape') continue;
+          const tp = tankPackOf(f);
+          if (tp) {
+            if (ISTRONG_PACK_ROWS.ON !== 0) for (const x of packBuiltForCatalog(p, tp, (k) => byPath.get('data/Tanks/' + k + '.json') ?? null)) records.push({ id: x.id, type: 'Tank', category: x.category, name: x.name, data: x.data });
+            continue;
+          }
           records.push({ id: 'data-' + p, type: f.type, category: f.category, name: f.name, data: f.data });
         }
       }

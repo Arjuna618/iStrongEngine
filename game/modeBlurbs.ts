@@ -79,4 +79,6 @@ export const MODE_BLURBS: Readonly<Record<string, string>> = {
   'magic-maze': 'A maze whose walls slide, bounce and trap. No path stays the same.',
   'halloween': 'Survive the Haunted Asylum: dark halls, cursed pumpkins and the dead.',
   'sandbox-arena': 'You are an operator here. Spawn tanks, bosses and walls, and build.',
+  'colosseum': 'Caged gladiators fight round by round. The last one standing faces the master.',
+  'istrong-evolution': 'Start as a Basic in a vast maze and evolve tier by tier as you level up.',
 };

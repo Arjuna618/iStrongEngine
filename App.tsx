@@ -35,6 +35,7 @@ import { useMenuStage } from './components/kit/motion';
 import { useLeave, installSpamGuard, noteMotion } from './components/kit/presence';
 import { SwapText } from './components/kit/Collapse';
 import { GlideSvg, glideTo } from './components/kit/glideFrame';
+import { measureWaitingNow, releaseLocks } from './components/kit/outOfLayout';
 import { useWindowFrame } from './components/kit/focusScope';
 import { cancelMapEditInteraction } from './game/MapEditor';
 import { GameModeDesignerUI } from './components/GameModeDesignerUI';
@@ -130,12 +131,21 @@ const TOOL_SWAP_MS = 280;
 
 function measureHidden(id: string, el: HTMLElement): void {
   el.classList.add('k-tool-layer-measure');
-  try { captureSkeleton(id, el, undefined, true); }
+  try { releaseLocks(); measureWaitingNow(el); captureSkeleton(id, el, undefined, true); }
   finally {
     el.classList.remove('k-tool-layer-measure');
     el.style.transition = 'none'; void getComputedStyle(el).contentVisibility; el.style.transition = '';
   }
 }
+
+const LockRelease: React.FC<{ on: boolean; shown: string }> = ({ on, shown }) => {
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (on) releaseLocks();
+  }, [on, shown]);
+  return null;
+};
 
 const LAYER_FOOT = 3;
 const LAYER_GAP = LAYER_FOOT;
@@ -243,12 +253,14 @@ const EngineToolPanels = React.memo(function EngineToolPanels({
     measureHidden(id, el);
     if (snapshotOf(id)) bumpSkel(n => n + 1);
   }, [switching, activeTool, isTestMode]);
+  const panelOut = panelsOutOfLayout && (isTestMode || SMALL_FIX.R1187F === 0);
 
   return (
         <aside
             className={`w-80 panel-gradient z-20 flex flex-col transition-transform duration-300 absolute top-0 ${isTestMode ? 'translate-x-full' : 'translate-x-0'}`}
-            style={{ zoom: chromeScale, contentVisibility: panelsOutOfLayout ? 'hidden' : 'visible', right: isTestMode ? 0 : LAYER_GAP, bottom: isTestMode ? 0 : LAYER_FOOT }}
+            style={{ zoom: chromeScale, contentVisibility: panelOut ? 'hidden' : 'visible', right: isTestMode ? 0 : LAYER_GAP, bottom: isTestMode ? 0 : LAYER_FOOT }}
         >
+            <LockRelease on={!panelOut} shown={shownTool} />
             <div className="h-12 tool-headline flex items-center gap-2.5 px-4 shrink-0">
                 <ToolIcon size={18.29} strokeWidth={1.576} absoluteStrokeWidth className="text-[var(--text-primary)] shrink-0" />
                 <h2 key={panelTitle} className="k-panel-title truncate k-title-swap">{panelTitle}</h2>
@@ -683,6 +695,7 @@ export default function App() {
 
   useEffect(() => { if (!isTestMode || !logic?.state.paused) setShowAppSettings(false); }, [isTestMode, logic?.state.paused]);
   const handleRespawn = useCallback(() => { logic?.respawnPlayer(); }, [logic]);
+  const handleSpectate = useCallback(() => { logic?.becomeSpectator(); }, [logic]);
   const leaveMatch = useCallback(() => {
     if (!logic) return;
     if (SMALL_FIX.MC1140 !== 0) curtain.go(() => mcWhole(logic).then(() => { logic.exitTestMode(); }));
@@ -976,6 +989,7 @@ export default function App() {
                      leaving={deathStage.leaving}
                      logic={logic}
                      onRespawn={handleRespawn}
+                     onSpectate={handleSpectate}
                      onExit={handleDeathExit}
                      fromPlayMenu={logic.playSessionActive}
                   />
@@ -1027,7 +1041,7 @@ export default function App() {
                                         setDebugPointsInput(logic.state.skillPoints.toString());
                                         logic.updateState({ isDebugMenuOpen: true });
                                     };
-                                    if (SMALL_FIX.MC1140 !== 0) void mcWhole(logic).then(open); else open();
+                                    if (SMALL_FIX.MC1140 !== 0) void mcWhole(logic, true).then(open); else open();
                                 }} />
                             </Reveal>
                         </MenuCard>

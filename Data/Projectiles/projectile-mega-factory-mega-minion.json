@@ -30,7 +30,7 @@
         "knockback": 0,
         "spread": 30,
         "shudder": 0.016,
-        "bulletDamage": 0.95061,
+        "bulletDamage": 0.901463,
         "bulletHealthBase": 2.44316,
         "bulletPenetration": 1.2,
         "bulletLifetime": 2.433333333333333,

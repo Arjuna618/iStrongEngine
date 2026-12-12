@@ -8,6 +8,9 @@ import { HIS_SOLID_ID_RE } from '../utils/solidArras';
 import { importChanges, recordImportChanges } from '../utils/importChanges';
 import { SMALL_FIX } from './smallFixSwitch';
 import { tankFileOfOldDriveLaw, convertOldDriveLaw } from './tankFileLaw';
+import { tankPackOf, packRowsOf, type TankPackData } from './istrong/packStore';
+import { ISTRONG_PACK_ROWS } from './istrong/packSwitch';
+import { realmUseValidator } from './istrong/realmStore';
 import type {
   DataManifest,
   DataManifestEntry,
@@ -346,6 +349,7 @@ export class DataRegistry {
     const out: PackRecord[] = [];
     for (const record of pack.files) {
       if (!record || typeof record.path !== 'string') return null;
+      if (tankPackOf(record.file)) { if (ISTRONG_PACK_ROWS.ON !== 0) out.push({ path: record.path, file: record.file as ExportFile }); continue; }
       const file = DataRegistry.validateFileType(record.file);
       if (!file) {
         console.warn(`[DataRegistry] File ${record.path} failed type validation, skipping.`);
@@ -428,6 +432,7 @@ export class DataRegistry {
         return null;
       }
       const json = await res.json();
+      if (tankPackOf(json)) { if (ISTRONG_PACK_ROWS.ON === 0) return null; this.loadedFilenames.add(entry.path); return { path: entry.path, file: json as ExportFile }; }
       const file = DataRegistry.validateFileType(json);
       if (!file) {
         console.warn(`[DataRegistry] File ${entry.path} failed type validation, skipping.`);
@@ -445,8 +450,11 @@ export class DataRegistry {
     const libraryItems: LibraryItem[] = [];
     const turretPresets: TurretPreset[] = [];
     const projectileDesigns: CustomProjectileDesign[] = [];
+    let packs: { path: string; tp: TankPackData }[] | null = null;
 
     for (const { path, file } of validated) {
+      const tp = tankPackOf(file);
+      if (tp) { (packs ??= []).push({ path, tp }); continue; }
       libraryItems.push({
         id: file.type === 'FoodShape'
           ? `shape-${(file.data as FoodShapeDesign).shapeId}`
@@ -465,6 +473,15 @@ export class DataRegistry {
     }
 
     logic.addToLibraryBatch(libraryItems);
+    if (packs !== null) {
+      const at = Date.now(), packRows: LibraryItem[] = [];
+      for (const { path, tp } of packs) {
+        const { rows, left } = packRowsOf(tp, path, { lib: () => logic.state.tankLibrary, validate: (j) => DataRegistry.validateFileType(j) }, at);
+        if (left.length > 0) console.warn(`[DataRegistry] ${path}: ${left.length} recipes name a tank file or a piece the library does not have, left out (${left.slice(0, 5).join(', ')}${left.length > 5 ? ', ...' : ''}): the pack's generator is run again.`);
+        for (const r of rows) packRows.push(r);
+      }
+      logic.addToLibraryBatch(packRows);
+    }
     logic.addTurretPresetBatch(turretPresets);
     logic.addProjectileDesignBatch(projectileDesigns);
     logic.flushDataLoadComplete();
@@ -522,3 +539,5 @@ export class DataRegistry {
     }
   }
 }
+
+realmUseValidator((j) => DataRegistry.validateFileType(j));

@@ -1,5 +1,12 @@
 import { SMALL_FIX } from './smallFixSwitch';
 import { ARRAS_PARITY } from './arrasCombat';
+
+export function partNeverFires(t: { autoSubTurrets?: readonly { turretType?: string; bps?: number }[] | null }): boolean {
+  const subs = t.autoSubTurrets;
+  if (!subs) return true;
+  for (let i = 0; i < subs.length; i++) { const s = subs[i]; if (s.turretType !== 'decorative' && (s.bps ?? 0) > 0) return false; }
+  return true;
+}
 const TAU = Math.PI * 2;
 const JUMP_DIST = 400;
 const CAPTURE_NEAR_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldcapture(?:[=&]|$)/.test(location.search))
@@ -423,7 +430,7 @@ export class FixedStepInterp {
       c += 3;
       const subs = t.autoSubTurrets;
       if (subs) c += 3 * subs.length;
-      if (t.turretType !== 'auto' || !(t.autoCircleFixed || (t.autoCircleSpin && t.autoCircleSpinMode === 'withBody'))) continue;
+      if (t.turretType !== 'auto' || !((t.autoCircleFixed && !(SMALL_FIX.R562 !== 0 && t.autoFollowBody === true && partNeverFires(t))) || (t.autoCircleSpin && t.autoCircleSpinMode === 'withBody'))) continue;
       let onLayer = false;
       if (ls) for (let k = 0; k < ls.length && !onLayer; k++) { const ids = ls[k].turretIds; if (ids && ids.indexOf(t.id) !== -1) onLayer = true; }
       if (!onLayer) t.autoCurrentAngle += d;

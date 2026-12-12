@@ -57,6 +57,8 @@ export interface ModeWorld {
   noCard?: true;
   weakObjectives?: true;
   fixedBots?: true;
+  erosion?: number;
+  istrong?: true;
 }
 
 export type WorldId = 'ffa' | 'rock-ffa' | 'maze' | 'duos' | 'squads' | 'maze-duos' | 'maze-squads'
@@ -69,7 +71,8 @@ export type WorldId = 'ffa' | 'rock-ffa' | 'maze' | 'duos' | 'squads' | 'maze-du
   | 'clan-wars' | 'maze-clan-wars'
   | 'assault-bunker' | 'assault-trenches' | 'assault-line' | 'assault-branches' | 'assault-eye' | 'assault-yinyang' | 'assault-bastion' | 'assault-stronghold' | 'assault-acropolis' | 'assault-booster'
   | 'capture-the-flag' | 'labyrinth' | 'nexus' | 'forge'
-  | 'sandbox-arena';
+  | 'sandbox-arena'
+  | 'istrong-evolution';
 export const SANDBOX_WORLD = 'sandbox-arena' as const;
 
 const P ={ maze: 21, team2: 22, team4: 23, loose: 24, vampirism: 28, soccer: 29, magic: 30 } as const;
@@ -155,6 +158,7 @@ export const MODE_WORLDS: Readonly<Record<WorldId, ModeWorld>> = {
   'magic-maze': { mode: 'maze', title: 'Magic Maze', short: 'Free For All in a maze whose walls move', about: 'Free For All in a maze of special walls that slide to new places all the time.', goal: 'Find your way, use the walls and outlast everyone.', tags: ['Solo', 'Maze', 'Magic Maze'], gridCells: 35, mapScale: 7, maze: P.magic, eventOnly: true, bosses: false },
   ...(MISSING_MODES.ON !== 0 ? MISSING_WORLDS() : {}),
   [SANDBOX_WORLD]: { mode: 'sandbox', title: 'Sandbox', short: 'An empty arena to spawn and build in', about: 'An empty arena where you are an operator from the start.', goal: 'Spawn tanks and walls, build, and play around.', tags: ['Sandbox', 'Operator'], gridCells: 30, mapScale: 5, noCard: true, fixedBots: true, bosses: false },
+  'istrong-evolution': { mode: 'maze', title: 'iStrong Evolution', short: 'Start as a Basic and evolve every few levels', about: 'Free For All in a vast maze. Everyone starts as a Basic with one upgrade, then a new tier opens every few levels, each wait a little longer.', goal: 'Level up, evolve tier by tier and outgrow everyone.', tags: ['Solo', 'Maze'], gridCells: 33, mapScale: 10, maze: 26, erosion: 1, istrong: true },
 } as Record<WorldId, ModeWorld>;
 export const WORLD_IDS = Object.keys(MODE_WORLDS) as WorldId[];
 export function isPlaySandbox(gm: { mode: GameModeType; world?: string }): boolean { return gm.mode === 'sandbox' && gm.world === SANDBOX_WORLD; }
@@ -219,6 +223,7 @@ export function writeWorldMap(m: MapConfig, id: WorldId, growth: boolean, teams:
   delete m.gridCellsY;
   m.enableMaze = w.maze !== undefined;
   if (w.maze !== undefined) m.mazeType = w.maze;
+  if (w.erosion !== undefined) m.erosionIntensity = w.erosion;
   const rocks = worldRocks(w, growth);
   m.enableRocks = rocks !== undefined;
   if (rocks !== undefined) {

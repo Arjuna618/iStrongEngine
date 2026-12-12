@@ -73,6 +73,7 @@ export interface PackOpts {
   mods?: readonly ModuleState[];
   now?: () => number;
   hot?: ReadonlySet<string>;
+  libSkip?: (row: unknown) => boolean;
 }
 
 export function packWorld(g: any, reg: ClassReg, opts: PackOpts): PackOut {
@@ -204,6 +205,7 @@ export function packWorld(g: any, reg: ClassReg, opts: PackOpts): PackOut {
   const libGuns: unknown[] = [];
   { const la = opts.lib.objs.length > 0 ? opts.lib.objs[0] : null;
     if (Array.isArray(la)) for (let e = 0; e < la.length; e++) {
+      if (opts.libSkip !== undefined && opts.libSkip(la[e])) continue;
       const d = la[e] && (la[e] as any).fileData && (la[e] as any).fileData.data; const ts = d && d.turrets;
       if (Array.isArray(ts)) for (let i = 0; i < ts.length; i++) { const tu = ts[i]; if (tu !== null && typeof tu === 'object' && tu._normalized === true) libGuns.push(e, i, tu); }
     } }

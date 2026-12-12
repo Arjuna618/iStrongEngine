@@ -1229,7 +1229,7 @@ export function updateSelectedZone(
 
 export function updateSelectedZoneArea(
   logic: GameLogic,
-  patch: Partial<Pick<PlacedZone, 'kind' | 'color' | 'colorMap' | 'colorFree' | 'opacity' | 'bounce' | 'spare' | 'name' | 'showName'>>
+  patch: Partial<Pick<PlacedZone, 'kind' | 'color' | 'colorMap' | 'colorFree' | 'opacity' | 'colorFx' | 'bounce' | 'spare' | 'name' | 'showName'>>
 ): boolean {
   const me = logic.mapEditor;
   if (!me.hasSelection || me.selection.kind !== 'zone') return false;

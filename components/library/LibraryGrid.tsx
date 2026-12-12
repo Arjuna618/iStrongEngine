@@ -17,6 +17,7 @@ const PIC_WAIT_MS = 200;
 const PIC_SHOWN_MS = 50;
 import { gameGridLine } from '../shared/GameFloor';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { useBlurOnUnmount } from '../kit/motion';
 import { useClassicUi } from '../shared/useClassicUi';
 
 export interface GridSection { id: string; title?: string; entries: readonly LibEntry[]; }
@@ -242,8 +243,12 @@ interface HubCardProps {
   reg: (key: string, el: HTMLDivElement | null) => void;
 }
 
+const CARD_NO_BOX: { readonly current: HTMLElement | null } = { current: null };
+
 const HubCard: React.FC<HubCardProps> = React.memo(({ e, slotKey, x, y, w, heroH, h, selected, focused, floor, grid, renaming, host, onSelect, onActivate, reg }) => {
-  const refCb = useCallback((el: HTMLDivElement | null) => reg(slotKey, el), [reg, slotKey]);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const refCb = useCallback((el: HTMLDivElement | null) => { boxRef.current = el; reg(slotKey, el); }, [reg, slotKey]);
+  useBlurOnUnmount(SMALL_FIX.R1195E !== 0 ? boxRef : CARD_NO_BOX);
   const hb = e.hub!;
   const Small = HUB_ICON[hb.icon];
   const big = Math.max(28, Math.min(48, Math.round(heroH * 0.32)));
@@ -312,7 +317,9 @@ const HubCard: React.FC<HubCardProps> = React.memo(({ e, slotKey, x, y, w, heroH
 HubCard.displayName = 'HubCard';
 
 const Card: React.FC<CardProps> = React.memo(({ e, slotKey, x, y, w, heroH, h, lite, selected, focused, chosen, lock, fav, floor, grid, extra, onSelect, onActivate, onFav, reg }) => {
-  const refCb = useCallback((el: HTMLDivElement | null) => reg(slotKey, el), [reg, slotKey]);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const refCb = useCallback((el: HTMLDivElement | null) => { boxRef.current = el; reg(slotKey, el); }, [reg, slotKey]);
+  useBlurOnUnmount(SMALL_FIX.R1195E !== 0 ? boxRef : CARD_NO_BOX);
   if (lite) return <CardSkeleton x={x} y={y} w={w} heroH={heroH} h={h} />;
   const facts = cardFacts(e);
   const cell = Math.max(14, Math.round(w / 9));

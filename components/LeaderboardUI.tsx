@@ -189,7 +189,7 @@ function lbRefit(r: LbRowView, shape: number, s: number): void {
   r.pShape = shape;
   r.pFitGen = _lbFitGen;
   const e = r.entry;
-  if (_lbRuler === null || !e.name) { r.prefix = lbRowPrefix(e.name, e.tankType); return; }
+  if (_lbRuler === null || (!e.name && SMALL_FIX.R1187Y === 0)) { r.prefix = lbRowPrefix(e.name, e.tankType); return; }
   let numW = _lbNumW[shape];
   if (numW < 0) numW = _lbNumW[shape] = lbMeasure(LB_NUM_MASKS[shape]);
   r.prefix = lbFitPrefix(e.name, e.tankType, numW, LB_LABEL_MAX * s, lbMeasure);
@@ -1040,7 +1040,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
     const _pBar = lbBarColorIndex(_pIdx, _ffaStyle);
     const _pLive = logic.liveColorSlotOf(null);
     const _pLiveFill = _pLive >= 0 ? bodyFillIn('', _pLive, isDark) : '';
-    if ((logic.admin.attrs & AT_ON_LEADERBOARD) !== 0) result.push({
+    if ((logic.admin.attrs & AT_ON_LEADERBOARD) !== 0 && !logic.isSpectator() && !logic.spectatorWasOut()) result.push({
       id: 'player',
       name: logic.getPlayerDisplayName(),
       tankType: logic.playerTankDisplayName() ?? logic.resolveTankDisplayName(null),

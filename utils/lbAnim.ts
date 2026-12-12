@@ -226,9 +226,18 @@ export function lbFitName(name: string, room: number, measure: (s: string) => nu
 }
 
 export function lbFitPrefix(name: string, tank: string, numW: number, room: number, measure: (s: string) => number): string {
-  if (!name) return lbRowPrefix(name, tank);
+  if (SMALL_FIX.R1187Y === 0) {
+    if (!name) return lbRowPrefix(name, tank);
+    const rest0 = ' - ' + tank + ': ';
+    return lbFitName(name, room - numW - measure(rest0), measure) + rest0;
+  }
+  const left = room - numW;
+  if (!name) return lbFitName(tank, left - measure(': '), measure) + ': ';
   const rest = ' - ' + tank + ': ';
-  return lbFitName(name, room - numW - measure(rest), measure) + rest;
+  const nameRoom = left - measure(rest);
+  const cut = lbFitName(name, nameRoom, measure);
+  if (measure(cut) <= nameRoom) return cut + rest;
+  return cut + ' - ' + lbFitName(tank, left - measure(cut + ' - ') - measure(': '), measure) + ': ';
 }
 
 export const LB_FFA_ICON = 1;

@@ -11,7 +11,7 @@ function menuZoomOf(el: Element | null): number {
   const z = getVisualScale(el) || 1;
   return Math.abs(z - 1) < 1e-6 ? getChromeScale() || 1 : z;
 }
-import { useMenuStage } from '../kit/motion';
+import { useMenuStage, useBlurOnUnmount } from '../kit/motion';
 import { useLeave, scrollGlide, nearestScrollTop, motionOff } from '../kit/presence';
 import { uiThemeId } from '../../utils/uiTheme';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
@@ -298,6 +298,7 @@ export const MenuBox: React.FC<{
   );
 };
 
+const _promptNoBox: { readonly current: HTMLElement | null } = { current: null };
 const PromptBox: React.FC<{ p: MenuPrompt; x: number; y: number; zoom: number; leaving: boolean }> = ({ p, x, y, zoom, leaving }) => {
   const [text, setText] = useState(p.initial ?? '');
   const box = useRef<HTMLFormElement>(null);
@@ -305,6 +306,7 @@ const PromptBox: React.FC<{ p: MenuPrompt; x: number; y: number; zoom: number; l
   const [pos, setPos] = useState({ left: x, top: y, ready: false });
   const sent = useRef(false);
   useLeave(box, leaving, 'menu', LEAVE_MS);
+  useBlurOnUnmount(SMALL_FIX.R1195G !== 0 ? box : _promptNoBox);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;

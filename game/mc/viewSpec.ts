@@ -49,6 +49,7 @@ export const CALLS_VIEW: ReadonlySet<string> = new Set([
   'respawnShownLevelNow',
   'deathKillerName', 'getTankExportData', 'mapEventsRunning', 'matchClosedForGood', 'matchEndTitle', 'mevWaveReached',
   'playerLayerTeamIndex', 'shownLevelOf',
+  'canBecomeSpectator', 'isSpectator', 'spectateAfterDeathOn', 'spectatorWasOut',
   'enemyLayerTeamIndex', 'wornSlotOfTank', 'wallDrawAlpha', 'wallTintSlot', 'fogLight', 'fogWalls', 'shadowShapeNearness',
   'portalModeName', 'portalModePlayersText', 'tankKindWordOf', 'enemyStatNamesType', 'playerAutoTurretRange',
   'getEntityPosition', 'getEntityRenderRadius', 'spawnerHolding',
@@ -62,9 +63,11 @@ export const CALLS_BOTH: ReadonlySet<string> = new Set([
   'releaseHeldKeys', 'chatClose',
 ]);
 if (SMALL_FIX.R1159 !== 0) (CALLS_BOTH as Set<string>).add('_adminRankTo');
+if (SMALL_FIX.R1184 !== 0) (CALLS_BOTH as Set<string>).add('stopSpectating');
 
 export const CALLS_WORKER: ReadonlySet<string> = new Set([
   'respawnPlayer',
+  'becomeSpectator',
   'upgradeStat', 'evolveToTank', 'dismissEvolutionMenu',
   'spawnerClick', 'spawnerCancelHeld', 'spawnerTurn',
   'handleMouseDown', 'handleMouseUp', 'handleMouseRightDown', 'handleMouseRightUp',

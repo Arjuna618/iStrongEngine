@@ -17,7 +17,7 @@
     "tankPushShare": 0.216949,
     "tankShieldRegen": 3,
     "tankShieldCapacity": 65.5,
-    "fovMultiplier": 1.15,
+    "fovMultiplier": 1.2,
     "turrets": [
       {
         "id": "324846ec7609db30__t0",

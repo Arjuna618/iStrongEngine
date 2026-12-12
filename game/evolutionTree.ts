@@ -70,8 +70,9 @@ import { CM, CM_USE, CM_ARRAS_LIGHT, CM_ARRAS_DARK, cmHex } from '../utils/color
 import type { TankConfig, Turret, ExportFile, LibraryItem } from '../types';
 import { standInBossCopies } from './bossCopies';
 import { SMALL_FIX } from './smallFixSwitch';
-import { TREE_PAGES, BOOK_TREE_ENTRIES, withPageCards, bookTreeRootOf, isBookTreeKey, standInBookTreeFiles, bookTreeFileKey } from './bookTrees';
-
+import { TREE_PAGES, BOOK_TREE_ENTRIES, withPageCards, bookTreeRootOf, isBookTreeKey, standInBookTreeFiles, bookTreeFileKey, ISTRONG_PAGE_CARDS } from './bookTrees';
+import { ISTRONG_PACK } from './istrong/packSwitch';
+import { REALM_ON, REALM_TREE_ROOT, REALM_BOSS_TREE_ROOT, realmAsks, realmGroups, realmTreeGroups, newLibMap, realmWarmLists, realmWarmBusy, realmWarmStep, realmGroupsReady, realmGroupsStep, realmTreeGroupsNow, realmAheadStep } from './istrong/realmStore';
 const COLOR_IDX: Record<string, number> = {
   pink: CM.CRASHERS, gold: CM.SQUARES, purple: CM.PENTAGONS, darkGrey: CM.ROGUES, aqua: CM.HEXAGONS,
   orange: CM.TRIANGLES, lightGreen: CM.HEALTH_BARS, veryLightGrey: CM.EGGS, blue: CM.BLUE, grey: CM.BARRELS,
@@ -104,9 +105,27 @@ const MENU_TANK_DEFS: Record<string, MenuTankDef> = {
   menu_sanctuaries:   { label: 'Sanctuaries',     shape: 0,    colorIdx: COLOR_IDX.blue },
   menu_motherships:   { label: 'Motherships',     shape: 16,   colorIdx: COLOR_IDX.blue },
 };
+const ISTRONG_FOLDERS = TREE_PAGES !== 0 && ISTRONG_PACK.ON !== 0;
+const ARRAS_BOSS_CARDS: readonly string[] = ['menu_sentries', 'menu_elites', 'menu_deltas', 'menu_mysticals', 'menu_nesters', 'menu_rogues', 'menu_rammers',
+  'menu_terrestrials', 'menu_celestials', 'menu_eternals'];
+if (ISTRONG_FOLDERS) {
+  MENU_TANK_DEFS.menu_arras = { label: 'Arras', shape: 0, colorIdx: COLOR_IDX.blue };
+  MENU_TANK_DEFS.menu_istrong = { label: 'iStrong', shape: 0, colorIdx: COLOR_IDX.blue };
+  MENU_TANK_DEFS.menu_istrongBosses = { label: 'Bosses', shape: 0, colorIdx: COLOR_IDX.blue };
+  for (let i = 0; i < ISTRONG_PAGE_CARDS.length; i++) {
+    const [key, label] = ISTRONG_PAGE_CARDS[i];
+    const arrasKey = 'menu_' + label.toLowerCase();
+    const body = ARRAS_BOSS_CARDS.includes(arrasKey) ? MENU_TANK_DEFS[arrasKey] : undefined;
+    MENU_TANK_DEFS[key] = { label, shape: body ? body.shape : 0, colorIdx: body ? body.colorIdx : COLOR_IDX.blue };
+  }
+}
 
 const DEV_MENU_TREE: Record<string, EvolutionEntry[]> = {
-  developer:        [{ tier: 0, upgrades: ['menu_tanks', 'menu_bosses', 'menu_addons', 'menu_devTanks'] }],
+  developer:        [{ tier: 0, upgrades: ISTRONG_FOLDERS ? ['menu_arras', 'menu_istrong'] : ['menu_tanks', 'menu_bosses', 'menu_addons', 'menu_devTanks'] }],
+  ...(ISTRONG_FOLDERS ? {
+    menu_arras:     [{ tier: 0, upgrades: ['menu_tanks', 'menu_bosses', 'menu_addons', 'menu_devTanks'] }],
+    menu_istrong:   [{ tier: 0, upgrades: withPageCards('menu_istrong', []) }],
+  } : {}),
   menu_devTanks:    [{ tier: 0, upgrades: ['cf638e8e4ef3a0dc', 'a8f560ef96464385', '1431d2f60d89f78a', 'd65f01c433f8f9b6', '449f411da42db2f2', '7532355bb5c8da5e'] }],
   menu_tanks:       [{ tier: 0, upgrades: withPageCards('menu_tanks', ['basic', 'arenaCloser', 'menu_mapEntities', 'menu_motherships']) }],
   menu_bosses:      [{ tier: 0, upgrades: ['menu_sentries', 'menu_elites', 'menu_mysticals', 'menu_nesters', 'menu_rogues', 'menu_rammers', 'menu_terrestrials', 'menu_celestials', 'menu_eternals'] }],
@@ -321,8 +340,51 @@ const _menuTankNames = new Set(Object.keys(MENU_TANK_DEFS));
 let _mtGroups: Map<string, EvolutionEntry[]> | null = null;
 let _mtRoot: Map<string, string> | null = null;
 let _mtVersion = 0;
-export function matchTreeGroups(key: string): EvolutionEntry[] | undefined {
+function _ownTreeGroups(key: string): EvolutionEntry[] | undefined {
   return _mtGroups !== null ? (_mtGroups.get(key) ?? FULL_EVOLUTION_TREE[key]) : FULL_EVOLUTION_TREE[key];
+}
+export function matchTreeGroups(key: string): EvolutionEntry[] | undefined {
+  const own = _ownTreeGroups(key);
+  return REALM_ON && realmAsks(key) ? realmGroups(key, own) : own;
+}
+export function treeOwnGroups(key: string): EvolutionEntry[] | undefined { return _ownTreeGroups(key); }
+export function matchTreeReady(key: string): boolean {
+  return !REALM_ON || !realmAsks(key) || realmGroupsReady(key);
+}
+export function matchTreeStep(key: string, ms: number): boolean {
+  if (!REALM_ON || !realmAsks(key)) return true;
+  return realmGroupsStep(key, _ownTreeGroups(key), ms);
+}
+export function warmTreeGroups(key: string): void {
+  if (!REALM_ON) return;
+  const keys: string[] = [];
+  if (realmAsks(key)) {
+    const entries = matchTreeGroups(key);
+    if (entries) for (const e of entries) for (const u of e.upgrades) if (keys.indexOf(u) < 0) keys.push(u);
+  }
+  realmWarmLists(keys, _ownTreeGroups);
+}
+let _warmTank: string | null = null;
+export function warmTreeTick(tank: string, ms: number): void {
+  if (!REALM_ON) return;
+  if (tank !== _warmTank) {
+    if (SMALL_FIX.R1187W !== 0 && realmAsks(tank)) {
+      const t0 = performance.now();
+      if (!realmGroupsStep(tank, _ownTreeGroups(tank), ms)) return;
+      ms -= performance.now() - t0;
+    }
+    _warmTank = tank; warmTreeGroups(tank);
+  }
+  if (ms > 0 && realmWarmBusy()) { const t0 = performance.now(); realmWarmStep(ms); ms -= performance.now() - t0; }
+  if (ms > 0) realmAheadStep(ms);
+}
+export function treeViewGroups(key: string, focus: string): EvolutionEntry[] | undefined {
+  if (!REALM_ON || !realmAsks(key)) return matchTreeGroups(key);
+  return realmTreeGroups(key, focus, _ownTreeGroups(key), () => matchTreeGroups(key));
+}
+export function treeViewGroupsNow(key: string, focus: string, want: (key: string) => void): EvolutionEntry[] | undefined {
+  if (!REALM_ON || !realmAsks(key)) return matchTreeGroups(key);
+  return realmTreeGroupsNow(key, focus, _ownTreeGroups(key), () => matchTreeGroups(key), want);
 }
 export function matchTreeVersion(): number { return _mtVersion; }
 export function clearMatchTree(): void { if (_mtGroups !== null) { _mtGroups = null; _mtRoot = null; _mtVersion++; } }
@@ -382,6 +444,11 @@ function _ensureParentMap(): void {
 
 export function getTreeRoot(tankFileName: string): string {
   if (_mtRoot !== null) { const r = _mtRoot.get(tankFileName); if (r !== undefined) return r; }
+  if (REALM_ON) {
+    const c0 = tankFileName.charCodeAt(0);
+    if (c0 === 105 && tankFileName.startsWith('ir~')) return REALM_TREE_ROOT;
+    if (c0 === 114 && tankFileName.startsWith('rb~')) return REALM_BOSS_TREE_ROOT;
+  }
   if (TREE_ROOTS[tankFileName]) return TREE_ROOTS[tankFileName];
   const bookRoot = bookTreeRootOf(tankFileName);
   if (bookRoot !== undefined) return bookRoot;
@@ -441,7 +508,7 @@ export function standInOldDreadCopies(map: Map<string, LibraryItem>, mode: strin
 }
 
 export function buildTankLibraryMap(tankLibrary: LibraryItem[] | undefined, mode?: string): Map<string, LibraryItem> {
-  const map = new Map<string, LibraryItem>();
+  const map = newLibMap(() => tankLibrary);
   if (!tankLibrary) return map;
   for (let i = 0; i < tankLibrary.length; i++) {
     const item = tankLibrary[i];
@@ -470,20 +537,21 @@ export function buildTankLibraryMap(tankLibrary: LibraryItem[] | undefined, mode
 }
 
 export function treeTierOfUpgrade(parent: string, pick: string, fromTier: number): number {
-  const entries = matchTreeGroups(parent);
+  const entries = SMALL_FIX.R1187W !== 0 && REALM_ON && realmAsks(parent) && !_isRealmKey(pick) ? _ownTreeGroups(parent) : matchTreeGroups(parent);
   if (entries) for (let i = 0; i < entries.length; i++) {
     if (entries[i].upgrades.indexOf(pick) !== -1) return entries[i].layoutTier !== undefined ? (entries[i].layoutTier as number) + 1 : fromTier + 1;
   }
   return fromTier + 1;
 }
+function _isRealmKey(k: string): boolean { return REALM_ON && (k.startsWith('ir~') || k.startsWith('rb~')); }
 export function getUpgradesForTank(tankName: string, onBook: boolean = false): string[] {
-  const entries = matchTreeGroups(tankName);
+  const entries = SMALL_FIX.R1187W !== 0 && REALM_ON && realmAsks(tankName) ? _ownTreeGroups(tankName) : matchTreeGroups(tankName);
   if (!entries) return [];
   const result: string[] = [];
   for (let i = 0; i < entries.length; i++) {
     const upgrades = entries[i].upgrades;
     for (let j = 0; j < upgrades.length; j++) {
-      if (result.indexOf(upgrades[j]) === -1 && (onBook || !isBookTreeKey(upgrades[j]))) {
+      if (result.indexOf(upgrades[j]) === -1 && (onBook || !isBookTreeKey(upgrades[j])) && !_isRealmKey(upgrades[j])) {
         result.push(upgrades[j]);
       }
     }

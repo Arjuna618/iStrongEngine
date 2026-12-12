@@ -4,7 +4,7 @@ import { useEscapeOwner } from './escapeStack';
 import { createPortal } from 'react-dom';
 import { useBackdropClose } from './useBackdropClose';
 import { getVisualScale, onZoomChange } from '../../utils/zoomCompensation';
-import { useMenuStage, MENU_OUT_MS } from '../kit/motion';
+import { useMenuStage, MENU_OUT_MS, useBlurOnUnmount } from '../kit/motion';
 import { useLeave, holdControl, motionOff } from '../kit/presence';
 import { NumberBox, SpinArrows, useSpin, stepNumber } from '../kit/NumberBox';
 import { labelOfBox, openTypeSheet } from '../../utils/typeSheet';
@@ -32,6 +32,12 @@ function spinStepOf(step: number | 'any' | undefined, min: number, max: number):
   const range = Math.abs(max - min);
   return range > 0 ? Math.pow(10, Math.floor(Math.log10(range / 100))) : 1;
 }
+
+const _editNoBox: { readonly current: HTMLElement | null } = { current: null };
+const EditCard: React.FC<React.HTMLAttributes<HTMLDivElement> & { boxRef: { current: HTMLDivElement | null } }> = ({ boxRef, ...rest }) => {
+  useBlurOnUnmount(SMALL_FIX.R1195G !== 0 ? boxRef : _editNoBox);
+  return <div ref={boxRef} {...rest} />;
+};
 
 export const EditableValue: React.FC<EditableValueProps> = ({
   value,
@@ -152,8 +158,8 @@ export const EditableValue: React.FC<EditableValueProps> = ({
       {editStage.shown === 'edit' && createPortal(
         <>
           <div className={`fixed inset-0 z-[9998]${editStage.leaving ? ' pointer-events-none' : ''}`} {...backdropProps} />
-          <div
-            ref={editBoxRef}
+          <EditCard
+            boxRef={editBoxRef}
             className={`k-edit-value fixed z-[9999] k-fade-in ${editStage.leaving ? 'pointer-events-none' : ''}`}
             style={{
               top: popupPos.flipUp ? undefined : popupPos.top,
@@ -176,7 +182,7 @@ export const EditableValue: React.FC<EditableValueProps> = ({
               onKeyDown={handleKeyDown}
               className="k-field k-edit-value-input"
             />
-          </div>
+          </EditCard>
         </>,
         document.body
       )}

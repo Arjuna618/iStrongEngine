@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, SearchX } from '../ui/icons';
 import type { GameModeInfo, PlayCategoryId } from '../../game/gameModeRegistry';
+import { PLAY_ISTRONG_ALL } from '../../game/gameModeRegistry';
 import { modeCardPictures, modeCardUrl, modeCardAspect } from './modeCardPictures';
 import { layoutRows } from '../maps/mapCatalog';
 import { useGameDark } from '../../utils/useGameTheme';
@@ -12,6 +13,7 @@ import { useRowWindow } from '../kit/LongList';
 
 export type SortId = 'top' | 'name';
 export const ALL_ID = 'all';
+export const ISTRONG_ALL_ID = PLAY_ISTRONG_ALL.id;
 
 export const modeSearchWords = (title: string, info: { short: string; description: string; goal?: string }, tags: readonly string[]): string =>
   [title, info.short, info.description, info.goal, ...tags].join(' ').toLowerCase();
@@ -27,6 +29,7 @@ export interface ModeItem {
   search: string;
   rank: number;
   inAll: boolean;
+  inIstrong?: boolean;
   first?: boolean;
   leadIn?: string;
 }
@@ -109,7 +112,8 @@ export function useModeShelf<C extends string>(items: readonly ModeItem[], categ
   const shownQ = searching ? (q || lastQ.current) : '';
   const shownCategory = (searching ? category : stage.shown) as C;
   const list = useMemo(() => {
-    const l = items.filter(e => (searching ? e.search.includes(shownQ) : shownCategory === ALL_ID ? e.inAll : e.category === shownCategory || e.alsoIn === shownCategory));
+    const l = items.filter(e => (searching ? e.search.includes(shownQ) : shownCategory === ALL_ID ? e.inAll : shownCategory === ISTRONG_ALL_ID ? e.inIstrong === true
+      : e.category === shownCategory || e.alsoIn === shownCategory));
     const pin = (a: ModeItem, b: ModeItem) => (b.first ? 1 : 0) - (a.first ? 1 : 0);
     const lead = (a: ModeItem, b: ModeItem) => (!searching && b.leadIn === shownCategory ? 1 : 0) - (!searching && a.leadIn === shownCategory ? 1 : 0);
     return sort === 'name' ? l.sort((a, b) => pin(a, b) || a.title.localeCompare(b.title)) : l.sort((a, b) => pin(a, b) || lead(a, b) || a.rank - b.rank);
@@ -204,8 +208,8 @@ const CardRows: React.FC<{ list: readonly ModeItem[]; card: (item: ModeItem, w: 
 type SideCategory = { id: string; title: string; count: number };
 export const ModeSideBody: React.FC<{
   query: string; onQuery: (q: string) => void;
-  lead?: readonly SideCategory[]; categories: readonly SideCategory[]; category: string; searching: boolean; onCategory: (id: string) => void;
-}> = ({ query, onQuery, lead, categories, category, searching, onCategory }) => {
+  lead?: readonly SideCategory[]; istrong?: readonly SideCategory[]; categories: readonly SideCategory[]; category: string; searching: boolean; onCategory: (id: string) => void;
+}> = ({ query, onQuery, lead, istrong, categories, category, searching, onCategory }) => {
   const row = (c: SideCategory) => (
     <PickRow key={c.id} title={c.title} meta={`${c.count} ${c.count === 1 ? 'mode' : 'modes'}`} selected={!searching && category === c.id} onPick={() => onCategory(c.id)} />
   );
@@ -214,6 +218,12 @@ export const ModeSideBody: React.FC<{
       <TabSlide pick=".k-pick-on" />
       <SearchField value={query} onChange={onQuery} placeholder="Search modes" />
       {lead && lead.length > 0 ? <div className="k-stack">{lead.map(row)}</div> : null}
+      {istrong && istrong.length > 0 ? (
+        <div className="space-y-2">
+          <span className="k-subhead">iStrong Categories</span>
+          <div className="k-stack">{istrong.map(row)}</div>
+        </div>
+      ) : null}
       <div className="space-y-2">
         <span className="k-subhead">Arras Categories</span>
         <div className="k-stack">{categories.map(row)}</div>

@@ -31,7 +31,7 @@ import * as store from './libraryStore';
 import { FACT } from './catalogCore';
 import { useGameDark } from '../../utils/useGameTheme';
 import { ThemeSwitch } from '../kit/ThemeSwitch';
-import { useSwapFade, useSwapVeil, useMenuStage, SWAP_OUT_MS, SWAP_IN_MS } from '../kit/motion';
+import { useSwapFade, useSwapVeil, useMenuStage, SWAP_OUT_MS, SWAP_IN_MS, useBlurOnUnmount } from '../kit/motion';
 import { useLeave, useHeld, motionOff, scrollGlide, noteMotion } from '../kit/presence';
 import { useWindowFrame } from '../kit/focusScope';
 import { useLibraryCanvas } from './libraryCanvas';
@@ -923,12 +923,15 @@ export const ContentLibrary: React.FC<Props> = ({ logic, mode, onClose }) => {
 const CLOSE_MS = 120;
 const PANEL_MS = 155;
 const PANEL_SCROLL_MS = 320;
+const PANEL_NO_BOX: { readonly current: HTMLElement | null } = { current: null };
 
 const SidePanel: React.FC<{
   e: LibEntry; cat: LibCatalog; mode: LibMode; logic: GameLogic; dark: boolean; host: PanelPicHost; floor: string; gridLine: string;
   fav: boolean; onFav: () => void; onClose: () => void; onPick: (e: LibEntry) => void; run: (a: LibAction, e: LibEntry) => void;
   swapClass?: string;
 }> = ({ e, cat, mode, logic, dark, host, floor, gridLine, fav, onFav, onClose, onPick, run, swapClass }) => {
+  const panelBoxRef = useRef<HTMLDivElement>(null);
+  useBlurOnUnmount(SMALL_FIX.R1195D !== 0 ? panelBoxRef : PANEL_NO_BOX);
   const acts = mode.actionsOf(e);
   const lock = mode.lockOf ? mode.lockOf(e) : null;
   const rows = factRows(e, logic);
@@ -946,7 +949,7 @@ const SidePanel: React.FC<{
     );
   };
   return (
-    <div className="k-lib-panel-box w-[332px] shrink-0 border-l border-[var(--alpha-divider)] bg-[var(--layer-1)] flex flex-col min-h-0">
+    <div ref={panelBoxRef} className="k-lib-panel-box w-[332px] shrink-0 border-l border-[var(--alpha-divider)] bg-[var(--layer-1)] flex flex-col min-h-0">
       <div className="k-win-head flex items-center justify-between px-4 h-[52px] shrink-0 border-b border-[var(--alpha-divider)]">
         <span className="k-subhead truncate">{COLLECTION_WORD(e) || LIB_KIND_LABEL[e.kind]}</span>
         <div className="flex items-center">

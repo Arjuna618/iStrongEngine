@@ -10,7 +10,7 @@ export interface McHookSession {
   settled(v?: GameLogic): Promise<void>;
   guardFrame(frameMs: number): void;
   coresLine(v: GameLogic): string;
-  whole(v: GameLogic): Promise<void>;
+  whole(v: GameLogic, keepEarly?: boolean): Promise<void>;
 }
 
 let _s: McHookSession | null = null;
@@ -23,7 +23,7 @@ export function mcSettled(v?: GameLogic): Promise<void> {
   return s !== null ? s.settled(v) : Promise.resolve();
 }
 
-export function mcWhole(v: GameLogic): Promise<void> {
+export function mcWhole(v: GameLogic, keepEarly = false): Promise<void> {
   const s = mcSession();
-  return s !== null ? s.whole(v) : Promise.resolve();
+  return s !== null ? s.whole(v, keepEarly) : Promise.resolve();
 }

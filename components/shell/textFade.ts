@@ -1,29 +1,8 @@
+import { FADE_EM, READ_PX_S, BACK_PX_S, HOVER_WAIT_MS, rampPos, rampTime } from '../../utils/textGlide';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { outOfLayout, whenLayersChange } from '../kit/outOfLayout';
 const TEXT_BOX = 'input:not([type]), input[type="text"], input[type="search"], input[type="number"]';
 export const FADE_SELECTOR = `.k-fade, .truncate, .k-split-title, .k-pick-title, .k-pick-meta, .k-lib-tag-sm > span, .k-pb-name, .k-death-label, .k-hub-name, .k-hub-foot-text, .k-ev-sentence, .k-ev-mon-line, .k-ev-detail-title, .k-ev-msg-where, .k-widest > span, ${TEXT_BOX}`;
-const FADE_EM = 1.6;
-const READ_PX_S = 58;
-const BACK_PX_S = READ_PX_S * 2;
-const HOVER_WAIT_MS = 280;
-const RAMP_S = 0.07;
-
-function rampPos(t: number, D: number, v: number): number {
-  const a = v / RAMP_S;
-  if (D < v * RAMP_S) {
-    const tp = Math.sqrt(D / a);
-    if (t <= tp) return 0.5 * a * t * t;
-    const r = Math.max(0, 2 * tp - t);
-    return D - 0.5 * a * r * r;
-  }
-  const T = D / v + RAMP_S;
-  if (t <= RAMP_S) return 0.5 * a * t * t;
-  if (t >= T) return D;
-  if (t >= T - RAMP_S) { const r = T - t; return D - 0.5 * a * r * r; }
-  return v * RAMP_S / 2 + v * (t - RAMP_S);
-}
-function rampTime(D: number, v: number): number {
-  const a = v / RAMP_S;
-  return D < v * RAMP_S ? 2 * Math.sqrt(D / a) : D / v + RAMP_S;
-}
 
 interface Glide { raf: number; from: number; to: number; t0: number; dur: number; wait: number }
 const glides = new Map<HTMLElement, Glide>();
@@ -209,11 +188,25 @@ function setEnds(el: HTMLElement, f: number, over: number, x: number): void {
   el.style.setProperty('--kf-r', `${Math.min(f, over - x).toFixed(1)}px`);
 }
 
+const waitShown = new Set<HTMLElement>();
+let stopWait: (() => void) | null = null;
+function onLayersBack(): void {
+  waitShown.forEach(el => {
+    if (el.isConnected && outOfLayout(el)) return;
+    waitShown.delete(el);
+    if (el.isConnected) schedule(el);
+  });
+  if (waitShown.size === 0 && stopWait !== null) { stopWait(); stopWait = null; }
+}
 function measureNow(): void {
   frame = 0;
   const list: HTMLElement[] = [];
   const overs: number[] = [];
-  pending.forEach(el => { if (el.isConnected) { list.push(el); overs.push(overOf(el)); } });
+  pending.forEach(el => {
+    if (!el.isConnected) return;
+    if (SMALL_FIX.R1187F !== 0 && outOfLayout(el)) { waitShown.add(el); if (stopWait === null) stopWait = whenLayersChange(onLayersBack); return; }
+    list.push(el); overs.push(overOf(el));
+  });
   pending.clear();
   for (let i = 0; i < list.length; i++) if (!glides.has(list[i])) paint(list[i], overs[i]);
 }

@@ -9,6 +9,7 @@ import type { Program } from './compile';
 import { SIDE_WORDS } from './doc';
 import { SHAPE_DEFINITIONS } from '../ShapeRegistry';
 import { cmHex, CM_USE } from '../../utils/colorMap';
+import { COLOR_FX, COLOR_FX_SHADOW_ALPHA, colorFxCycle, colorFxSlot, colorFxWord } from '../../utils/colorFx';
 import { isGameDark } from '../../utils/gameColors';
 import { darkAt, type DarkWorld } from '../darkness';
 import { MF_WAVE, MF_NO_GROW } from '../growthRules';
@@ -75,6 +76,7 @@ export interface MevEngine {
   state: GameState;
   tankPos: { x: number; y: number };
   tankDying: boolean;
+  _spectator: boolean;
   spectatedBodyAny(): EnemyTank | null;
   bullets: unknown[];
   areaBounds: { id: string; centerX: number; centerY: number }[];
@@ -129,6 +131,11 @@ export interface MevEngine {
   _mevRespawnSet(team: string, on: boolean): void;
   _mevWallsMove(on: boolean, perMinute: number, slide: number): void;
   _mevWallsRetype(share: number, seconds: number): void;
+  _mevWallsStrength(typeIdx: number, pct: number): void;
+  _mevThrow(e: EnemyTank | null, angle: number, cells: number): void;
+  _mevTripGrace(e: EnemyTank | null): void;
+  _mevSkillAdd(e: EnemyTank | null, n: number): void;
+  _mevPortalOpen(n: number, open: boolean, areaId: string): void;
   _mevMatchEnd(result: 'win' | 'lose', team: string, then: 'nothing' | 'closeArena', now: number, closing: string, closed: string, screen: string): void;
   _mevLivingLeft(): boolean;
   _mevTreeSwap(from: string, to: string): void;
@@ -141,6 +148,7 @@ export interface MevEngine {
   _chatSetBotTeam(e: EnemyTank, team: string): void;
   resolveTankDisplayName(word: string): string;
   playerTankDisplayName(): string | null;
+  playerShownName(): string;
 }
 
 
@@ -171,7 +179,7 @@ export class GameMapEventsHost implements MapEventsHost {
 
   isLive(b: MevBody | null, id: string): boolean {
     if (b === null) return false;
-    if (b === this.player) return !this.g.tankDying && !this.g.state.playerDead && this.g.state.isTestMode;
+    if (b === this.player) return !this.g.tankDying && !this.g.state.playerDead && this.g.state.isTestMode && !this.g._spectator;
     const p = this.shape(b);
     if (p) return p.active && !p.fadingOut && p.id === id;
     const e = b as unknown as EnemyTank;
@@ -180,7 +188,7 @@ export class GameMapEventsHost implements MapEventsHost {
   sideWaiting(word: string): number { return this.g._mevSideWaiting(word); }
   playerBody(): MevBody | null {
     const g = this.g;
-    if (g.tankDying || g.state.playerDead || !g.state.isTestMode) return null;
+    if (g.tankDying || g.state.playerDead || !g.state.isTestMode || g._spectator) return null;
     this.player.id = g.state.playerId;
     return this.player;
   }
@@ -244,6 +252,11 @@ export class GameMapEventsHost implements MapEventsHost {
     if (p) return SHAPE_DEFINITIONS.get(p.shapeId)?.displayName ?? '';
     const w = this.tankWordOf(b);
     return w ? this.g.resolveTankDisplayName(w) : '';
+  }
+  boardNameOf(b: MevBody): string {
+    if (b === this.player) return this.g.playerShownName();
+    if (this.shape(b)) return '';
+    return this.bot(b).displayName || '';
   }
   sideShown(word: string): string { return SIDE_WORDS.find(s => s.word === word)?.shown ?? word; }
   leader(): MevBody | null { return this.g._mevLeader(); }
@@ -310,6 +323,10 @@ export class GameMapEventsHost implements MapEventsHost {
       const dark = isGameDark();
       tank.tankColor = cmHex(req.colourSlot, dark, CM_USE.TANK);
       tank.tankColorMap = req.colourSlot;
+    } else if (req.colourUse === 'fx') {
+      const fx = COLOR_FX[req.colourSlot], s = colorFxSlot(fx);
+      if (s >= 0) { tank.tankColor = cmHex(s, isGameDark(), CM_USE.TANK); tank.tankColorMap = s; }
+      if (fx === 'shadow') tank.tankOpacity = COLOR_FX_SHADOW_ALPHA;
     }
     cfg = {
       id: `__mev_${SMALL_FIX.R885 !== 0 ? this.cfgSeq++ : this.configs.size}__`,
@@ -329,7 +346,7 @@ export class GameMapEventsHost implements MapEventsHost {
       isStageBody: true,
       isBossTier: req.bossTier || undefined,
       bossTeam: req.camp === 'boss' && !req.bossTier ? true : undefined,
-      useHardcodedColor: req.colourUse === 'file' || req.colourUse === 'slot' ? true : undefined,
+      useHardcodedColor: req.colourUse === 'file' || req.colourUse === 'slot' || req.colourUse === 'fx' ? true : undefined,
       sourceLibraryName: g.resolveTankDisplayName(req.tank),
       _statK: req.statK,
       sourceTankWord: req.tank,
@@ -371,7 +388,12 @@ export class GameMapEventsHost implements MapEventsHost {
       if (this.editor) return g._mevEdShape(req.tank, req.x, req.y, req.size, req.angle);
       const sb = g._mevSpawnThingShape(req.tank, req.x, req.y, req.size, req.sizeFactor, req.stands, req.canDie, req.angle, req.areaIdx, req.shape, req.touch, req.onMinimap && req.minimapAll, req.faced === true);
       if (SMALL_FIX.GH459 && sb !== null && req.worthNothing) (sb as unknown as { xpValue: number }).xpValue = 0;
-      if (sb !== null) this.g._shapeEntersSide(sb as unknown as FloatingPolygon, req.team, req.colourUse === 'slot' ? req.colourSlot : -1);
+      if (sb !== null) this.g._shapeEntersSide(sb as unknown as FloatingPolygon, req.team, req.colourUse === 'slot' ? req.colourSlot : req.colourUse === 'fx' ? colorFxSlot(COLOR_FX[req.colourSlot]) : -1);
+      if (sb !== null && req.colourUse === 'fx') {
+        const p = sb as unknown as FloatingPolygon, fx = COLOR_FX[req.colourSlot], cy = colorFxCycle(fx);
+        if (fx === 'shadow') p.baseOpacity = COLOR_FX_SHADOW_ALPHA;
+        if (cy !== 0) { p.isAnimatedColor = true; p.animationType = colorFxWord(cy); }
+      }
       return sb;
     }
     const cfg = this.configFor(req);
@@ -383,6 +405,7 @@ export class GameMapEventsHost implements MapEventsHost {
     g._spawnMevBits = 0;
     if (!e) return null;
     e._mevF = this.bitsOf(req);
+    e._fxColour = req.colourUse === 'fx' ? colorFxCycle(COLOR_FX[req.colourSlot]) : 0;
     if (SMALL_FIX.GH389 && req.tank.startsWith(MAP_TANK_HEAD)) e._madeWord = req.tank;
     e._tch = req.touch; e._tchMask = touchMask(req.touch); e._tchSeen.fill(-9);
     if (req.birthLook === 'food') e._mevBirthAt = g.gameNow();
@@ -497,6 +520,7 @@ export class GameMapEventsHost implements MapEventsHost {
       e._mevScore = g._mevScoreOver(e, req.score);
       e._mevOrder = req.orderIdx;
       e.useHardcodedColor = cfg.useHardcodedColor === true;
+      e._fxColour = req.colourUse === 'fx' ? colorFxCycle(COLOR_FX[req.colourSlot]) : 0;
       if (req.colourUse === 'team') e.keepOwnColor = false;
       if (req.sight > 0) e.fovRadius = req.sight;
       if (req.camp === 'shape') e.camp = CAMP_SHAPE;
@@ -565,6 +589,10 @@ export class GameMapEventsHost implements MapEventsHost {
     const e = this.bot(b);
     if (((e._mevF ?? 0) & MF_STANDS) !== 0) { e.bpAnchorX = x; e.bpAnchorY = y; }
   }
+  throwBody(b: MevBody, angle: number, cells: number): void { if (this.shape(b)) return; this.g._mevThrow(b === this.player ? null : this.bot(b), angle, cells); }
+  tripGrace(b: MevBody): void { if (this.shape(b)) return; this.g._mevTripGrace(b === this.player ? null : this.bot(b)); }
+  skillAdd(b: MevBody, n: number): void { if (this.shape(b)) return; this.g._mevSkillAdd(b === this.player ? null : this.bot(b), n); }
+  portalOpen(n: number, open: boolean, areaId: string): void { this.g._mevPortalOpen(n, open, areaId); }
   bodySay(b: MevBody, text: string): void { if (this.shape(b)) return; this.g._mevBodySay(b === this.player ? null : this.bot(b), text); }
   setOrder(b: MevBody, orderIdx: number): void {
     if (b === this.player || this.shape(b)) return;
@@ -596,6 +624,7 @@ export class GameMapEventsHost implements MapEventsHost {
   respawnSet(team: string, on: boolean): void { this.g._mevRespawnSet(team, on); }
   wallsMove(on: boolean, perMinute: number, slide: number): void { this.g._mevWallsMove(on, perMinute, slide); }
   wallsRetype(share: number, seconds: number): void { this.g._mevWallsRetype(share, seconds); }
+  wallsStrength(typeIdx: number, pct: number): void { this.g._mevWallsStrength(typeIdx, pct); }
   matchEnd(result: 'win' | 'lose', team: string, then: 'nothing' | 'closeArena', now: number, closing: string, closed: string, screen: string): void { this.g._mevMatchEnd(result, team, then, now, closing, closed, screen); }
   livingLeft(): boolean { return this.g._mevLivingLeft(); }
   treeSwap(from: string, to: string): void { this.g._mevTreeSwap(from, to); }

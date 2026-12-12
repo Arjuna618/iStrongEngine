@@ -2,7 +2,7 @@ import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import { isTouchScreen } from '../../utils/device';
 import { TEXT_LIMITS } from '../kit/textLimits';
-import { getPlayEntry } from '../../game/gameModeRegistry';
+import { getPlayEntry, cardMapKeyOf } from '../../game/gameModeRegistry';
 import { modeCards, entryCardConfig } from './modeCatalog';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -161,7 +161,7 @@ export const MapLibraryWindow: React.FC<MapLibraryWindowProps> = (p) => {
     return k;
   }, [p.config]);
   const customKey = useMemo(() => customKeyOf(p.config), [p.config]);
-  const keyOf = useCallback((c: MapCard): string => c.kind === 'mode' ? (c.item ? minePicKey(c.item.id, c.item.loadedAt ?? 0) : modePicKey(c.modeKey ?? '')) : c.kind === 'rock' ? rockKeys[c.pattern ?? 'random']
+  const keyOf = useCallback((c: MapCard): string => c.kind === 'mode' ? (c.item ? minePicKey(c.item.id, c.item.loadedAt ?? 0) : modePicKey(cardMapKeyOf(c.modeKey ?? ''))) : c.kind === 'rock' ? rockKeys[c.pattern ?? 'random']
     : c.kind === 'mine' && c.item ? minePicKey(c.item.id, c.item.loadedAt ?? 0)
     : c.type === MAZE_TYPE_CUSTOM ? customKey : mazePicKey(c.type, MAP_LIB_BUILD_SEED), [rockKeys, customKey]);
   const ask = useCallback((c: MapCard, key: string) => {

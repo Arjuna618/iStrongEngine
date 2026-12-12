@@ -35,6 +35,7 @@ import { ALL_MODES } from '../game/allModesSwitch';
 import { HALLOWEEN_FULL, halloweenLocked } from '../utils/halloween';
 import { BASE_AREAS } from '../game/baseAreasSwitch';
 import { gameModeExportFile } from './shared/gameModeFile';
+import { tierOpenLevel } from '../game/tierLevels';
 const HALLOWEEN_LOCKED_TIP = 'Locked in this match: its map has stone and gravel, which never turn into pumpkins. It stays as you started the match. Start a new match to change it.';
 
 export { MODE_OPTIONS };
@@ -125,11 +126,22 @@ function teamCountOptionsOf(world: string | undefined): typeof TEAM_COUNT_OPTION
   return o;
 }
 
+const TANK_PACK_OPTIONS: { value: 'arras' | 'istrong'; label: string }[] = [{ value: 'arras', label: 'Arras' }, { value: 'istrong', label: 'iStrong' }];
+const TIER_UP_OPTIONS: { value: 'spawn' | 'level'; label: string }[] = [{ value: 'spawn', label: 'At Spawn' }, { value: 'level', label: 'By Level' }];
+const TIER_LEVELS_START: { every: number; grow: number } = { every: 5, grow: 1 };
+function tierLevelsLine(t: { every: number; grow: number }, cap: number | null): string {
+  const lv: number[] = [];
+  let all = true;
+  for (let n = 1; n <= 5; n++) { const at = tierOpenLevel(t, n); if (cap !== null && at > cap) { all = false; break; } lv.push(at); }
+  const head = `Tiers open at levels ${lv.join(', ')}${all ? ' and on' : ''}`;
+  return cap === null ? head : `${head}, up to the ${SMALL_FIX.R994 !== 0 ? 'Max Power Level' : 'Level Cap'} (${cap})`;
+}
+
 const ModeRulesCard: React.FC<{ logic: GameLogic; config: GameModeConfig; applyConfig: (patch: Partial<GameModeConfig>, full?: boolean) => void; onUpdate: () => void }> = ({ logic, config, applyConfig, onUpdate }) => {
   const scripted = config.mode === 'scripted';
   const areaId = logic.state.multiAreaConfig.enableMultiArea ? logic.state.multiAreaConfig.activeAreaId : '';
   const saveFile = async () => {
-    const file = gameModeExportFile(logic, logic.state.mapConfig.events?.meta?.title ?? engineModeLabel(engineModeKey(config.mode, config.growth, config.preset, config.armsRace, config.world, config.teams, config.enableSpawnZones, config.overlay)));
+    const file = gameModeExportFile(logic, logic.state.mapConfig.events?.meta?.title ?? engineModeLabel(engineModeKey(config.mode, config.growth, config.preset, config.armsRace, config.world, config.teams, config.enableSpawnZones, config.overlay, config.tankPack)));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
     a.download = `mode-${file.name.toLowerCase().replace(/\s+/g, '-')}.json`;
@@ -155,9 +167,16 @@ const ModeRulesCard: React.FC<{ logic: GameLogic; config: GameModeConfig; applyC
   );
 };
 
+const PANEL_PICTURES = SMALL_FIX.R1187F !== 0 ? { subscribe: (_f: () => void) => () => {}, version: () => 0 } : modeCardPictures;
+function ModeButtonPicture({ modeKey, dark }: { modeKey: string; dark: boolean }): React.ReactElement {
+  useSyncExternalStore(modeCardPictures.subscribe, modeCardPictures.version, modeCardPictures.version);
+  const mk = gameModeArt(modeKey), u = mk ? modeCardUrl(mk, dark) : null;
+  return u ? <img src={u} alt="" draggable={false} /> : <Joystick size={18} />;
+}
+
 export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className }) => {
   const gameDarkNow = useGameDark();
-  useSyncExternalStore(modeCardPictures.subscribe, modeCardPictures.version, modeCardPictures.version);
+  useSyncExternalStore(PANEL_PICTURES.subscribe, PANEL_PICTURES.version, PANEL_PICTURES.version);
   const [modesOpen, setModesOpen] = useState(false);
   const [pendingMode, setPendingMode] = useState<string | null>(null);
   const [pendingTeams, setPendingTeams] = useState<number | null>(null);
@@ -225,7 +244,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
     onUpdate();
   }, [logic, onUpdate]);
 
-  const setModeWords = useCallback((patch: Pick<Partial<GameModeConfig>, 'vampirism' | 'startingScore'>) => {
+  const setModeWords = useCallback((patch: Pick<Partial<GameModeConfig>, 'vampirism' | 'startingScore' | 'tierLevels'>) => {
     if (!logic) return;
     logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, ...patch } });
     onUpdate();
@@ -258,7 +277,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
   const config = logic.state.gameModeConfig;
   const hwLocked = halloweenLocked(logic.state.isTestMode, logic.mapState?.rocks);
   const hw = config.halloween;
-  const selectedModeKey = engineModeKey(config.mode, config.growth, config.preset, config.armsRace, config.world, config.teams, config.enableSpawnZones, config.overlay);
+  const selectedModeKey = engineModeKey(config.mode, config.growth, config.preset, config.armsRace, config.world, config.teams, config.enableSpawnZones, config.overlay, config.tankPack);
 
   const _mazeMac = logic.state.multiAreaConfig;
   const mazeEnabled = logic.state.mapConfig.enableMaze ||
@@ -297,7 +316,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
       <Group title="Mode" icon={headerIcon(HdGame)}>
         <button type="button" className="k-mode-pick" aria-haspopup="dialog" onClick={() => setModesOpen(true)} title="Choose a game mode">
           <span className="k-mode-pick-art">
-            {(() => { const mk = gameModeArt(selectedModeKey), u = mk ? modeCardUrl(mk, gameDarkNow) : null; return u ? <img src={u} alt="" draggable={false} /> : <Joystick size={18} />; })()}
+            <ModeButtonPicture modeKey={selectedModeKey} dark={gameDarkNow} />
           </span>
           <span className="min-w-0 flex-1 text-left">
             <span className="k-card-title truncate block">{engineModeLabel(selectedModeKey)}</span>
@@ -318,6 +337,29 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
         <Reveal when={ALL_MODES.ON !== 0 && config.mode !== 'sandbox' && config.mode !== 'old-dreadnoughts'}>
           <ToggleRow label="Arms Race Tree" help="You and the bots upgrade along the Arms Race tree."
             checked={config.armsRace === true} onChange={v => applyConfig({ armsRace: v || undefined })} />
+        </Reveal>
+        <Reveal when={config.mode !== 'sandbox' && config.mode !== 'old-dreadnoughts'}>
+          <div className="k-stack">
+            <FieldRow label="Tank Pack" help="Which tanks this mode plays. Arras: the tanks of the classic trees. iStrong: you start on the iStrong Basic and upgrade through the iStrong tank pack, and the bots play iStrong tanks too.">
+              <Segmented value={config.tankPack === 'istrong' ? 'istrong' : 'arras'} onChange={v => applyConfig({ tankPack: v === 'istrong' ? 'istrong' : undefined })}
+                options={TANK_PACK_OPTIONS} />
+            </FieldRow>
+            <FieldRow label="Tier Ups" help="When the next tier of upgrades opens, for you and the bots alike. At Spawn: every tier is open at once, so you can upgrade to the last tier as soon as you spawn. By Level: one upgrade at the start, then a new tier every few levels, each wait a little longer than the one before.">
+              <Segmented value={config.tierLevels ? 'level' : 'spawn'} onChange={v => setModeWords({ tierLevels: v === 'level' ? { ...(config.tierLevels ?? TIER_LEVELS_START) } : undefined })}
+                options={TIER_UP_OPTIONS} />
+            </FieldRow>
+            <Reveal when={!!config.tierLevels}>
+              {() => { const tl = config.tierLevels!; return (
+                <div className="k-stack">
+                  <SliderRow label="Levels Per Tier" help="How many levels the first wait is: at 5 the second tier opens at level 5." deferred
+                    value={tl.every} onChange={v => setModeWords({ tierLevels: { ...tl, every: v } })} min={1} max={20} step={1} />
+                  <SliderRow label="Wait Grows By" help="How many levels longer each wait is than the one before. At 1, with 5 levels per tier, the waits are 5, 6, 7 and 8 levels. At 0 every wait is the same." deferred
+                    value={tl.grow} onChange={v => setModeWords({ tierLevels: { ...tl, grow: v } })} min={0} max={5} step={1} />
+                  <p className="k-hint"><SwapText>{tierLevelsLine(tl, isManhunt || (config.levelCap ?? 45) >= LEVEL_LIMIT ? null : (config.levelCap ?? 45))}</SwapText></p>
+                </div>
+              ); }}
+            </Reveal>
+          </div>
         </Reveal>
         <ToggleRow label="Vampirism"
           help="Your score is your health. Above your starting score a hit takes score first, and the tank that hit you gets half of it. Below it your score follows your health bar, and any score you gain fills your bar first. A tank that loses score can lose levels."
@@ -550,6 +592,10 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
         <Reveal when={isTDM}><SummaryRow label="Your Team" value={TEAM_NAMES[config.playerTeam - 1] ?? ''} /></Reveal>
         <Reveal when={config.mode === 'tdm' && BASE_AREAS.ON === 0}><SummaryRow label="Team Bases" value={config.enableSpawnZones ? 'On' : 'Off'} /></Reveal>
         <SummaryRow label="Growth" value={SMALL_FIX.R994 !== 0 ? `${config.growth ? 'On' : 'Off'} (Max Power Level ${isManhunt || (config.levelCap ?? 45) >= LEVEL_LIMIT ? 'None' : config.levelCap ?? 45})` : isManhunt ? (config.growth ? 'On (no level cap)' : 'Off (no level cap)') : config.growth ? `On (Lvl ${config.levelCap ?? 1000})` : `Off (Lvl ${config.levelCap ?? 45})`} />
+        <Reveal when={config.mode !== 'sandbox' && config.mode !== 'old-dreadnoughts'}>
+          <SummaryRow label="Tank Pack" value={config.tankPack === 'istrong' ? 'iStrong' : 'Arras'} />
+          <SummaryRow label="Tier Ups" value={config.tierLevels ? 'By Level' : 'At Spawn'} />
+        </Reveal>
         <SummaryRow label="Bots Rest After a Trip" value={botRest ? `${botRestMin} min` : 'Off'} />
       </Group>
     </ScrollArea>

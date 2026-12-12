@@ -9,6 +9,8 @@ import {
   SANDBOX_ENTRY_KEY,
 } from '../../game/gameModeRegistry';
 import { cardMapKeyOf, PLAY_ALL, inAllCategory } from '../../game/gameModeRegistry';
+import { PLAY_ISTRONG_ALL, inIstrongAll, type PlayRole } from '../../game/gameModeRegistry';
+import { cmHex, CM_USE } from '../../utils/colorMap';
 import { topPickRanks, TOP_PICK_LEADS } from '../../game/topPicks';
 import { shownModeTitle } from '../../game/modeWorlds';
 import type { PlayCategoryId, PlayModeEntry } from '../../game/gameModeRegistry';
@@ -16,11 +18,12 @@ import { useMenuScale, useModalMaxHeight, useModalMaxWidth } from '../../utils/u
 import { isPhoneDevice, isPhoneUi, isTouchScreen } from '../../utils/device';
 import { MOBILE_UI } from '../../game/mobileSwitch';
 import { useSwapStage } from '../kit/motion';
+import { blurFocusedField, useBlurOnUnmount } from '../kit/motion';
 import { SwapInPlace, SwapText, Fade } from '../kit/Collapse';
 import { glideIntoView } from '../kit/presence';
 import { escapeIsOwned } from '../shared/escapeStack';
 import { IconButton, SearchField, Segmented, SliderRow, EmptyState, Button, emptyArt, RowLabel, Tabs } from '../kit/kit';
-import { ModeDetailsArt, ModeCard, ModeMain, ModeSideBody, useModeShelf, ALL_ID, modeSearchWords, type ModeItem, type SortId } from './modeBrowser';
+import { ModeDetailsArt, ModeCard, ModeMain, ModeSideBody, useModeShelf, ALL_ID, ISTRONG_ALL_ID, modeSearchWords, type ModeItem, type SortId } from './modeBrowser';
 import { ConfirmDialog } from '../kit/Modal';
 import { askFullscreenFirst } from '../mobile/fullscreenNotice';
 import { fullscreenNoticeDue } from '../../utils/fullscreen';
@@ -35,7 +38,7 @@ const SETTINGS_KEY = 'istrong-play-settings';
 const TEAMS_SUFFIX = ':teams';
 const PLAYER_TEAM_SUFFIX = ':playerTeam';
 
-type ModeCategory = Exclude<PlayCategoryId, 'sandbox'> | typeof ALL_ID;
+type ModeCategory = Exclude<PlayCategoryId, 'sandbox'> | typeof ALL_ID | typeof ISTRONG_ALL_ID;
 
 function getStoredLastKey(): string | null {
   try {
@@ -64,7 +67,7 @@ function loadStoredSettings(): Record<string, number> {
 }
 
 const CATEGORY_ORDER: readonly ModeCategory[] = [ALL_ID, ...(['normal', 'growth', 'arms-race', 'dreadnoughts', 'siege', 'others'] as const).filter(c => PLAY_CATEGORIES.some(p => p.id === c))];
-const CATEGORY_INFO = new Map<string, { title: string; description: string }>([...PLAY_CATEGORIES.map(c => [c.id, c] as const), [PLAY_ALL.id, PLAY_ALL]]);
+const CATEGORY_INFO = new Map<string, { title: string; description: string }>([...PLAY_CATEGORIES.map(c => [c.id, c] as const), [PLAY_ALL.id, PLAY_ALL], [PLAY_ISTRONG_ALL.id, PLAY_ISTRONG_ALL]]);
 const SANDBOX = CATEGORY_INFO.get('sandbox');
 
 const MODE_COUNTS: Record<string, number> = {};
@@ -72,8 +75,11 @@ for (const e of PLAY_MODE_ENTRIES) {
   MODE_COUNTS[e.category] = (MODE_COUNTS[e.category] ?? 0) + 1;
   if (e.alsoIn) MODE_COUNTS[e.alsoIn] = (MODE_COUNTS[e.alsoIn] ?? 0) + 1;
   if (inAllCategory(e)) MODE_COUNTS[ALL_ID] = (MODE_COUNTS[ALL_ID] ?? 0) + 1;
+  if (inIstrongAll(e)) MODE_COUNTS[ISTRONG_ALL_ID] = (MODE_COUNTS[ISTRONG_ALL_ID] ?? 0) + 1;
 }
 const modeCountLabel = (n: number) => `${n} ${n === 1 ? 'mode' : 'modes'}`;
+const ISTRONG_ORDER: readonly ModeCategory[] = (MODE_COUNTS[ISTRONG_ALL_ID] ?? 0) > 0 ? [ISTRONG_ALL_ID] : [];
+const SHELF_ORDER: readonly ModeCategory[] = [...ISTRONG_ORDER, ...CATEGORY_ORDER];
 
 const TAGS_OF = new Map<string, readonly string[]>(PLAY_MODE_ENTRIES.map(e => [
   e.key, e.growth && !e.info.tags.includes('Growth') ? [...e.info.tags, 'Growth'] : e.info.tags,
@@ -84,9 +90,10 @@ const RANKS = topPickRanks(PLAY_MODE_ENTRIES.map(e => e.key));
 const PLAY_ITEMS: readonly ModeItem[] = PLAY_MODE_ENTRIES.map(e => ({
   key: e.key, title: shownModeTitle(e.title), category: e.category, alsoIn: e.alsoIn, mapKey: cardMapKeyOf(e.key), info: e.info, tags: tagsOf(e),
   search: modeSearchWords(e.title, e.info, tagsOf(e)),
-  rank: RANKS.get(e.key) ?? Number.MAX_SAFE_INTEGER, inAll: inAllCategory(e), leadIn: TOP_PICK_LEADS[e.key],
+  rank: RANKS.get(e.key) ?? Number.MAX_SAFE_INTEGER, inAll: inAllCategory(e), inIstrong: inIstrongAll(e), leadIn: TOP_PICK_LEADS[e.key],
 }));
 const SIDE_CATEGORIES = CATEGORY_ORDER.map(c => ({ id: c, title: CATEGORY_INFO.get(c)?.title ?? c, count: MODE_COUNTS[c] ?? 0 }));
+const ISTRONG_SIDE = ISTRONG_ORDER.map(c => ({ id: c, title: c === ISTRONG_ALL_ID ? PLAY_ISTRONG_ALL.rowTitle : CATEGORY_INFO.get(c)?.title ?? c, count: MODE_COUNTS[c] ?? 0 }));
 
 const NARROW_BELOW = 760;
 const MEDIUM_BELOW = 1120;
@@ -184,7 +191,7 @@ export const PlayMenu: React.FC<Props> = ({
   const [category, setCategory] = useState<ModeCategory>(() => {
     try {
       const c = localStorage.getItem(LAST_CATEGORY_KEY);
-      if (c && (CATEGORY_ORDER as readonly string[]).includes(c)) return c as ModeCategory;
+      if (c && (SHELF_ORDER as readonly string[]).includes(c)) return c as ModeCategory;
     } catch { }
     return ALL_ID;
   });
@@ -250,6 +257,12 @@ export const PlayMenu: React.FC<Props> = ({
   const settingValue = selectedEntry && settingSpec
     ? Math.min(settings[selectedEntry.key] ?? settingSpec.defaultValue, settingSpec.max)
     : 0;
+  const roles = selectedEntry ? selectedEntry.roles : undefined;
+  const pickedRole: PlayRole | null = selectedEntry && roles && roles.length ? roles.find(r => r.team === settings[selectedEntry.key + PLAYER_TEAM_SUFFIX]) ?? roles[0] : null;
+  const roleColour = (r: PlayRole): string => {
+    const row = selectedEntry?.teamRules?.rows[r.team === 1 ? 't1' : 't2'];
+    return row && row.colorMap !== undefined ? cmHex(row.colorMap, isDark, CM_USE.TANK) : (isDark ? TEAM_COLORS_DARK : TEAM_COLORS_LIGHT)[teamAt(r.team - 1)];
+  };
 
   const handlePlay = useCallback(() => {
     if (!selectedEntry || launching) return;
@@ -258,9 +271,9 @@ export const PlayMenu: React.FC<Props> = ({
     onPlayMode(resolvePlayConfig(
       selectedEntry,
       settings[selectedEntry.key] ?? spec.defaultValue,
-      { teams: teamCount, playerTeam },
+      { teams: teamCount, playerTeam: pickedRole ? pickedRole.team : playerTeam },
     ));
-  }, [selectedEntry, launching, settings, onPlayMode, teamCount, playerTeam]);
+  }, [selectedEntry, launching, settings, onPlayMode, teamCount, playerTeam, pickedRole]);
 
   const openSandbox = useCallback(() => {
     if (launching) return;
@@ -274,7 +287,10 @@ export const PlayMenu: React.FC<Props> = ({
     setShowEngineConfirm(true);
   }, [launching, onSandbox, onPlayMode]);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useBlurOnUnmount(rootRef);
   const goBack = useCallback(() => {
+    if (SMALL_FIX.R1195B !== 0) blurFocusedField();
     if (narrow && detailsPage) { setDetailsPage(false); return; }
     onBack();
   }, [narrow, detailsPage, onBack]);
@@ -332,6 +348,7 @@ export const PlayMenu: React.FC<Props> = ({
 
   const launchMeta = ((): [string, string] | null => {
     if (!selectedEntry) return null;
+    if (pickedRole) return [pickedRole.label, `${pickedRole.bots.team1 + pickedRole.bots.team2} Bots`];
     if (isTeamMode) return teamCount === 1 ? ['1 Team', `${settingValue} Bots`] : [`${teamCount} Teams`, `${settingValue} Bots each`];
     const stats = getModeDisplayStats(selectedEntry.baseId);
     const teams = selectedEntry.sides ?? (stats.teamsLabel === 'No Teams' ? 'Solo' : stats.teamsLabel);
@@ -379,7 +396,7 @@ export const PlayMenu: React.FC<Props> = ({
 
   const sidebar = (
     <aside className="k-play-side" aria-label="Categories and filters">
-      <ModeSideBody query={query} onQuery={setQuery} categories={SIDE_CATEGORIES} category={category} searching={searching} onCategory={c => pickCategory(c as ModeCategory)} />
+      <ModeSideBody query={query} onQuery={setQuery} istrong={ISTRONG_SIDE} categories={SIDE_CATEGORIES} category={category} searching={searching} onCategory={c => pickCategory(c as ModeCategory)} />
       {sandboxDoor}
     </aside>
   );
@@ -389,7 +406,7 @@ export const PlayMenu: React.FC<Props> = ({
     const on = el.querySelector<HTMLElement>('.k-tab-on');
     if (on) el.scrollLeft = Math.max(0, on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2);
   }, []);
-  const catOptions = CATEGORY_ORDER.map(c => ({ value: c, label: CATEGORY_INFO.get(c)?.title ?? c, title: modeCountLabel(MODE_COUNTS[c] ?? 0) }));
+  const catOptions = SHELF_ORDER.map(c => ({ value: c, label: CATEGORY_INFO.get(c)?.title ?? c, title: modeCountLabel(MODE_COUNTS[c] ?? 0) }));
   const narrowTop = (
     <div className="k-play-narrow-top">
       {nameInList && winW >= PAIR_TOP_W ? (
@@ -438,7 +455,7 @@ export const PlayMenu: React.FC<Props> = ({
         <SwapInPlace swapKey={selectedKey ?? ''} className="k-play-details-swap">
         {selectedEntry ? (<>
           {detailsTwo ? <div className="k-play-two-left">{modeInfo(selectedEntry)}</div> : modeInfo(selectedEntry)}
-          {(canPickTeamCount || isTeamMode || settingSpec) && (
+          {(canPickTeamCount || isTeamMode || settingSpec || pickedRole) && (
             <div className="k-play-opts"><div className="k-group">
               <div className="k-group-body k-play-settings">
                 {canPickTeamCount && (
@@ -457,6 +474,17 @@ export const PlayMenu: React.FC<Props> = ({
                       options={Array.from({ length: teamCount }, (_, i) => i + 1).map(n => ({
                         value: String(n), title: `${TEAM_NAMES[teamAt(n - 1)]} Team`,
                         label: <span className="k-play-team" style={{ ['--k-team' as string]: (isDark ? TEAM_COLORS_DARK : TEAM_COLORS_LIGHT)[teamAt(n - 1)] }}><span className="k-play-team-dot" style={{ backgroundColor: (isDark ? TEAM_COLORS_DARK : TEAM_COLORS_LIGHT)[teamAt(n - 1)] }} />{TEAM_NAMES[teamAt(n - 1)]}</span>,
+                      }))} />
+                  </div>
+                )}
+                {pickedRole && roles && (
+                  <div className="k-slider-row">
+                    <div className="k-row"><RowLabel label="Your Side" help={selectedEntry.rolesHelp ?? 'Who you play in this mode.'} /></div>
+                    <Segmented<string> value={String(pickedRole.team)} disabled={launching} block
+                      onChange={v => setSettingValue(selectedEntry.key + PLAYER_TEAM_SUFFIX, Number(v))}
+                      options={roles.map(r => ({
+                        value: String(r.team), title: r.label,
+                        label: <span className="k-play-team" style={{ ['--k-team' as string]: roleColour(r) }}><span className="k-play-team-dot" style={{ backgroundColor: roleColour(r) }} />{r.label}</span>,
                       }))} />
                   </div>
                 )}
@@ -483,7 +511,7 @@ export const PlayMenu: React.FC<Props> = ({
   );
 
   return (
-    <div className={`${still ? 'k-play-root-still ' : ''}fixed inset-0 z-40 bg-[var(--surface-canvas)] flex items-center justify-center select-none`}>
+    <div className={`${still ? 'k-play-root-still ' : ''}fixed inset-0 z-40 bg-[var(--surface-canvas)] flex items-center justify-center select-none`} ref={SMALL_FIX.R1195B !== 0 ? rootRef : undefined}>
       {!still && <AsciiFluidBackground isDark={isDark} />}
       <div className="relative" style={{ zoom: scale }}>
         <div className={`k-modal k-play-window animate-scaleUp${shownLay === 'narrow' ? ' k-play-narrow' : ''}${full ? ' k-play-full' : ''}${touch ? ' k-play-touch' : ''}`}

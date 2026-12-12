@@ -12,11 +12,12 @@ import { keyForAnotherWindow } from './shared/escapeStack';
 import { useBackdropClose } from './shared/useBackdropClose';
 import { usePortalMenuScale, useFitScale } from '../utils/useMenuScale';
 import { windowSize } from './library/ContentLibrary';
-import { ModeDetailsArt, ModeCard, ModeMain, ModeSideBody, useModeShelf, ALL_ID, modeSearchWords, type ModeItem, type SortId } from './menu/modeBrowser';
+import { ModeDetailsArt, ModeCard, ModeMain, ModeSideBody, useModeShelf, ALL_ID, ISTRONG_ALL_ID, modeSearchWords, type ModeItem, type SortId } from './menu/modeBrowser';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import {
   ENGINE_MODE_GROUPS, PLAY_CATEGORIES, PLAY_ALL, PLAY_MODE_ENTRIES, getPlayEntry, getGameMode, entryDisplayStats, resolveEngineModeConfig, cardMapKeyOf,
   inAllCategory, type PlayCategoryId,
+  PLAY_ISTRONG_ALL, inIstrongAll, isIstrongCategory,
 } from '../game/gameModeRegistry';
 import { topPickRanks } from '../game/topPicks';
 import { shownModeTitle } from '../game/modeWorlds';
@@ -37,16 +38,18 @@ const CARDS: readonly ModeItem[] = (() => {
       if (!e) continue;
       const tags = e.growth && !e.info.tags.includes('Growth') ? [...e.info.tags, 'Growth'] : e.info.tags;
       out.push({ key: e.key, title: shownModeTitle(e.title), category: e.category, alsoIn: e.alsoIn, mapKey: cardMapKeyOf(e.key), info: e.info, tags, search: searchOf(e.title, e.info, tags),
-        rank: RANKS.get(e.key) ?? Number.MAX_SAFE_INTEGER, inAll: inAllCategory(e) });
+        rank: RANKS.get(e.key) ?? Number.MAX_SAFE_INTEGER, inAll: inAllCategory(e), inIstrong: inIstrongAll(e) });
     }
   }
   return out;
 })();
-type ShelfId = PlayCategoryId | typeof ALL_ID;
-const CATEGORY_TITLE: Record<ShelfId, string> = { sandbox: 'Sandbox', all: PLAY_ALL.title, normal: 'Normal', growth: 'Growth', 'arms-race': 'Arms Race', dreadnoughts: 'Dreadnoughts', siege: 'Siege', others: 'Others' };
+type ShelfId = PlayCategoryId | typeof ALL_ID | typeof ISTRONG_ALL_ID;
+const CATEGORY_TITLE: Record<ShelfId, string> = { sandbox: 'Sandbox', all: PLAY_ALL.title, normal: 'Normal', growth: 'Growth', 'arms-race': 'Arms Race', dreadnoughts: 'Dreadnoughts', siege: 'Siege', others: 'Others',
+  istrong: 'iStrong', 'istrong-all': PLAY_ISTRONG_ALL.title };
 const CATEGORY_ORDER: readonly PlayCategoryId[] = (['normal', 'growth', 'arms-race', 'dreadnoughts', 'siege', 'others'] as const).filter(c => PLAY_CATEGORIES.some(p => p.id === c));
-const CATEGORY_LINE = new Map<string, string>([...PLAY_CATEGORIES.map(c => [c.id, c.description] as const), [PLAY_ALL.id, PLAY_ALL.description]]);
-const countOf = (c: ShelfId) => CARDS.filter(e => (c === ALL_ID ? e.inAll : e.category === c || e.alsoIn === c)).length;
+const CATEGORY_LINE = new Map<string, string>([...PLAY_CATEGORIES.map(c => [c.id, c.description] as const), [PLAY_ALL.id, PLAY_ALL.description], [PLAY_ISTRONG_ALL.id, PLAY_ISTRONG_ALL.description]]);
+const countOf = (c: ShelfId) => CARDS.filter(e => (c === ALL_ID ? e.inAll : c === ISTRONG_ALL_ID ? e.inIstrong === true : e.category === c || e.alsoIn === c)).length;
+const ISTRONG_SIDE = countOf(ISTRONG_ALL_ID) > 0 ? [{ id: ISTRONG_ALL_ID, title: PLAY_ISTRONG_ALL.rowTitle, count: countOf(ISTRONG_ALL_ID) }] : [];
 const LEAD_CATEGORIES: { id: string; title: string; count: number }[] = [];
 const SIDE_CATEGORIES = [ALL_ID, ...CATEGORY_ORDER].map(c => ({ id: c, title: CATEGORY_TITLE[c as ShelfId], count: countOf(c as ShelfId) }));
 
@@ -62,7 +65,7 @@ interface Props {
 
 export const GameModesWindow: React.FC<Props> = ({ current, onPick, onClose }) => {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<ShelfId>(() => CARDS.find(c => c.key === current)?.category ?? 'normal');
+  const [category, setCategory] = useState<ShelfId>(() => { const c = CARDS.find(x => x.key === current)?.category; return c && isIstrongCategory(c) ? ISTRONG_ALL_ID : c ?? 'normal'; });
   const [sort, setSort] = useState<SortId>('top');
   const [picked, setPicked] = useState<string>(current);
   const portalScale = usePortalMenuScale();
@@ -118,7 +121,7 @@ export const GameModesWindow: React.FC<Props> = ({ current, onPick, onClose }) =
           </header>
           <div className="k-play-body">
             <aside className="k-play-side" aria-label="Categories and filters">
-              <ModeSideBody query={query} onQuery={setQuery} lead={LEAD_CATEGORIES} categories={SIDE_CATEGORIES} category={category} searching={q !== ''} onCategory={c => { setCategory(c as ShelfId); setQuery(''); }} />
+              <ModeSideBody query={query} onQuery={setQuery} lead={LEAD_CATEGORIES} istrong={ISTRONG_SIDE} categories={SIDE_CATEGORIES} category={category} searching={q !== ''} onCategory={c => { setCategory(c as ShelfId); setQuery(''); }} />
             </aside>
             <ModeMain shelf={shelf} title={shelf.searching ? 'Search results' : CATEGORY_TITLE[shelf.shownCategory]} hint={shelf.searching ? undefined : CATEGORY_LINE.get(shelf.shownCategory)}
               sort={sort} onSort={setSort} onClear={clearSearch} reveal={picked}

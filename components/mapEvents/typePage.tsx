@@ -15,6 +15,7 @@ import { Plus, Trash2 } from '../ui/icons';
 import { MAP_TANK_HEAD } from '../../game/mapEvents/thingWord';
 import { ShapeSettingsCard, TouchRulesCard, typeIsShapeBody } from './thingCards';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { COLOR_FX, COLOR_FX_SHOWN, colorFxOf } from '../../utils/colorFx';
 import { isFixedMapThing } from '../../game/fixedBodies';
 import { StatSharesGrid } from '../shared/StatShares';
 
@@ -98,8 +99,13 @@ const FormCard: React.FC<{ type: EntityType; ti: number; fi: number; ctx: EvCtx 
       </FieldRow>
       <Reveal when={!list}>{() => <Button size="sm" variant="ghost" block title="Each birth picks one of several tanks" onClick={() => put('tank', { list: [{ word: tankWord(form) ?? 'basic', weight: 1 }], when: 'eachTime' })}>Several Tanks</Button>}</Reveal>
       <Reveal when={!list}>{() => <MapTankRow form={form} path={path} ctx={ctx} />}</Reveal>
-      <SelectRow label="Team Colour" help="As Its File: the colour of its tank file. Its Side's: the colour of its team. A Colour Of The Map: a number of the colour map." value={form.colour?.use ?? 'file'} onChange={v => put('colour', v === 'file' ? undefined : { use: v, slot: form.colour?.slot ?? 3 })}
-        options={[{ value: 'file', label: 'As Its File' }, { value: 'team', label: 'Its Side\'s' }, { value: 'slot', label: 'A Colour Of The Map' }]} />
+      <SelectRow label="Team Colour" help={`As Its File: the colour of its tank file. Its Side's: the colour of its team. A Colour Of The Map: a number of the colour map.${SMALL_FIX.R1179C !== 0 ? ' A Colour Effect: a food shape\'s rarity look.' : ''}`} value={form.colour?.use ?? 'file'} onChange={v => put('colour', v === 'file' ? undefined : v === 'fx' ? { use: 'fx', fx: form.colour?.fx ?? 'rainbow' } : { use: v, slot: form.colour?.slot ?? 3 })}
+        options={[{ value: 'file', label: 'As Its File' }, { value: 'team', label: 'Its Side\'s' }, { value: 'slot', label: 'A Colour Of The Map' }, ...(SMALL_FIX.R1179C !== 0 ? [{ value: 'fx', label: 'A Colour Effect' }] : [])]} />
+      <Reveal when={form.colour?.use === 'fx'}>{() => (
+        <SelectRow label="Colour Effect" help="Shiny and Legendary wear those shapes' colours, Shadow their dark colour and see-through, Rainbow and Trans cycle through their colours in a match."
+          value={form.colour?.fx ?? 'rainbow'} onChange={v => put('colour', { use: 'fx', fx: colorFxOf(v) ?? 'rainbow' })}
+          options={COLOR_FX.map((f, i) => ({ value: f, label: COLOR_FX_SHOWN[i] }))} />
+      )}</Reveal>
       <Reveal when={form.colour?.use === 'slot'}>{() => (
         <FieldRow label="Colour Number" help="A number of the colour map."><NumBox value={form.colour?.slot ?? 0} min={0} max={255} onChange={n => { if (n !== undefined) put('colour', { use: 'slot', slot: n }); }} /></FieldRow>
       )}</Reveal>

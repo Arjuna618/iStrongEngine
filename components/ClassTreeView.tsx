@@ -2,13 +2,16 @@ import { shortcutKey } from '../utils/shortcutKey';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import React, { useRef, useEffect, useState } from 'react';
 import { TEXT_LIMITS } from './kit/textLimits';
+import { useBlurOnUnmount } from './kit/motion';
 import { escapeIsOwned, keyForAnotherWindow } from './shared/escapeStack';
 import type { GameLogic } from '../game/GameLogic';
 import {
-  matchTreeGroups, EVOLUTION_TREE, ICON_COLOR_ORDER,
+  treeViewGroups, treeViewGroupsNow, treeOwnGroups, EVOLUTION_TREE, ICON_COLOR_ORDER,
   DEFAULT_TREE_ROOT, buildTankLibraryMap, getMenuTankLibraryItems, getTreeRoot, getMenuTankColorIdx, isMenuTank,
 } from '../game/evolutionTree';
-import { pageCardLabel, bookTreeStartsListColours } from '../game/bookTrees';
+import { pageCardLabel, bookTreeStartsListColours, bookTreeIsIstrongRoot } from '../game/bookTrees';
+import { packRowUnbuilt } from '../game/istrong/packStore';
+import { realmRowReady, realmPageWant, realmPageDrop } from '../game/istrong/realmStore';
 import { isGameDark } from '../utils/gameColors';
 import { CM, CM_USE, cmTable } from '../utils/colorMap';
 import { borderBlendFor } from '../utils/gameTheme';
@@ -17,7 +20,7 @@ import { getNewArrasHudScale } from '../utils/useGuiScale';
 import { teamOverrideColor } from '../types';
 import type { LibraryItem, TankConfig } from '../types';
 import {
-  CT_CELL, CT_TILE, CT_TILE_INSET, CT_P_MAX,
+  CT_CELL, CT_TILE, CT_TILE_INSET, CT_P_MAX, CT_NAME_PAD,
   CT_BAR_TOP, CT_BAR_H, CT_BAR_RING, CT_BAR_X_L, CT_BAR_FIELD_L, CT_BAR_FIELD_W, CT_BAR_PLUS_L,
   CT_BAR_MINUS_L, CT_BAR_BTN, CT_BAR_FONT, CT_BAR_TEXT_PAD,
   CT_SLOT_RED, CT_SLOT_GREY, CT_STROKE_BLEND_LIGHT, ctBorder,
@@ -28,8 +31,10 @@ import {
 import type { CtNode, CtLayout, CtSource, CtView } from '../utils/classTreeArras';
 import { ctIconParts, ctSolidKey } from '../utils/classTreeIcon';
 import { anyForcedTeamLayer } from '../game/teamColourSwitch';
-import { classTreeGL, ctPackScene } from './classTreeGL';
-import type { CtFrame, CtPacked } from './classTreeGL';
+import { classTreeGL, ctPackScene, ctLabelOver, CT_SLIDES } from './classTreeGL';
+import type { CtFrame, CtPacked, ClassTreeGL } from './classTreeGL';
+import { FADE_EM, newTextSlide, slideHover, slideLeave, slideRest, slideStep } from '../utils/textGlide';
+import type { TextSlide } from '../utils/textGlide';
 import { keepStyle } from '../utils/keptStyle';
 
 const CT_SEARCH_CSS = `.ct-search::placeholder{color:rgb(182,182,182);opacity:1}
@@ -78,8 +83,14 @@ export interface ClassTreeData {
   lay: CtLayout;
 }
 
-export function buildClassTreeData(root: string, tankMap: Map<string, LibraryItem>): ClassTreeData {
-  const src: CtSource = { groups: id => matchTreeGroups(id), has: id => tankMap.has(id) };
+export interface CtWant { list(key: string): void; row(key: string): void; }
+export function buildClassTreeData(root: string, tankMap: Map<string, LibraryItem>, focus = '', want: CtWant | null = null): ClassTreeData {
+  const src: CtSource = want === null
+    ? { groups: id => (id !== root && bookTreeIsIstrongRoot(id) ? undefined : treeViewGroups(id, focus)), has: id => tankMap.has(id) }
+    : {
+      groups: id => (id !== root && bookTreeIsIstrongRoot(id) ? undefined : treeViewGroupsNow(id, focus, want.list)),
+      has: id => { if (realmRowReady(id)) return tankMap.has(id); want.row(id); return false; },
+    };
   const nodes = ctBuildNodes(root, src);
   const n = nodes.length;
   const names: string[] = new Array(n);
@@ -107,26 +118,47 @@ export function setClassTreeQuery(data: ClassTreeData, query: string): void {
 }
 
 const _partsCache = new Map<string, number[]>();
+const PARTS_MAX = 12000;
+function ctKeepParts(key: string, parts: number[]): void {
+  if (SMALL_FIX.R1187K !== 0 && _partsCache.size >= PARTS_MAX) {
+    let drop = _partsCache.size - (PARTS_MAX >> 1);
+    for (const k of _partsCache.keys()) { if (drop-- <= 0) break; _partsCache.delete(k); }
+  }
+  _partsCache.set(key, parts);
+}
 
 export const CT_BIG_TREE = 700;
 export const CT_PARTS_NOW = 60;
 export interface CtPartsPending {
-  keys: string[]; cfgs: TankConfig[]; overrides: (string | undefined)[]; layerTeams: (string | undefined)[]; seen: Set<string>; dark: boolean; next: number;
+  keys: string[]; cfgs: (TankConfig | null)[]; overrides: (string | undefined)[]; layerTeams: (string | undefined)[];
+  items: (LibraryItem | null)[]; ids: string[]; colourIndexOf: ((id: string, keepOwn: boolean | undefined) => number) | null;
+  seen: Set<string>; dark: boolean; next: number;
 }
 export function ctNewPartsPending(): CtPartsPending {
-  return { keys: [], cfgs: [], overrides: [], layerTeams: [], seen: new Set<string>(), dark: false, next: 0 };
+  return { keys: [], cfgs: [], overrides: [], layerTeams: [], items: [], ids: [], colourIndexOf: null, seen: new Set<string>(), dark: false, next: 0 };
 }
 function _clearPending(p: CtPartsPending): void {
-  p.keys.length = 0; p.cfgs.length = 0; p.overrides.length = 0; p.layerTeams.length = 0; p.seen.clear(); p.next = 0;
+  p.keys.length = 0; p.cfgs.length = 0; p.overrides.length = 0; p.layerTeams.length = 0; p.items.length = 0; p.ids.length = 0; p.seen.clear(); p.next = 0;
+}
+function ctPartsKey(id: string, th: number, override: string | undefined, layerTeam: string | undefined, cfg: TankConfig): string {
+  return id + '|' + th + '|' + (override ?? '') + '|' + (layerTeam ?? '') + ctSolidKey(cfg.bodyLayers);
 }
 export function ctBuildPendingParts(p: CtPartsPending, budgetMs: number, now: () => number): boolean {
   const t0 = now();
   while (p.next < p.keys.length) {
     const i = p.next++;
-    if (!_partsCache.has(p.keys[i])) {
+    let cfg = p.cfgs[i], key = p.keys[i], override = p.overrides[i], layerTeam = p.layerTeams[i];
+    if (cfg === null) {
+      const id = p.ids[i], pick = p.colourIndexOf!;
+      cfg = (p.items[i] as LibraryItem).fileData.data as TankConfig;
+      override = teamOverrideColor(pick(id, cfg.keepOwnColor), p.dark);
+      layerTeam = override === undefined && anyForcedTeamLayer(cfg.bodyLayers) ? teamOverrideColor(pick(id, false), p.dark) : undefined;
+      key = ctPartsKey(id, p.dark ? 1 : 0, override, layerTeam, cfg);
+    }
+    if (!_partsCache.has(key)) {
       const parts: number[] = [];
-      ctIconParts(p.cfgs[i], p.dark, p.overrides[i], parts, p.layerTeams[i]);
-      _partsCache.set(p.keys[i], parts);
+      ctIconParts(cfg, p.dark, override, parts, layerTeam);
+      ctKeepParts(key, parts);
     }
     if (now() - t0 >= budgetMs) break;
   }
@@ -142,20 +174,29 @@ export function buildClassTreeScene(data: ClassTreeData, tankMap: Map<string, Li
   if (pending) {
     _clearPending(pending);
     pending.dark = dark;
-    if (n > CT_BIG_TREE) {
-      for (let t = 0; t < n; t++) {
-        const id = data.nodes[lay.tileNode[t]].id;
-        const item = tankMap.get(id);
-        if (!item) continue;
-        const cfg = item.fileData.data as TankConfig;
-        const override = teamOverrideColor(colourIndexOf(id, cfg.keepOwnColor), dark);
-        const layerTeam = override === undefined && anyForcedTeamLayer(cfg.bodyLayers) ? teamOverrideColor(colourIndexOf(id, false), dark) : undefined; const key = id + '|' + th + '|' + (override ?? '') + '|' + (layerTeam ?? '') + ctSolidKey(cfg.bodyLayers);
-        if (_partsCache.has(key) || pending.seen.has(key)) continue;
-        pending.seen.add(key); pending.keys.push(key); pending.cfgs.push(cfg); pending.overrides.push(override); pending.layerTeams.push(layerTeam);
+    pending.colourIndexOf = colourIndexOf;
+    const big = n > CT_BIG_TREE;
+    for (let t = 0; t < n; t++) {
+      const id = data.nodes[lay.tileNode[t]].id;
+      const item = tankMap.get(id);
+      if (!item) continue;
+      if (packRowUnbuilt(item)) {
+        const seenKey = '\u0000' + id;
+        if (pending.seen.has(seenKey)) continue;
+        pending.seen.add(seenKey); pending.keys.push(''); pending.cfgs.push(null); pending.overrides.push(undefined); pending.layerTeams.push(undefined);
+        pending.items.push(item); pending.ids.push(id);
+        continue;
       }
-      slice = pending.keys.length > CT_PARTS_NOW;
-      if (!slice) _clearPending(pending);
+      if (!big) continue;
+      const cfg = item.fileData.data as TankConfig;
+      const override = teamOverrideColor(colourIndexOf(id, cfg.keepOwnColor), dark);
+      const layerTeam = override === undefined && anyForcedTeamLayer(cfg.bodyLayers) ? teamOverrideColor(colourIndexOf(id, false), dark) : undefined; const key = ctPartsKey(id, th, override, layerTeam, cfg);
+      if (_partsCache.has(key) || pending.seen.has(key)) continue;
+      pending.seen.add(key); pending.keys.push(key); pending.cfgs.push(cfg); pending.overrides.push(override); pending.layerTeams.push(layerTeam);
+      pending.items.push(null); pending.ids.push(id);
     }
+    slice = pending.keys.length > CT_PARTS_NOW;
+    if (!slice) _clearPending(pending);
   }
   const tileTop: number[] = new Array(n * 3);
   const tileBand: number[] = new Array(n * 3);
@@ -171,15 +212,19 @@ export function buildClassTreeScene(data: ClassTreeData, tankMap: Map<string, Li
     const item = tankMap.get(id);
     tileName[t] = data.names[node];
     if (!item) { tileParts[t] = null; continue; }
+    if (slice && packRowUnbuilt(item)) { tileParts[t] = null; continue; }
     const cfg = item.fileData.data as TankConfig;
     const override = teamOverrideColor(colourIndexOf(id, cfg.keepOwnColor), dark);
-    const layerTeam = override === undefined && anyForcedTeamLayer(cfg.bodyLayers) ? teamOverrideColor(colourIndexOf(id, false), dark) : undefined; const key = id + '|' + th + '|' + (override ?? '') + '|' + (layerTeam ?? '') + ctSolidKey(cfg.bodyLayers);
+    const layerTeam = override === undefined && anyForcedTeamLayer(cfg.bodyLayers) ? teamOverrideColor(colourIndexOf(id, false), dark) : undefined; const key = ctPartsKey(id, th, override, layerTeam, cfg);
     let parts = _partsCache.get(key);
     if (!parts) {
-      if (slice) { tileParts[t] = null; continue; }
+      if (slice) {
+        if (pending && !pending.seen.has(key)) { pending.seen.add(key); pending.keys.push(key); pending.cfgs.push(cfg); pending.overrides.push(override); pending.layerTeams.push(layerTeam); pending.items.push(null); pending.ids.push(id); }
+        tileParts[t] = null; continue;
+      }
       parts = [];
       ctIconParts(cfg, dark, override, parts, layerTeam);
-      _partsCache.set(key, parts);
+      ctKeepParts(key, parts);
     }
     tileParts[t] = parts;
   }
@@ -197,22 +242,106 @@ interface TreeInput {
   dCx: number; dCy: number; dP: number; dW: number; dH: number;
   dark: boolean; cTest: boolean; cMode: string; cTeam: number; cCrown: boolean;
   shiftX: number; shiftY: number;
+  hx: number; hy: number; hIn: boolean;
+  rL: number; rT: number; rW: number; rH: number;
+}
+
+const _slideTile = new Int32Array(CT_SLIDES).fill(-1);
+const _slideRec: TextSlide[] = Array.from({ length: CT_SLIDES }, () => newTextSlide());
+const _slideBuf = new Float32Array(4 * CT_SLIDES).fill(1e9);
+let _hovTile = -1;
+let _hovLay: CtLayout | null = null;
+const _hovCells = new Map<number, number>();
+
+function _slideFree(i: number): void {
+  _slideTile[i] = -1; slideRest(_slideRec[i]);
+  _slideBuf[i * 4] = 1e9; _slideBuf[i * 4 + 1] = 1e9; _slideBuf[i * 4 + 2] = 0;
+}
+function _slideOf(t: number): number {
+  if (t < 0) return -1;
+  for (let i = 0; i < CT_SLIDES; i++) if (_slideTile[i] === t) return i;
+  return -1;
+}
+function _slideTake(t: number, lay: CtLayout): number {
+  for (let i = 0; i < CT_SLIDES; i++) {
+    if (_slideTile[i] >= 0) continue;
+    _slideTile[i] = t; slideRest(_slideRec[i]);
+    _slideBuf[i * 4] = (lay.tileCol[t] + 0.5) * CT_CELL; _slideBuf[i * 4 + 1] = (lay.tileRow[t] + 0.5) * CT_CELL; _slideBuf[i * 4 + 2] = 0;
+    return i;
+  }
+  return -1;
+}
+function _slidesStep(st: TreeInput, data: ClassTreeData, glr: ClassTreeGL, aCss: number, dev: number, nameT: number, now: number): boolean {
+  const lay = data.lay;
+  let moved = false;
+  if (lay !== _hovLay) {
+    _hovLay = lay; _hovCells.clear();
+    for (let t = 0; t < lay.tileCol.length; t++) _hovCells.set(lay.tileCol[t] * 65536 + lay.tileRow[t], t);
+    for (let i = 0; i < CT_SLIDES; i++) if (_slideTile[i] >= 0) { _slideFree(i); moved = true; }
+    _hovTile = -1;
+  }
+  let hov = -1, over = 0;
+  const at = glr.atlas;
+  const fontNow = ctNameFontPx(aCss, nameT) * dev;
+  const scale = fontNow > 0 && at.fontPx > 0 ? fontNow / at.fontPx : 0;
+  if (st.hIn && !st.isDragging && scale > 0 && aCss > 0 && st.rW > 0 && st.rH > 0) {
+    const lx = (st.hx - st.rL) * st.cssW / st.rW, ly = (st.hy - st.rT) * st.cssH / st.rH;
+    const u = (lx - st.cssW / 2) / aCss + _view.cx, v = (ly - st.cssH / 2) / aCss + _view.cy;
+    const col = Math.floor(u / CT_CELL), row = Math.floor(v / CT_CELL);
+    const fx = u - col * CT_CELL, fy = v - row * CT_CELL;
+    if (col >= 0 && row >= 0 && row < 65536 && fx >= CT_TILE_INSET && fx <= CT_TILE_INSET + CT_TILE && fy >= CT_TILE_INSET && fy <= CT_TILE_INSET + CT_TILE) {
+      const t = _hovCells.get(col * 65536 + row);
+      const cell = t === undefined ? undefined : at.cells.get(data.names[lay.tileNode[t]]);
+      if (t !== undefined && cell) {
+        over = ctLabelOver(cell.w, scale, (CT_TILE / 2 - CT_NAME_PAD) * aCss * dev);
+        if (over > 1) hov = t;
+      }
+    }
+  }
+  if (hov !== _hovTile) {
+    const was = _slideOf(_hovTile);
+    if (was >= 0) slideLeave(_slideRec[was], dev, now);
+    if (hov >= 0) {
+      let s = _slideOf(hov);
+      if (s < 0) s = _slideTake(hov, lay);
+      if (s >= 0) slideHover(_slideRec[s], over, dev, now);
+    }
+    _hovTile = hov;
+  }
+  for (let i = 0; i < CT_SLIDES; i++) {
+    if (_slideTile[i] < 0) continue;
+    const r = _slideRec[i];
+    if (slideStep(r, now)) { moved = true; _slideBuf[i * 4 + 2] = r.x; }
+    if (!r.on && r.x <= 0 && _slideTile[i] !== _hovTile) { _slideFree(i); moved = true; }
+  }
+  return moved;
 }
 
 const _frame: CtFrame = { cx: 0, cy: 0, a: 0, w: 0, h: 0, px: 0, py: 0, icon: 0, nameMid: 0, nameScale: 0, snap: false,
+  nameWin: 0, nameFade: 0, slides: _slideBuf,
   ink: _BORDER01[0], strokeBlend: CT_STROKE_BLEND_LIGHT, line: _LINE[0] };
 
 let _pendingNames: Set<string> | null = null;
+let _treeNames: Set<string> | null = null;
+function treeNamesFirst(also: Iterable<string>): string[] {
+  const out: string[] = _treeNames ? [..._treeNames] : [];
+  for (const n of also) if (!_treeNames || !_treeNames.has(n)) out.push(n);
+  return out;
+}
 const _partsPending: CtPartsPending = ctNewPartsPending();
 const _nowMs = (): number => performance.now();
+
+const _ctNoBox: { readonly current: HTMLElement | null } = { current: null };
 
 const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
   keepStyle('k-ct-search', CT_SEARCH_CSS);
   const rootRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  useBlurOnUnmount(SMALL_FIX.R1195F !== 0 ? rootRef : _ctNoBox);
   const inputRef = useRef<HTMLInputElement>(null);
   const [darkUi, setDarkUi] = useState(isGameDark);
   const [barScale, setBarScale] = useState(getNewArrasHudScale);
+  const [realmVer, setRealmVer] = useState(0);
   const stateRef = useRef<TreeInput>({
     cssW: 0, cssH: 0,
     isDragging: false,
@@ -223,6 +352,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     dCx: NaN, dCy: NaN, dP: NaN, dW: 0, dH: 0,
     dark: isGameDark(), cTest: false, cMode: '', cTeam: -1, cCrown: false,
     shiftX: 0, shiftY: 0,
+    hx: 0, hy: 0, hIn: false, rL: 0, rT: 0, rW: 0, rH: 0,
   });
 
   const tankMapRef = useRef<Map<string, LibraryItem>>(new Map());
@@ -237,7 +367,11 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     tankMapRef.current = map;
 
     const root = getTreeRoot(logic.state.currentTankFileName || DEFAULT_TREE_ROOT);
-    const data = buildClassTreeData(root, map);
+    const wl = new Set<string>(), wr = new Set<string>();
+    const want: CtWant | null = SMALL_FIX.R1187W !== 0 && logic.state.isTestMode ? { list: k => { wl.add(k); }, row: k => { wr.add(k); } } : null;
+    const data = buildClassTreeData(root, map, logic.state.currentTankFileName || '', want);
+    if (wl.size + wr.size > 0) realmPageWant('tree', [...wl], treeOwnGroups, [...wr], () => setRealmVer(v => v + 1));
+    else realmPageDrop('tree');
     ctOnOpen(_view, root, data.full);
     if (_view.query !== '') setClassTreeQuery(data, _view.query);
     ctClampCentre(_view, data.lay);
@@ -249,8 +383,9 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     const names = new Set<string>();
     for (let i = 0; i < data.names.length; i++) if (data.names[i] !== '') names.add(data.names[i]);
     _pendingNames = names;
-  }, [logic.state.tankLibrary, logic.state.currentTankFileName, logic.state.gameModeConfig.mode]);
-
+    _treeNames = names;
+  }, [logic.state.tankLibrary, logic.state.currentTankFileName, logic.state.gameModeConfig.mode, realmVer]);
+  useEffect(() => () => realmPageDrop('tree'), []);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -264,6 +399,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       const cv = glr.canvas, dpr = getEffectiveDPR();
       if (root.offsetWidth <= 0) return;
       const b = root.getBoundingClientRect();
+      st.rL = b.left; st.rT = b.top; st.rW = b.width; st.rH = b.height;
       const d = window.devicePixelRatio || 1;
       const x0 = b.left * d, y0 = b.top * d;
       st.shiftX = (Math.round(x0) - x0) / dpr;
@@ -352,13 +488,13 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       const ink = _BORDER_CSS[dark ? 1 : 0];
       const at = glr.atlas;
       if (at.fontPx !== atlasFont || at.strokePx !== atlasStroke || at.ink !== ink) {
-        at.reset(atlasFont, atlasStroke, ink, _pendingNames ? [..._pendingNames] : SMALL_FIX.G984 !== 0 ? at.allNames() : [...at.cells.keys()]);
+        at.reset(atlasFont, atlasStroke, ink, _pendingNames ? [..._pendingNames] : SMALL_FIX.G984 !== 0 ? (SMALL_FIX.R1187T !== 0 ? treeNamesFirst(at.allNames()) : at.allNames()) : [...at.cells.keys()]);
         at.askFontFor(fonts ?? null);
         _pendingNames = null;
       } else if (_pendingNames) {
         let missing = false;
         for (const nm of _pendingNames) if (!at.cells.has(nm)) { missing = true; break; }
-        if (missing) { at.reset(atlasFont, atlasStroke, ink, [...at.cells.keys(), ..._pendingNames]); at.askFontFor(fonts ?? null); }
+        if (missing) { at.reset(atlasFont, atlasStroke, ink, SMALL_FIX.R1187T !== 0 ? [..._pendingNames, ...at.cells.keys()] : [...at.cells.keys(), ..._pendingNames]); at.askFontFor(fonts ?? null); }
         _pendingNames = null;
       }
       const nameT = ctNameT(V.p);
@@ -368,6 +504,8 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       }
       if (glr.syncNames() && nameT > 0) st.dirty = true;
       if (glr.takeRestored()) st.dirty = true;
+      if (SMALL_FIX.R1187N !== 0 && _slidesStep(st, data, glr, aCss, dev, nameT, ts)) st.dirty = true;
+
       const cw = glr.canvas.width, ch = glr.canvas.height;
       if (!st.dirty && V.cx === st.dCx && V.cy === st.dCy && V.p === st.dP && cw === st.dW && ch === st.dH) return;
       st.dirty = false;
@@ -383,6 +521,8 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       f.nameScale = fontNow > 0 && at.fontPx > 0 ? fontNow / at.fontPx : 0;
       f.snap = Math.abs(f.nameScale - 1) < 1e-6;
       f.nameMid = CT_TILE_INSET + ctNameMidUnits(nameT) - CT_CELL / 2;
+      f.nameWin = SMALL_FIX.R1187N !== 0 ? (CT_TILE / 2 - CT_NAME_PAD) * f.a : 0;
+      f.nameFade = FADE_EM * fontNow;
       const th = dark ? 1 : 0;
       f.ink = _BORDER01[th];
       f.strokeBlend = borderBlendFor(dark);
@@ -435,6 +575,9 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
 
     const onMouseMove = (e: MouseEvent) => {
       const st = stateRef.current;
+      st.hx = e.clientX; st.hy = e.clientY;
+      const tg = e.target as Node | null;
+      st.hIn = tg !== null && root.contains(tg) && !(barRef.current !== null && barRef.current.contains(tg));
       if (!st.isDragging) return;
       toLocal(e);
       ctDrag(_view, _lx - st.lastX, _ly - st.lastY, aNow());
@@ -479,6 +622,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     const onDragRelease = () => {
       const st = stateRef.current;
       st.isDragging = false;
+      st.hIn = false;
       st.panX = 0;
       st.panY = 0;
     };
@@ -538,6 +682,8 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     root.addEventListener('touchcancel', onTouchEnd, { passive: false });
     root.addEventListener('wheel', onWheel, { passive: false });
     root.addEventListener('mousedown', onMouseDown);
+    const onLeave = () => { stateRef.current.hIn = false; };
+    root.addEventListener('mouseleave', onLeave);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('blur', onDragRelease);
@@ -549,6 +695,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       root.removeEventListener('touchcancel', onTouchEnd);
       root.removeEventListener('wheel', onWheel);
       root.removeEventListener('mousedown', onMouseDown);
+      root.removeEventListener('mouseleave', onLeave);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('blur', onDragRelease);

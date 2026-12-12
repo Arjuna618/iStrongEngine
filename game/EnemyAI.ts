@@ -1771,6 +1771,7 @@ export function determineAIStateInto(
   playerSafeFromMe: boolean = false,
   apart: AreaApartFn = null,
   spare: SpareFn = null,
+  noFlee: boolean = false,
 ): AIStateResult {
   if (SMALL_FIX.CC027 !== 0) _resetKnownScan();
   const isPlayerCurrentTarget = enemy.currentTargetType === 'player';
@@ -1937,7 +1938,7 @@ export function determineAIStateInto(
     if (_fearResult.trigger && _frCd) {
       _aiStateResult.rearmHeld = true;
       _frRefusedPlayer = true;
-    } else if (_fearResult.trigger && !(enemy.chargeAI === true && AI_CONSTANTS.CHARGE_AI !== 0) && !btNoFear(enemy) && !enemy.hf.rmNoFear) {
+    } else if (_fearResult.trigger && !noFlee && !(enemy.chargeAI === true && AI_CONSTANTS.CHARGE_AI !== 0) && !btNoFear(enemy) && !enemy.hf.rmNoFear) {
       enemy.fear.isFleeing = true;
       enemy.fear.fleeTarget = playerPos!.copy();
       enemy.fear.fleeStartTime = gameNow;
@@ -1985,7 +1986,7 @@ export function determineAIStateInto(
     const _ffEngaged = enemy.aiState === 'attacking' || enemy.aiState === 'following';
     const _ffSide = (AI_CONSTANTS.TM_ALLIN !== 0 && enemy._thId !== '' && gameNow < enemy._thUntil) ||
       (AI_CONSTANTS.HF_CORNERED !== 0 && enemy.hf.cnId !== '' && gameNow < enemy.hf.cnUntil) ||
-      (AI_CONSTANTS.HF_DREADBOLD !== 0 && enemy.hf.dbBold);
+      (AI_CONSTANTS.HF_DREADBOLD !== 0 && enemy.hf.dbBold) || noFlee;
     if (shouldAttackPlayer && !_ffSide &&
         !(_ffEngaged && enemy.currentTargetType === 'player')) {
       const _ffPTier = powerCeiling > 0 ? tierOfLevel(playerLevel, powerCeiling) : -1;

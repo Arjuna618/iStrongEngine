@@ -483,10 +483,18 @@ const TOKEN_WORDS: Record<string, string> = { wave: 'Wave', seconds: 'Seconds', 
 export const TextWords: React.FC<{ value: string; tokens: readonly string[]; onChange: (v: string) => void; max?: number; multi?: boolean; ctx?: EvCtx }> = ({ value, tokens, onChange, max, ctx }) => {
   const shown = ctx ? tokensToNames(value, namesOf(ctx.doc, ctx.zones)) : value;
   const write = (v: string) => onChange(ctx ? tokensToIds(v, ctx.doc, value) : v);
+  const tagMenu = useDropMenu({ estimatedHeight: 240, estimatedWidth: 240 });
+  const tags = SMALL_FIX.R1179N !== 0 && ctx && tokens.includes('name') ? choicesOf('tag', ctx) : [];
+  const tagWord = tags.length === 0 ? null : (<>   { }
+    <button ref={tagMenu.triggerRef as React.Ref<HTMLButtonElement>} type="button" className="k-ev-token" title="Put the names of the tanks that carry a tag in the line" aria-expanded={menuOpen(tagMenu)} onClick={e => tagMenu.toggle(e.currentTarget.getBoundingClientRect())}>Names Of A Tag</button>
+    <DropMenu menu={tagMenu} className="k-menu k-ev-pop popup-scrollbar" label="Names Of A Tag">
+      {tags.map(t => <button key={t.id} type="button" role="menuitem" className="k-menu-item" onClick={() => { tagMenu.close(); onChange(`${value}{name:${t.id}}`); }}>{t.name}</button>)}
+    </DropMenu>
+  </>);
   return (
     <div className="k-ev-text">
       <TextField value={shown} maxLength={max} onChange={write} />
-      {tokens.length > 0 && <div className="k-ev-tokens">{tokens.map(t => <button key={t} type="button" className="k-ev-token" title={`Put the ${TOKEN_WORDS[t] ?? t} in the line`} onClick={() => onChange(`${value}{${t}}`)}>{TOKEN_WORDS[t] ?? t}</button>)}</div>} { }
+      {tokens.length > 0 && <div className="k-ev-tokens">{tokens.map(t => <button key={t} type="button" className="k-ev-token" title={`Put the ${TOKEN_WORDS[t] ?? t} in the line`} onClick={() => onChange(`${value}{${t}}`)}>{TOKEN_WORDS[t] ?? t}</button>)}{tagWord}</div>} { }
     </div>
   );
 };

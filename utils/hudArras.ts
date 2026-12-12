@@ -174,6 +174,18 @@ export const HUD_UP_NAME_DX = -4;
 export const HUD_UP_KEY_RIGHT = 4;
 export const HUD_UP_TEXT_BOTTOM = 5;
 export const HUD_UP_KEYS: readonly string[] = ['Y', 'U', 'I', 'H', 'J', 'K'];
+export const HUD_UP_NAME_PAD = 4;
+export const HUD_UP_NAME_GAP = 2;
+export function hudUpNameFit(w: number, keyW: number, out: number[]): void {
+  const l = HUD_UP_NAME_PAD;
+  const r = keyW > 0 ? HUD_UP_TILE - HUD_UP_KEY_RIGHT - keyW - HUD_UP_NAME_GAP : HUD_UP_TILE - HUD_UP_NAME_PAD;
+  let x = HUD_UP_TILE / 2 + (keyW > 0 ? HUD_UP_NAME_DX : 0) - w / 2;
+  let over = 0;
+  if (w > r - l) { x = l; over = w - (r - l); }
+  else if (x < l) x = l;
+  else if (x + w > r) x = r - w;
+  out[0] = l; out[1] = r; out[2] = x; out[3] = over;
+}
 export const HUD_DU_TEXT = "Don't Upgrade";
 export const HUD_DU_W = 100;
 export const HUD_DU_H = 20;
@@ -638,6 +650,23 @@ export function hudMsgShapeKillLine(name: string): string {
 export function hudMsgDeathLine(ownName: string, tool: string): string {
   if (ownName !== '') return tool !== '' ? `${ownName} killed you with ${hudMsgWithArticle(tool)}.` : `${ownName} killed you.`;
   return tool !== '' ? `You have been killed by ${hudMsgWithArticle(tool)}.` : '';
+}
+
+export function hudMsgDeathListLine(names: readonly string[], tools: readonly string[], counts: readonly number[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < tools.length; i++) parts.push(counts[i] === 1 ? hudMsgWithArticle(tools[i]) : `${counts[i]} ${tools[i]}s`);
+  const what = _msgListJoin(parts);
+  if (names.length > 0) {
+    const who: string[] = [];
+    for (let i = 0; i < names.length; i++) who.push(i > 0 && names[i] === 'An unnamed player' ? 'an unnamed player' : names[i]);
+    return what !== '' ? `${_msgListJoin(who)} killed you with ${what}.` : `${_msgListJoin(who)} killed you.`;
+  }
+  return what !== '' ? `You have been killed by ${what}.` : '';
+}
+function _msgListJoin(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (parts.length === 2) return parts[0] + ' and ' + parts[1];
+  return parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1];
 }
 
 export const HUD_MSG_ALWAYS_INVISIBLE = 'You are always invisible.';

@@ -4,6 +4,7 @@ import { CM, cmBorderRgb, CM_BORDER_BLEND_LIGHT, CM_BORDER_BLEND_DARK } from './
 export const CT_CELL = 115;
 export const CT_TILE = 100;
 export const CT_TILE_INSET = 7.5;
+export const CT_NAME_PAD = 4;
 export const CT_P_DEFAULT = 46;
 export const CT_P_MIN = 23;
 export const CT_P_MAX = 115;

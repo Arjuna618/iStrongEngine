@@ -23,6 +23,7 @@ import { cleanMapPool } from '../mapPool';
 import { cleanTeamRules, cleanSquads } from '../teamRules';
 import { cutName } from './hubNaming';
 import { MODE_WORLDS, isWorldId } from '../modeWorlds';
+import { cleanTankPack, cleanTierLevels } from '../istrongModeWords';
 
 export type SectionId = 'canvas' | 'world' | 'mode' | 'enemies' | 'library' | 'editor' | 'panels';
 export const SECTION_IDS: readonly SectionId[] = ['canvas', 'world', 'mode', 'enemies', 'library', 'editor', 'panels'];
@@ -345,6 +346,8 @@ function modeLimits(m: Record<string, unknown>, fresh: Record<string, unknown>):
     limitNum(g, 'startingScore', 0, STARTING_SCORE_MAX, true);
     if (g.growthModel !== undefined && g.growthModel !== 'simple' && g.growthModel !== 'rules') delete g.growthModel;
     if (g.growthRules !== undefined) { const r = clampGrowthRules(g.growthRules); if (r) g.growthRules = r; else delete g.growthRules; }
+    if (g.tankPack !== undefined) { const p = cleanTankPack(g.tankPack); if (p) g.tankPack = p; else delete g.tankPack; }
+    if (g.tierLevels !== undefined) { const t = cleanTierLevels(g.tierLevels); if (t) g.tierLevels = t; else delete g.tierLevels; }
     if (isObj(g.teamEnemyConfig)) for (const k of ['team1', 'team2', 'team3', 'team4', 'ffa']) limitNum(g.teamEnemyConfig, k, 0, MAX_ARENA_TANKS, true);
   }
   const tb = m.teamBotSettings;

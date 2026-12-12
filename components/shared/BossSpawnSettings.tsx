@@ -17,7 +17,8 @@ import type { GameLogic } from '../../game/GameLogic';
 import { ContentLibraryButton } from '../library/ContentLibraryButton';
 import { SliderRow, ToggleItem } from './mapDesignerControls';
 import { Reveal, MotionList, MotionRow } from '../kit/Collapse';
-import { IconButton, Button } from '../kit/kit';
+import { IconButton, Button, FieldRow, Segmented } from '../kit/kit';
+import { ISTRONG_BOSS_CATEGORIES, ISTRONG_GAR_CATEGORIES } from '../../game/istrong/bossPick';
 import { useEscapeOwner } from './escapeStack';
 import { BossTanksPopup } from '../BossTanksPopup';
 import { shownNameOfWord } from '../../game/tankByName';
@@ -27,6 +28,7 @@ import {
   bossInitialDelay, bossSpawnCooldown, bossesCanGrow, bossesUsePortals, bossGroupsOf,
   bossGroupEligible, defaultBossGroups, copyBossGroup,
   bossGroupChances, bossGroupsWithChance, bossStrengthEveryWay,
+  istrongCategoriesOf,
 } from '../../game/BossSpawn';
 import { bossShares } from '../../game/statShares';
 import { StatSharesRow } from './StatShares';
@@ -44,6 +46,57 @@ function withGroup(groups: readonly BossGroupConfig[], index: number, patch: Par
   const next = groups.map(copyBossGroup);
   if (next[index]) next[index] = { ...next[index], ...patch };
   return next;
+}
+
+type BossCat = { id: string; weight: number };
+const BOSS_PACK_OPTIONS: { value: 'arras' | 'istrong'; label: string }[] = [{ value: 'arras', label: 'Arras' }, { value: 'istrong', label: 'iStrong' }];
+function bossCatsOf(config: MapConfig): BossCat[] {
+  const list = config.bossCategories;
+  if (Array.isArray(list) && list.length > 0) return list.map(c => ({ id: c.id, weight: c.weight }));
+  return ISTRONG_BOSS_CATEGORIES.map(k => ({ id: k.id, weight: 1 }));
+}
+function bossCatChances(cats: readonly BossCat[]): number[] {
+  const w = ISTRONG_BOSS_CATEGORIES.map(k => { const c = cats.find(x => x.id === k.id); return c && c.weight > 0 ? c.weight : 0; });
+  const out = w.map(() => 0);
+  let total = 0;
+  for (const x of w) total += x;
+  if (!(total > 0)) return out;
+  const live: number[] = [], frac: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < w.length; i++) {
+    if (!(w[i] > 0)) continue;
+    const exact = (w[i] / total) * 100;
+    out[i] = Math.floor(exact);
+    frac[i] = exact - out[i];
+    sum += out[i];
+    live.push(i);
+  }
+  live.sort((a, b) => (frac[b] - frac[a]) || (a - b));
+  for (let k = 0; k < 100 - sum && k < live.length; k++) out[live[k]]++;
+  return out;
+}
+function bossCatsWithChance(cats: readonly BossCat[], id: string, pct: number): BossCat[] {
+  const out = cats.map(c => ({ id: c.id, weight: c.weight }));
+  const me = out.find(c => c.id === id);
+  if (!me) return out;
+  const p = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
+  let others = 0, count = 0;
+  for (const c of out) if (c !== me) { others += Math.max(0, c.weight); count++; }
+  me.weight = Math.round(p * 1000) / 1000;
+  if (count === 0) return out;
+  const rest = 100 - p;
+  for (const c of out) if (c !== me) c.weight = Math.round((others > 0 ? (rest * Math.max(0, c.weight)) / others : rest / count) * 1000) / 1000;
+  return out;
+}
+function bossCatsWithOn(cats: readonly BossCat[], id: string, on: boolean): BossCat[] {
+  if (!on) return cats.filter(c => c.id !== id).map(c => ({ id: c.id, weight: c.weight }));
+  if (cats.some(c => c.id === id)) return cats.map(c => ({ id: c.id, weight: c.weight }));
+  let total = 0;
+  for (const c of cats) total += Math.max(0, c.weight);
+  const w = cats.length > 0 && total > 0 ? Math.round((total / cats.length) * 1000) / 1000 : 1;
+  const next = [...cats.map(c => ({ id: c.id, weight: c.weight })), { id, weight: w }];
+  const order = (x: string) => ISTRONG_BOSS_CATEGORIES.findIndex(k => k.id === x);
+  return next.sort((a, b) => order(a.id) - order(b.id));
 }
 
 function durationLabel(ms: number): string {
@@ -180,6 +233,16 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
   const enabled = config.enableBossSpawns === true;
   const groups = bossGroupsOf(config);
   const canGrow = bossesCanGrow(config);
+  const istrong = config.bossPack === 'istrong';
+  const cats = bossCatsOf(config);
+  const catChances = bossCatChances(cats);
+  const catsOn = ISTRONG_BOSS_CATEGORIES.filter(k => cats.some(c => c.id === k.id)).length;
+  const pickPack = (v: 'arras' | 'istrong') => {
+    if (v !== 'istrong') { updateConfig({ bossPack: undefined }); return; }
+    if (Array.isArray(config.bossCategories) && config.bossCategories.length > 0) { updateConfig({ bossPack: 'istrong' }); return; }
+    const ofGroups = istrongCategoriesOf(groups);
+    updateConfig({ bossPack: 'istrong', bossCategories: ofGroups.length > 0 ? ofGroups : ISTRONG_GAR_CATEGORIES.map(c => ({ id: c.id, weight: c.weight })) });
+  };
 
   const anyEligible = useMemo(() => groups.some(g => bossGroupEligible(g) && (!SMALL_FIX.R803 || !logic || logic.bossGroupBuildable(g))), [groups, logic, tankLibrary]);
   const keysRef = useRef<number[]>([]);
@@ -244,6 +307,40 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
           />
 
 
+          <FieldRow label="Boss Pack" help="Which bosses come. Arras: the bosses of the groups below, picked by name. iStrong: a random boss of the iStrong pack, of a category you pick, at a random tier from its real boss tier up, never a sentry.">
+            <Segmented value={istrong ? 'istrong' : 'arras'} onChange={pickPack} options={BOSS_PACK_OPTIONS} />
+          </FieldRow>
+
+          <Reveal when={istrong}>
+            <div className="space-y-2">
+              <Reveal when={!catChances.some(c => c > 0)}>
+                <p className="text-[11px] text-[var(--text-primary)] font-medium py-1">
+                  No boss can spawn right now. Give at least one category a chance above 0.
+                </p>
+              </Reveal>
+              {ISTRONG_BOSS_CATEGORIES.map((k, i) => {
+                const on = cats.some(c => c.id === k.id);
+                const last = on && catsOn <= 1;
+                return (
+                  <div key={k.id}>
+                    <ToggleItem label={k.label} checked={on} disabled={last}
+                      why={last ? 'At least one category stays on. To stop the bosses, turn Spawn Bosses off.' : undefined}
+                      onChange={v => updateConfig({ bossCategories: bossCatsWithOn(cats, k.id, v) })}
+                      desc={`The ${k.label} of the iStrong pack. A boss of this category is a random one of them, at a random tier from its real boss tier up, never a sentry.`} />
+                    <Reveal when={on}>
+                      <SliderRow label={`${k.label} Chance`} value={catChances[i]}
+                        onChange={v => updateConfig({ bossCategories: bossCatsWithChance(cats, k.id, v) })}
+                        min={0} max={100} step={1} suffix="%"
+                        tooltip="The chance that a boss is of this category, in percent. All the categories that are on make 100 together, so moving one moves the others. 0 stops this category." />
+                    </Reveal>
+                  </div>
+                );
+              })}
+            </div>
+          </Reveal>
+
+          <Reveal when={!istrong}>
+          <div className="space-y-2">
           <Reveal when={!anyEligible}>
             <p className="text-[11px] text-[var(--text-primary)] font-medium py-1">
               No boss can spawn right now. Add at least one boss to a group and give that
@@ -288,6 +385,8 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
               )}
             </MotionRow>
           )}
+          </div>
+          </Reveal>
 
 
           {strengthRow}

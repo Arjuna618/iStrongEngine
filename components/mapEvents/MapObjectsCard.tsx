@@ -27,6 +27,7 @@ import { Tabs } from '../kit/kit';
 import { toast } from '../ui/Toast';
 import { sameProjectUndo } from '../shared/sameProjectUndo';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { COLOR_FX, COLOR_FX_SHOWN, colorFxOf } from '../../utils/colorFx';
 import { ZONE_MORE_MAX } from '../../game/mapEvents/clamp';
 import { markOfLastEdit, undoMarkedEdit } from '../shared/markedUndo';
 import { ColorMapControl, ColorMapSwitch } from '../shared/ColorMapField';
@@ -107,7 +108,7 @@ const AreaInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; z: PlacedZone; are
   const nameBox = useFocusName(logic, z.id);
   const isBase = zoneBaseTeam(z as unknown as ZoneLike) >= 0;
   const full = !isBase || BASE_AREAS.ON !== 0;
-  const look = { ...customAreaLook(z), colorFree: z.colorFree };
+  const look = { ...customAreaLook(z.colorFx !== undefined ? { ...z, colorFx: undefined } : z), colorFree: z.colorFree };
   const palette = isGameDark() ? TEAM_COLORS_DARK : TEAM_COLORS_LIGHT;
   const put = (patch: Parameters<typeof updateSelectedZoneArea>[1]) => { updateSelectedZoneArea(logic, patch); onUpdate(); };
   const groups = ctx.doc?.areaGroups ?? [];
@@ -147,6 +148,10 @@ const AreaInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; z: PlacedZone; are
         <Group title="Look" foldKey="area-look">
           <ColorMapControl value={look} use={CM_USE.GENERAL} onChange={v => put({ color: v.color, colorMap: v.colorMap, colorFree: v.colorFree })} label="Color" help="The area's color. With Color Map on it is a named color that follows light and dark mode." />
           <ColorMapSwitch value={look} use={CM_USE.GENERAL} compact onChange={v => put({ color: v.color, colorMap: v.colorMap, colorFree: v.colorFree })} />
+          {SMALL_FIX.R1179C !== 0 && <SelectRow label="Color Effect"
+            help="A food shape's rarity look on this area: Shiny and Legendary wear those shapes' colors, Shadow their dark color and more see-through, Rainbow and Trans cycle through their colors in a match. None: the color above."
+            value={z.colorFx ?? ''} onChange={v => put({ colorFx: colorFxOf(v) })}
+            options={[{ value: '', label: 'None' }, ...COLOR_FX.map((f, i) => ({ value: f, label: COLOR_FX_SHOWN[i] }))]} />}
           <SliderRow label="Opacity" value={Math.round(look.opacity * 100)} onChange={v => put({ opacity: v / 100 })} min={0} max={100} step={1} suffix="%" tooltip="How solid the area looks in a match. In the Map Designer an invisible one still shows its outline and its name." />
           <ToggleRow label="Show Name" help="Its name, drawn on the area in a match." checked={z.showName === true} onChange={v => put({ showName: v })} />
           {SMALL_FIX.CR893 !== 0 && <ToggleRow label="Clear Rocks Under It" help="No rock of the map's own rock scatter is placed on this area when the map is built." checked={(z as { clearRocks?: boolean }).clearRocks === true} onChange={v => put({ clearRocks: v || undefined } as Partial<typeof z>)} />}

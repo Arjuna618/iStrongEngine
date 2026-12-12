@@ -4,7 +4,11 @@ import { SHAPE_DEFS_BY_CATEGORY, getUserShapeDefs, getShapeRegistryVersion } fro
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { TURRET_FOLDER_OF } from './turretFolders.generated';
 import { FULL_EVOLUTION_TREE, isMenuTank } from '../../game/evolutionTree';
-import { bookTreeFileKey } from '../../game/bookTrees';
+import { bookTreeFileKey, bookTreeIsIstrong } from '../../game/bookTrees';
+import { ISTRONG_PACK, ISTRONG_PACK_ROWS } from '../../game/istrong/packSwitch';
+const ISTRONG_LIB = ISTRONG_PACK.ON !== 0 && ISTRONG_PACK_ROWS.ON !== 0;
+import { packRowUnbuilt } from '../../game/istrong/packStore';
+import { PACK_TANK_CATEGORY, PACK_BOSS_CATEGORY } from '../../game/istrong/packBuild';
 import { SENTRY_TANK_CONFIGS, SENTINEL_TANK_CONFIGS, SENTRY_ENEMY_CONFIGS } from '../../game/SentryConfigs';
 import { catalogFacts, addDesignOfName, designKindFrom, designOfName, ROUND, FACT, CATALOG_FORMAT, type CatalogFacts, type BuiltCatalog, type DesignKindOf, type DesignOfName } from './catalogCore';
 
@@ -37,13 +41,19 @@ const FIRES_OPTIONS: FilterOption[] = [
 const BARREL_OPTIONS: FilterOption[] = [o('b0', 'None'), o('b1', 'One'), o('b2', 'Two'), o('b3', 'Three or four'), o('b5', 'Five to eight'), o('b9', 'Nine or more')];
 const BODY_OPTIONS: FilterOption[] = [o('s0', 'Circle'), o('s3', 'Triangle'), o('s4', 'Square'), o('s5', 'Pentagon'), o('s6', 'Hexagon'), o('s7', 'More sides'), o('star', 'Star')];
 
-export const TANK_COLLECTIONS: FilterOption[] = SMALL_FIX.R968 !== 0 ? [
+const withIstrong = (l: FilterOption[]): FilterOption[] => {
+  if (!ISTRONG_LIB) return l;
+  const out: FilterOption[] = [];
+  for (const x of l) { out.push(x); if (x.id === 'armsRace') out.push(o('istrongArmsRace', PACK_TANK_CATEGORY)); if (x.id === 'bosses') out.push(o('istrongBosses', PACK_BOSS_CATEGORY)); }
+  return out;
+};
+export const TANK_COLLECTIONS: FilterOption[] = withIstrong(SMALL_FIX.R968 !== 0 ? [
   o('basic', 'Basic'), o('armsRace', 'Arms Race'), o('dreadV1', 'Dreadnoughts V1'), o('dreadV2', 'Dreadnoughts V2'),
   o('bosses', 'Bosses'), o('sentries', 'Sentries'), o('sentinels', 'Sentinels'), o('mapEntities', 'Map Entities'), o('devTanks', 'Dev Tanks'), o('mine', 'My Content'), o('otherCol', 'Other'),
 ] : [
   o('basic', 'Basic'), o('armsRace', 'Arms Race'), o('dreadV1', 'Dreadnoughts V1'), o('dreadV2', 'Dreadnoughts V2'),
   o('bosses', 'Bosses'), o('celestials', 'Celestials'), o('mapEntities', 'Map Entities'), o('devTanks', 'Dev Tanks'), o('mine', 'My Content'), o('otherCol', 'Other'),
-];
+]);
 const BOSS_GROUPS: FilterOption[] = SMALL_FIX.R968 !== 0 ? [
   o('Elites', 'Elites'), o('Mysticals', 'Mysticals'), o('Nesters', 'Nesters'), o('Rogues', 'Rogues'), o('Rammers', 'Rammers'),
   o('Terrestrials', 'Terrestrials'), o('Celestials', 'Celestials'), o('Eternals', 'Eternals'), o('Spawned Entities', 'Spawned'),
@@ -51,7 +61,7 @@ const BOSS_GROUPS: FilterOption[] = SMALL_FIX.R968 !== 0 ? [
   o('Sentries', 'Sentries'), o('Elites', 'Elites'), o('Mysticals', 'Mysticals'), o('Nesters', 'Nesters'), o('Rogues', 'Rogues'),
   o('Rammers', 'Rammers'), o('Terrestrials', 'Terrestrials'), o('Eternals', 'Eternals'), o('Spawned Entities', 'Spawned'),
 ];
-export function filterLayoutWord(kind: LibKind): string { return kind === 'tank' && SMALL_FIX.R968 !== 0 ? 'r968' : ''; }
+export function filterLayoutWord(kind: LibKind): string { return kind === 'tank' ? (SMALL_FIX.R968 !== 0 ? 'r968' : '') + (ISTRONG_LIB ? 'ip' : '') : ''; }
 const MAP_GROUPS: FilterOption[] = [o('Map Entities', 'Entities'), o('Sanctuaries', 'Sanctuaries')];
 
 export const KIND_GROUPS: Record<LibKind, FilterGroup[]> = {
@@ -188,6 +198,7 @@ const COLLECTION_OF_CATEGORY: Record<string, string> = {
   'Map Entities': 'mapEntities', 'Sanctuaries': 'mapEntities',
   'Dev Tanks': 'devTanks',
 };
+if (ISTRONG_LIB) { COLLECTION_OF_CATEGORY[PACK_TANK_CATEGORY] = 'istrongArmsRace'; COLLECTION_OF_CATEGORY[PACK_BOSS_CATEGORY] = 'istrongBosses'; }
 Object.setPrototypeOf(COLLECTION_OF_CATEGORY, null);
 
 export function collectionOfItem(item: { source?: string; fileData: { category?: string; name?: string } } | null | undefined): string | undefined {
@@ -292,6 +303,7 @@ export function treeFacts(): TreeFacts {
   const parents = new Map<string, string[]>();
   const children = new Map<string, string[]>();
   const fileOf = (k: string) => bookTreeFileKey(k) ?? k;
+  const isIs = (k: string) => ISTRONG_PACK.ON !== 0 && bookTreeIsIstrong(k);
   const isChild = new Set<string>();
   for (const parent of Object.keys(FULL_EVOLUTION_TREE)) {
     if (isMenuTank(parent)) continue;
@@ -300,7 +312,7 @@ export function treeFacts(): TreeFacts {
   const setMin = (k: string, t: number) => { const f = fileOf(k); const cur = tier.get(f); if (cur === undefined || t < cur) tier.set(f, t); };
   const link = (m: Map<string, string[]>, a: string, b: string) => { let l = m.get(a); if (!l) { l = []; m.set(a, l); } if (!l.includes(b)) l.push(b); };
   const queue: [string, number][] = [];
-  for (const k of Object.keys(FULL_EVOLUTION_TREE)) if (!isMenuTank(k) && !isChild.has(k)) queue.push([k, 1]);
+  for (const k of Object.keys(FULL_EVOLUTION_TREE)) if (!isMenuTank(k) && !isChild.has(k) && !isIs(k)) queue.push([k, 1]);
   const seenAt = new Map<string, number>();
   for (let qi = 0; qi < queue.length; qi++) {
     const [k, t] = queue[qi];
@@ -317,6 +329,35 @@ export function treeFacts(): TreeFacts {
         link(children, fileOf(k), fileOf(c));
         link(parents, fileOf(c), fileOf(k));
         queue.push([c, Math.max(ct, t + 1)]);
+      }
+    }
+  }
+  if (ISTRONG_PACK.ON !== 0) {
+    const isNew = (k: string) => !isMenuTank(k) && bookTreeFileKey(k) === undefined;
+    const iq: [string, number][] = [];
+    const iChild = new Set<string>();
+    for (const k of Object.keys(FULL_EVOLUTION_TREE)) if (isIs(k)) for (const e of FULL_EVOLUTION_TREE[k]) for (const c of e.upgrades) iChild.add(c);
+    for (const k of Object.keys(FULL_EVOLUTION_TREE)) if (isIs(k) && !iChild.has(k)) iq.push([k, isMenuTank(k) ? 0 : tier.get(fileOf(k)) ?? 1]);
+    const iSeen = new Map<string, number>();
+    for (let qi = 0; qi < iq.length; qi++) {
+      const [k, t] = iq[qi];
+      const prev = iSeen.get(k);
+      if (prev !== undefined && prev <= t) continue;
+      iSeen.set(k, t);
+      if (isNew(k)) setMin(k, t);
+      const entries = FULL_EVOLUTION_TREE[k];
+      if (!entries) continue;
+      for (const e of entries) {
+        const ct = typeof e.layoutTier === 'number' ? e.layoutTier + 1 : t + 1;
+        for (const c of e.upgrades) {
+          if (isMenuTank(c)) {
+            if (isIs(c)) iq.push([c, typeof e.layoutTier === 'number' ? ct : t + 1]);
+            continue;
+          }
+          if (isNew(k)) link(children, fileOf(k), fileOf(c));
+          if (isNew(c) && !isMenuTank(k)) link(parents, fileOf(c), fileOf(k));
+          iq.push([c, typeof e.layoutTier === 'number' ? ct : t + 1]);
+        }
       }
     }
   }
@@ -504,7 +545,7 @@ function* buildCatalogSteps(inp: CatalogInputs): Generator<void, LibCatalog, voi
       add(e);
       if (e.fileKey) byFileKey.set(e.fileKey, e);
       const walk = (ts: any[] | undefined) => { if (!ts) return; for (const t of ts) { const pt = t?.projectileType; const n = pt?.customProjectileDesignName; const d = n ? designOfName(designsByName.get(n), pt.customProjectileDesign) : undefined; if (d) { const k = 'projectile:' + d.id; let l = firedBy.get(k); if (!l) { l = []; firedBy.set(k, l); } if (!l.includes(e.key)) l.push(e.key); } walk(t?.autoSubTurrets); } };
-      walk((f.data as TankConfig)?.turrets);
+      if (!packRowUnbuilt(item)) walk((f.data as TankConfig)?.turrets);
     } else if (f.type === 'TurretPreset') {
       const p = f.data as TurretPreset;
       const c = turretGroupOf(item, cat || p?.category || '');

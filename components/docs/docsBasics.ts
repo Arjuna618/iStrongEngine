@@ -368,7 +368,7 @@ export const DOCS_BASICS: DocCategory = {
         {
           id: 'game-controls',
           title: 'In Game Controls',
-          keywords: ['play', 'move', 'shoot', 'wasd', 'mouse', 'fire', 'keys'],
+          keywords: ['play', 'move', 'shoot', 'wasd', 'mouse', 'fire', 'keys', 'developer menu', 'dev tanks', 'istrong'],
           blocks: [
             { t: 'p', text: 'These controls work while you are playing, in test mode or in a Play menu match.' },
             { t: 'keys', rows: [
@@ -399,12 +399,16 @@ export const DOCS_BASICS: DocCategory = {
               ['Click in the class tree', 'With the class tree open, click any tank in it to become that tank at once. With Debug Mode off a click there does nothing.'],
               ['[ and ]', 'Turn the pages of the readout above the minimap, when you have switched on more debug lines than fit on screen. A line at the bottom tells you which page you are on. If everything already fits, these keys do nothing.'],
             ] },
+            { t: 'p', text: 'The developer menu opens on two folders. The first holds Tanks, Bosses, Dreadnoughts and Dev Tanks. The second, **iStrong**, holds the new tanks and bosses made for this game.' },
             { t: 'kv', title: 'Developer menu pages', rows: [
               ['Tanks', 'Basic, Arms Race, Arena Closer, Map Entities and Motherships. **Basic** is the tree of everyday play. **Arms Race** makes you the Basic of the Arms Race tree, with all of its upgrades.'],
               ['Bosses', 'One page for each boss family: Sentries, Elites, Mysticals, Nesters, Rogues, Rammers, Terrestrials, Celestials and Eternals.'],
               ['Dreadnoughts', '**Old (V1)** is the Dreadnought of the Old Dreadnoughts mode. **New (V2)** is the newer Dreadnought, with a tree of its own.'],
+              ['Dev Tanks', 'Six special tanks: Snwinderguard Direrapchine Gleeguard, The Hand, David, hugs :3, The Amalgamation and The Conglomerate.'],
+              ['iStrong Arms Race', 'In the **iStrong** folder. It makes you the Basic of the iStrong Arms Race tree. It holds every Arms Race tank, and after its own upgrades most tanks also offer new ones made by rules. One part grows one step, every gun of one kind becomes the next gun of its line, the whole tank becomes a stronger version, its traps, drones or minions carry a small turret, its square drones become nested squares, its rounds become a special kind, it gains a part of another tank, or a last tier tank with a flat top grows an auto turret on top. There are more than 100,000 of them, and each one is made the first time you reach it.'],
+              ['iStrong Bosses', 'In the **iStrong** folder. Six families of new bosses: Elites, Mysticals, Nesters, Rogues, Rammers and Celestials. A family starts at its weakest bosses, and each boss leads on to its stronger forms. The Celestials lead on to the eternals, the strongest bosses of all, built like Ragnarok, Kronos and Amun.'],
             ] },
-            { t: 'note', text: 'Many tanks stand in both the Basic tree and the Arms Race tree, for example Twin. It is the same tank in both. Which tree you are in depends on the card you entered by. The Siege modes with Arms Race in their name start you on the Arms Race tree, and **Arms Race Tree** in the Game Mode tool does the same for Custom Rules. Bots stay on the Basic tree.' },
+            { t: 'note', text: 'Many tanks stand in the Basic tree, the Arms Race tree and the iStrong Arms Race tree, for example Twin. It is the same tank in each. Which tree you are in depends on the card you entered by. The Siege modes with Arms Race in their name start you on the Arms Race tree, and **Arms Race Tree** in the Game Mode tool does the same for Custom Rules. Bots stay on the Basic tree.' },
             { t: 'links', ids: ['upgrading-stats', 'tank-evolution', 'game-messages', 'pause-debug-menus', 'phone-controls'] },
           ],
         },

@@ -16,7 +16,7 @@
     "tankMovementSpeed": 2.6407,
     "tankShieldRegen": 3,
     "tankShieldCapacity": 65.5,
-    "fovMultiplier": 1.25,
+    "fovMultiplier": 1.2,
     "turrets": [
       {
         "id": "railgun__g0",

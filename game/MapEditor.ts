@@ -64,6 +64,7 @@ export const MAP_CONFIG_NON_GENERATION_KEYS: readonly string[] = [
   'enableBossSpawns', 'bossInitialDelay', 'bossSpawnCooldown', 'bossGroups', 'bossesCanGrow',
   'bossesUsePortals',
   'bossStrengthEveryWay',
+  'bossPack', 'bossCategories',
   'events',
 ];
 
@@ -72,6 +73,7 @@ export function zoneGenWords(z: PlacedZone): unknown {
   if (MAP_EVENTS.ON === 0) { out.bounce = z.bounce; out.spare = z.spare; }
   if (z.more) out.more = z.more;
   if (z.shape) out.shape = z.shape;
+  if (z.colorFx) out.colorFx = z.colorFx;
   if (z.fill) out.fill = z.fill;
   const doors = (z.behaviors ?? []).filter(b => b.k === 'door');
   if (doors.length > 0) {

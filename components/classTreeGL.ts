@@ -19,6 +19,11 @@ export const CT_PART_DEPTH0 = 0.5;
 export const CT_PART_DEPTH_STEP = 1e-4;
 export function ctPartDepthStep(n: number): number { return n * CT_PART_DEPTH_STEP <= 1.4 ? CT_PART_DEPTH_STEP : 1.4 / n; }
 const LABEL_REACH = 60;
+export const CT_LABEL_MARGIN = 2;
+export const CT_SLIDES = 8;
+export function ctLabelOver(cellW: number, scale: number, winHalf: number): number {
+  return (cellW - 2 * CT_LABEL_MARGIN) * scale - 2 * winHalf;
+}
 
 export interface CtLabelCell { u: number; v: number; uw: number; vh: number; w: number; h: number; }
 
@@ -152,6 +157,7 @@ export interface CtFrame {
   px: number; py: number;
   icon: number;
   nameMid: number; nameScale: number; snap: boolean;
+  nameWin: number; nameFade: number; slides: Float32Array;
   ink: number[]; strokeBlend: number; line: number[];
 }
 
@@ -261,13 +267,32 @@ const LABEL_VS = `#version 300 es
 precision highp float;
 in vec2 a_q; in vec2 a_c; in vec4 a_uv; in vec2 a_size;
 uniform vec4 u_camera; uniform float u_mid; uniform float u_scale; uniform vec2 u_view; uniform float u_snap;
-out vec2 v_uv;
+uniform float u_win; uniform float u_fade; uniform vec4 u_slide[${CT_SLIDES}];
+out vec2 v_uv; out float v_wx; flat out vec3 v_cut;
 void main() {
   vec2 w = a_c + vec2(0.0, u_mid);
   vec2 ndc = vec2(w.x * u_camera.x + u_camera.z, w.y * u_camera.y + u_camera.w);
   vec2 px = (ndc * vec2(0.5, -0.5) + 0.5) * u_view;
   vec2 sz = a_size * u_scale;
   vec2 tl = px - sz * 0.5;
+  v_wx = 0.0; v_cut = vec3(0.0);
+  float m = ${CT_LABEL_MARGIN}.0 * u_scale;
+  float over = sz.x - 2.0 * m - 2.0 * u_win;
+  if (u_win > 0.0 && over > 1.0) {
+    float x = 0.0;
+    for (int i = 0; i < ${CT_SLIDES}; i++) { vec4 s = u_slide[i]; if (abs(s.x - a_c.x) < 0.5 && abs(s.y - a_c.y) < 0.5) x = s.z; }
+    x = clamp(x, 0.0, over);
+    float wl = px.x - u_win;
+    tl.x = wl - m - x;
+    if (u_snap > 0.5) tl = floor(tl + 0.5);
+    float cx = wl + (a_q.x + 0.5) * 2.0 * u_win;
+    float cy = tl.y + (a_q.y + 0.5) * sz.y;
+    gl_Position = vec4((vec2(cx, cy) / u_view - 0.5) * vec2(2.0, -2.0), 0.0, 1.0);
+    v_uv = vec2(a_uv.x + ((cx - tl.x) / sz.x) * a_uv.z, a_uv.y + (a_q.y + 0.5) * a_uv.w);
+    v_wx = cx - wl;
+    v_cut = vec3(2.0 * u_win, min(u_fade, x), min(u_fade, over - x));
+    return;
+  }
   if (u_snap > 0.5) tl = floor(tl + 0.5);
   vec2 corner = tl + (a_q + 0.5) * sz;
   gl_Position = vec4((corner / u_view - 0.5) * vec2(2.0, -2.0), 0.0, 1.0);
@@ -275,8 +300,17 @@ void main() {
 }`;
 const LABEL_FS = `#version 300 es
 precision mediump float;
-in vec2 v_uv; uniform sampler2D u_tex; out vec4 o;
-void main() { o = texture(u_tex, v_uv); }`;
+in vec2 v_uv; in float v_wx; flat in vec3 v_cut; uniform sampler2D u_tex; out vec4 o;
+void main() {
+  vec4 c = texture(u_tex, v_uv);
+  if (v_cut.x > 0.0) {
+    float a = 1.0;
+    if (v_cut.y > 0.0) a *= clamp(v_wx / v_cut.y, 0.0, 1.0);
+    if (v_cut.z > 0.0) a *= clamp((v_cut.x - v_wx) / v_cut.z, 0.0, 1.0);
+    c *= a;
+  }
+  o = c;
+}`;
 
 function tileMesh(): Float32Array {
   const H = CT_TILE / 2, R = CT_RING_UNITS / 2;
@@ -398,7 +432,7 @@ export class NameAtlas {
       const k = SMALL_FIX.G1359 !== 0 && w > ATLAS_W ? ATLAS_W / w : 1;
       if (k < 1) w = ATLAS_W;
       if (this.x + w > ATLAS_W) { this.x = 0; this.y += this.rowH; this.rowH = 0; }
-      if (this.y + ch > this.height) break;
+      if (this.y + ch > this.height) { if (SMALL_FIX.R1187T !== 0) this.qi = this.queue.length; break; }
       if (k < 1) {
         ctx.save(); ctx.translate(this.x + w / 2, this.y + ch / 2); ctx.scale(k, k);
         ctx.strokeText(name, 0, 0); ctx.fillText(name, 0, 0);
@@ -512,6 +546,7 @@ export class ClassTreeGL {
     U(this.lineProg, 'u_px', 'lPx'); U(this.lineProg, 'u_half', 'lHalf');
     U(this.labelProg, 'u_camera', 'nCam'); U(this.labelProg, 'u_mid', 'nMid'); U(this.labelProg, 'u_scale', 'nScale');
     U(this.labelProg, 'u_view', 'nView'); U(this.labelProg, 'u_snap', 'nSnap'); U(this.labelProg, 'u_tex', 'nTex');
+    U(this.labelProg, 'u_win', 'nWin'); U(this.labelProg, 'u_fade', 'nFade'); U(this.labelProg, 'u_slide', 'nSlide');
     const L = this.loc;
     const al = (p: WebGLProgram, n: string) => gl.getAttribLocation(p, n);
     L.tC = al(this.tileProg, 'a_c'); L.tTop = al(this.tileProg, 'a_top'); L.tBand = al(this.tileProg, 'a_band');
@@ -781,6 +816,9 @@ export class ClassTreeGL {
       gl.uniform1f(this.u.nScale, f.nameScale);
       gl.uniform2f(this.u.nView, f.w, f.h);
       gl.uniform1f(this.u.nSnap, f.snap ? 1 : 0);
+      gl.uniform1f(this.u.nWin, f.nameWin);
+      gl.uniform1f(this.u.nFade, f.nameFade);
+      gl.uniform4fv(this.u.nSlide, f.slides);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.uniform1i(this.u.nTex, 0);

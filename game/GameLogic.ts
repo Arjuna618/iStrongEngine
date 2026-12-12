@@ -17,14 +17,14 @@ function mapDistanceSlider(v: number): number {
   if (v <= 50) return 180 + (v - 5) / 45 * 170;
   return 350 + (v - 50) / 50 * 350;
 }
-import { setPortalGuardTest, generateMap, checkWallCollision, resolveWallCollisions, applyPortalPhysics, updatePortalVisuals, updateTimedPortals, makePortal, portalParticleRoll, resetTimedPortalRuntime, getSpawnPosition, getSpawnPositionClear, findSafeSpawnInArea, releaseMapState, computeMapDimensions, generateMultiAreaMap, getBaseTeamFromTile, getTeamSpawnPosition, PORTAL_MODE_ATTRACT, PORTAL_MODE_REPEL, PORTAL_MODE_FORCE_REPEL, PORTAL_MODE_GHOST, PORTAL_RING_DRAG, PORTAL_RING_PUSH, PORTAL_GRAVITY, portalReaches, spawnHazardAt, magicSpawnBad, SPAWN_HAZARD_PAD, PORTAL_COOLDOWN, MAP_GRID_MAX_SIDE, MAP_SCALE_MAX, portalLeadsSomewhere, portalArrivalAreaId, baseTileOfTeam, resizeMapState, isResizedMap } from "./MapSystem";
+import { setPortalGuardTest, generateMap, checkWallCollision, resolveWallCollisions, applyPortalPhysics, updatePortalVisuals, updateTimedPortals, makePortal, portalParticleRoll, resetTimedPortalRuntime, getSpawnPosition, getSpawnPositionClear, findSafeSpawnInArea, releaseMapState, computeMapDimensions, generateMultiAreaMap, getBaseTeamFromTile, getTeamSpawnPosition, PORTAL_MODE_ATTRACT, PORTAL_MODE_REPEL, PORTAL_MODE_FORCE_REPEL, PORTAL_MODE_GHOST, PORTAL_RING_DRAG, PORTAL_RING_PUSH, PORTAL_GRAVITY, portalReaches, spawnHazardAt, magicSpawnBad, SPAWN_HAZARD_PAD, PORTAL_COOLDOWN, MAP_GRID_MAX_SIDE, MAP_SCALE_MAX, portalLeadsSomewhere, portalArrivalAreaId, baseTileOfTeam, resizeMapState, isResizedMap, holdPortal } from "./MapSystem";
 import type { AreaBounds } from "./MapSystem";
 import { generateMapAsync, generateMultiAreaMapAsync, abortPendingMapGen } from './mapGenAsync';
 import {
   createMapEditorState, cancelMapEditInteraction, clearMapEditSelection,
   MAP_CONFIG_NON_GENERATION_KEYS, zoneGenWords, editZones,
   buildPlacedWallIndex, ensureEditContainer, hostHasCustomMap, isCustomMap, mapLayoutKey, mapTweaksLive, clearMapHandEdits, rocksOnlyConfig, clearUnderRect,
-  MAP_EDIT_UNDO_LIMIT, rockSizeLimits,
+  MAP_EDIT_UNDO_LIMIT, rockSizeLimits, builtPortalRows,
 } from './MapEditor';
 import type { MapEditorState } from './MapEditor';
 import { outsidePlayfieldOf, customAreasOf, shiftAreaRows, layModeBases, fitAreasToBuiltGrid, layModePortals, layModeRockClear } from './MapSystem';
@@ -104,7 +104,7 @@ import type { MevBody, SpawnReq, SpawnLike } from './mapEvents/host';
 import { CAUSE_HIT, CAUSE_AREA, CAUSE_RULE, CAUSE_SELF, ORDER_STAND } from './mapEvents/host';
 import { getWorldAnimatedColor, SHAPE_DEFINITIONS, BASE_SHAPES, BASE_SHAPE_ORDER, RARITY_MULTIPLIERS, RARITY_COLORS, SCALED_VARIANTS, SPECIAL_SHAPES, CRASHER_DEFS, POLYHEDRA_DEFS, LABY_LABELS, labyDownscale, autoMass, autoElasticity, SPAWN_TIER_WEIGHTS, ARRAS_POLY_INDEX, LABY_TIER_TO_HEALTH, LABY_RARITY_TO_HEALTH, RARITY_TO_INDEX, arrasLabyXp, categoryRateMultiplier, computeRarityTierProbabilities, RARITY_TIER_ORDER, RARITY_P_LEN, makeUserShapeId, buildUserShapeDef, designFromShapeDef, rescaleDesignForRarity, registerUserShapeDef, unregisterUserShapeDef, polyhedronExtent, shapeSayName, shapeKillLineName, type ShapeDefinition, type Rarity, type BaseShape } from "./ShapeRegistry";
 import { SHAPES_ARRAS, SHAPE_SCORES, SHAPE_SPAWN_PLAN } from "./shapesSwitch";
-import { applySpawnProfile, spawnProfileOfWorld, spawnProfileSpecial, RELIC_CORES, relicShapeId, planCrowdBoost } from "./spawnPlan";
+import { applySpawnProfile, spawnProfileOfWorld, spawnProfileSpecial, RELIC_CORES, relicShapeId, planCrowdBoost, PLAN_ROOMS_MAX } from "./spawnPlan";
 import { SIZE_ARRAS, SIZE_ANCHOR_K } from "./sizeSwitch";
 import { DEFENSE_ARRAS, defenseOnBody, defenseShieldMult, defenseBrst, defenseAtkVsRounds, defenseShieldStep, defenseHealthStep, defenseHumpK } from "./defenseSwitch";
 import { TANK_KINDS, tankKindOf, debuffResist, debuffHealthK, clampTankDebuffs, setTankGroupRules, groupStopChance, groupPortals, kindFileResist, type TankDebuffs, type TankDebuff, type TankKindId, type TankGroupRule } from "./tankDebuffs";
@@ -148,6 +148,7 @@ import {
   bossGroupsOf, rollBossGroup, pickBossTank, modeBossGroups, bossSpawnsDefaultFor,
   BOSS_ANNOUNCE_LEAD_MS, bossAnyEligible, bossNameAt, bossGroupEligible, bossStatsOf,
   bossStrengthEveryWay, bossStrengthGroupsOf,
+  bossPackIstrong, istrongCategoriesOf, setBossPackWords, bossCategoriesRollable, istrongBossStats,
 } from "./BossSpawn";
 import {
   BASE_THREAT_FEATURE, buildBaseThreatField, baseThreatHostile, baseThreatRectFraction,
@@ -174,9 +175,20 @@ import { FOOD_BIRTH, MOTION_ARRAS, flashOnHit, flashOnTickHit, flashDecay, flash
 import { v4 as uuidv4 } from 'uuid';
 import { matchTreeVersion } from "./evolutionTree";
 import { Vector, ccdCircleCircle } from "../utils/MathUtils";
-import { matchTreeGroups, swapMatchTree, addToMatchTree, clearMatchTree, TIER_LEVELS, getMenuTankLibraryItems, getUpgradesForTank, isMenuTank, getTreeRoot, DREAD_V1_GATE_LEVELS, standInOldDreadCopies, odCopiesActive } from "./evolutionTree";
+import { matchTreeGroups, warmTreeTick, swapMatchTree, addToMatchTree, clearMatchTree, TIER_LEVELS, getMenuTankLibraryItems, getUpgradesForTank, isMenuTank, getTreeRoot, DREAD_V1_GATE_LEVELS, standInOldDreadCopies, odCopiesActive, matchTreeReady, matchTreeStep } from "./evolutionTree";
 import { BOSS_COPIES, standInBossCopies, bossPlayedData, bossNewByName, bossTanksInLibrary } from "./bossCopies";
 import { standInBookTreeFiles, standAsideBookTreeFiles, bookTreeRootOfPage } from "./bookTrees";
+import { botPoolStart, botPoolStep, botPoolReady, botPoolKeyReady, botPoolTake, botPathStop, botPoolClear, realmBaseFileOf, MC_ISTRONG_BOTPOOL_MODULE, type BotPath, type BotPoolAsk } from "./istrong/botPool";
+import { tierOpenAt } from "./tierLevels";
+import { realmOwns } from "./istrong/realm";
+import { newLibMap, realmMapAgain, realmAdopt, REALM_ON, realmRowReady, realmRowsStep } from "./istrong/realmStore";
+import { tierOpenAt as tierOpenForHim } from "./tierLevels";
+import { realmRowOf } from "./istrong/realmStore";
+import { REALM_BOSS_HEAD } from "./istrong/realmPages";
+import { PACK_BOSS_CATEGORY } from "./istrong/packBuild";
+import { ISTRONG_BOSS_CATEGORIES, bossPickStart, bossPickStep, bossPickTake, bossPickClear, MC_ISTRONG_BOSSPICK_MODULE } from "./istrong/bossPick";
+const REALM_WAIT_FRAME_FRAC = 0.4, REALM_WAIT_MIN_MS = 0.5, REALM_WAIT_MAX_MS = 4;
+const REALM_WAIT_RANK: readonly number[] = [0, 3, 2, 1, 3];
 import { findByShownName, findTankByNameOrKey, findByShownNameOrFileKey, shownNameOfWord, fileKeyOf, pickWordOf, wordsOfFileInto, FILE_ID_HEAD } from "./tankByName";
 import {
   calculateFOV, smoothRotateTowards,
@@ -219,13 +231,14 @@ import { DRIVE_LAW_MARK } from './tankFileLaw';
 import { AREA_REACH } from './areaReachSwitch';
 import { HEALTH_BASIS } from './healthBasisSwitch';
 import { BOT_FIRE_GROUPS, FG_LEFT_ON_DOT, FG_LEFT_OFF_DOT, FG_SWITCH_MS, FG_MIN_DRIVE } from './botFireGroupsSwitch';
-import { FixedStepInterp } from './interp';
+import { FixedStepInterp, partNeverFires } from './interp';
 import { MAX_ROUND_LAYERS, roundCanNest, autoSubCanNest, roundMayFire } from './roundLayers';
 import { sandboxTeamsOn, sandboxFfaOn, SANDBOX_TEAMS, TEAM_IDX_NEUTRAL, TEAM_IDX_DREAD, TEAM_IDX_ROGUES, OD_DREAD_COLOR, teamIdxSlot } from '../types';
 import { TEAM_COLOUR } from './teamColourSwitch';
 import { baseDangerAllyBits } from './BaseThreat';
 import { teamRelPair as _ttRelPairCH113, REL_DEFAULT as _TT_DEF_CH113, REL_FRIEND as _TT_FRIEND_CH113 } from './teamTable';
 import { teamTableOn as _ttOnCH110 } from './teamTable';
+import { REL_WAITS as _TT_WAITS_1179Q } from './teamTable';
 import { dreadTeamId, dreadBehavior } from '../types';
 import { shouldSkipTeamCollision, bossCampMates } from './teamCollision';
 import { syncTeamRules, squadsOn, squadSizeOf } from './teamRules';
@@ -258,7 +271,7 @@ import { getEffectiveDPR } from '../utils/zoomCompensation';
 import { getGuiScale, getHudScale } from '../utils/useGuiScale';
 import {
   HUD_MSG_LIFE_MS, HUD_MSG_MAX,
-  hudMsgKillLine, hudMsgShapeKillLine, hudMsgAssistLine, hudMsgDeathLine, hudMsgProjectileWord, hudMsgBarrelHint, hudMsgAlwaysInvisibleRounds, HUD_MSG_ALWAYS_INVISIBLE,
+  hudMsgKillLine, hudMsgShapeKillLine, hudMsgAssistLine, hudMsgDeathLine, hudMsgDeathListLine, hudMsgProjectileWord, hudMsgBarrelHint, hudMsgAlwaysInvisibleRounds, HUD_MSG_ALWAYS_INVISIBLE,
   hudSkillPreview,
 } from '../utils/hudArras';
 import { entityEase, ENTITY_EASE_SEC, barGlide, hudLevelOfXp } from '../utils/hudEase';
@@ -283,7 +296,8 @@ import { WALL_TYPES_4S, WALL_RULES, WALL_TICK_MS, WALL_CRUSH_TICK, WALL_CRUSH_SL
   WALL_STICK_SPEED, WALL_STICK_KEEP, WALL_STICK_OUT, WALL_STICK_REST, WALL_STICK_MAX, WALL_STICK_SETTLE, WALL_STICK_HOLD, WALL_STICK_CORNER, WALL_STICK_LAW,
   WALL_PORTAL_KEEP, WALL_PORTAL_DRAW, WALL_PORTAL_CATCH, WALL_PORTAL_OUT, WALL_DRAG_DEPTH, WT_PORTAL, WT_CHECKPOINT, WT_TRICK, WALL_TRICK_NEAR, BODY_ONE_WAY, BODY_STICKY, BODY_PASS,
   ROUND_DIE, ROUND_STOP, ROUND_BOUNCE, ROUND_STICK, MSG_STUPID_DEATH, MSG_RESPAWN_SET, MSG_NO_PORTAL, MSG_PORTAL_TRIP,
-  wallDepth, wallN, wallSkips, wallBodySet, wallBodyClear, wallRoundSet, wallSlotOf, wallLookAlpha, wallTeamOf as wallTeamOfWall, wallSteerSet, wallSteerClear } from './wallTypes';
+  wallDepth, wallN, wallSkips, wallBodySet, wallBodyClear, wallRoundSet, wallSlotOf, wallLookAlpha, wallTeamOf as wallTeamOfWall, wallSteerSet, wallSteerClear,
+  WT_COUNT, WALL_STRENGTH_KINDS } from './wallTypes';
 import { ChatRecord, CHAT_PLAYER_ID } from './chat';
 import { ChatCommands, type ChatHost, CMD_BOSS_MAX, CMD_ROOM_MIN, CMD_ROOM_MAX, CHAT_TEAM_CODE, CMD_WAVE_MAX } from './chatCommands';
 import { CHAT, CHAT_MSG_SLOW_DOWN, chatCut, chatIsBlank } from './chatRules';
@@ -467,6 +481,7 @@ function copyRoster(to: MapConfig, from: MapConfig): MapConfig {
 
 const SANDBOX_ROSTER_KEYS: readonly string[] = ['enableBaseProtectors', 'baseProtectorTeams', 'baseProtectorPush', 'baseProtectorPushStrength', 'baseProtectorRange',
   'enableBossSpawns', 'bossGroups', 'bossInitialDelay', 'bossSpawnCooldown', 'bossesCanGrow', 'bossesUsePortals', 'bossStrengthEveryWay',
+  'bossPack', 'bossCategories',
   'events', 'mapAreas'];
 function _nameCutAt(raw: string, max: number): number {
   const s = raw.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
@@ -616,6 +631,8 @@ const INT_PUSH_COS_ON = Math.cos(20 * Math.PI / 180), INT_PUSH_COS_HOLD = Math.c
 const INT_PICK_MS = 6000, INT_NEAR = 60;
 const MEV_FRAGILE_K = 1e-4;
 const ZOMBIE_PACK_CIRCLE = 0.5;
+const CF_IN = 3, CF_RAISED_OUT = 8, CF_SQUAD_OUT = 10, CF_BLOCK_FRAMES = 45;
+const CF_SIDE_FRAMES = 120, CF_SIDE_MS = 1500;
 const ZS_IN = 1.15, ZS_OUT0 = 0.6, ZS_OUTN = 0.45, ZS_ARRIVE = 0.45, ZS_NEAR = 2.5;
 const ZS_GATHER = 4;
 const ZS_PACE = 0.7, ZS_LAG_FAR = 1500;
@@ -625,6 +642,14 @@ function _hordeOutranks(a: EnemyTank, b: EnemyTank): boolean {
   return a.id > b.id;
 }
 function _mevPct(v: unknown, d: number): number { return typeof v === 'number' && Number.isFinite(v) ? v : d; }
+function _autoExitMin(offX: number, offY: number, angle: number, circleR: number, hidden: boolean, extra: number): number {
+  if (hidden) return 0;
+  const od = offX * Math.cos(angle) + offY * Math.sin(angle);
+  const disc = od * od - (offX * offX + offY * offY - circleR * circleR);
+  if (disc < 0) return 0;
+  const t = -od + Math.sqrt(disc);
+  return t > 0 ? t + extra : 0;
+}
 function _releaseBack(t: Turret | null | undefined, barrelLen: number): number {
   if (SMALL_FIX.R966 === 0 || !t) return 0;
   const d = t.releaseDepth;
@@ -663,7 +688,21 @@ function _turretHealsOnly(t: Turret): boolean {
   return t.healsOnly !== false;
 }
 
-const BOSS_MAP_WORDS = ['enableBossSpawns', 'bossGroups', 'bossInitialDelay', 'bossSpawnCooldown', 'bossesCanGrow', 'bossesUsePortals', 'bossStrengthEveryWay'] as const;
+const BOSS_MAP_WORDS = ['enableBossSpawns', 'bossGroups', 'bossInitialDelay', 'bossSpawnCooldown', 'bossesCanGrow', 'bossesUsePortals', 'bossStrengthEveryWay',
+  'bossPack', 'bossCategories'] as const;
+const ISTRONG_ALL_CATEGORIES: readonly { id: string; weight: number }[] = ISTRONG_BOSS_CATEGORIES.map(c => ({ id: c.id, weight: 1 }));
+function istrongCatsOf(cfg: MapConfig): readonly { id: string; weight: number }[] {
+  const c = cfg.bossCategories;
+  return Array.isArray(c) && c.length > 0 ? c : ISTRONG_ALL_CATEGORIES;
+}
+const REALM_BOSS_CONFIG_ID = '__boss_' + REALM_BOSS_HEAD + '__';
+const BOSS_PICK_FRAME_FRAC = 0.1, BOSS_PICK_MIN_MS = 0.25, BOSS_PICK_MAX_MS = 1.5;
+const BOSS_PICK_WAIT_MS = 5000;
+function sameBossCats(a: readonly { id: string; weight: number }[], b: readonly { id: string; weight: number }[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i].id !== b[i].id || a[i].weight !== b[i].weight) return false;
+  return true;
+}
 
 function _roundHealsOnly(healer: boolean, gun: { healer?: boolean; healsOnly?: boolean } | null | undefined,
   circle: { healsOnly?: boolean; autoCircleHealer?: boolean } | null | undefined): boolean {
@@ -1237,12 +1276,16 @@ const LN_0985 = Math.log(0.985);
 const LN_098 = Math.log(0.98);
 const LN_0975 = Math.log(0.975);
 const GRACE_PERIOD_DURATION = 45000;
+const MEV_GRACE_HOLD_MS = 2000;
 const BOT_GRACE_MIN = 3000;
 const BOT_GRACE_MAX = 10000;
 const BOT_EVOLVE_DELAY_MIN = 1000;
 const BOT_EVOLVE_DELAY_MAX = 3000;
 const BOT_EVOLVE_INTERVAL_MIN = 800;
 const BOT_EVOLVE_INTERVAL_MAX = 1800;
+const IS_POOL_MAX_WAYS = 24, IS_POOL_LOAD_MS = 3000, IS_POOL_ADOPT_MS = 2500, IS_POOL_SLICE_MS = 50, IS_POOL_IDLE_MS = 1, IS_POOL_SALT = 0x1193, IS_PATHS_PRUNE = 256;
+let _isPoolHere: BotPoolAsk | null = null;
+let _isPoolWhole = false;
 const TRIP_GRACE_MIN = 800;
 const TRIP_GRACE_MAX = 2200;
 const LN_09998 = Math.log(0.9998);
@@ -2133,7 +2176,8 @@ const COMPASS_ANGLES: readonly (readonly number[])[] = (() => {
 })();
 const _compassRings = new Map<number, readonly number[]>();
 const _INHERIT_OPTIONAL_KEYS: readonly string[] = ['aboveBase', 'fireWithTank', 'pushOnly', 'autoCircleBaseDepth', 'aura', 'auraType',
-  'auraSize', 'auraStrength', 'auraOpacity', 'turnsLate', 'launchReversed', 'fightResist', 'shootResist', 'shootDensity'];
+  'auraSize', 'auraStrength', 'auraOpacity', 'turnsLate', 'launchReversed', 'fightResist', 'shootResist', 'shootDensity',
+  'autoFollowBody'];
 const TAKE_NONE = 0, TAKE_DESTROY = 1, TAKE_TRAVEL = 2;
 
 let _dgX = 0, _dgY = 0, _dgA = 0;
@@ -2576,6 +2620,7 @@ const _ogFlows: OgFlow[] = [];
 const _ogPath = new Int32Array(512);
 const _OG_FLOW_KEYS = ['block#0', 'block#1', 'block#2', 'block#3', 'block#4', 'block#5'];
 const _hfGrpM: (EnemyTank | null)[] = [null, null, null, null, null, null];
+const NO_FLEE_ROWS: readonly number[] = [FEEL.RISK, FEEL.TRUST, FEEL.WAG, FEEL.OVERRIDE, FEEL.ODDS, FEEL.MATES, FEEL.LETGO, FEEL.EARLY, FEEL.HURTAWAY, FEEL.DRONESAFE, FEEL.TRAVEL, FEEL.RAM];
 const _fireCandDx = new Float64Array(_FIRE_MAX_TRACES);
 const _fireCandDy = new Float64Array(_FIRE_MAX_TRACES);
 const _fireCandBr = new Float64Array(_FIRE_MAX_TRACES);
@@ -3505,6 +3550,9 @@ const ROUND_SHAPE_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldrou
 const BOT_SHAPE_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldbotshape(?:[=&]|$)/.test(location.search))
   || (typeof process !== 'undefined' && !!process.env && process.env.ISTRONG_OLD_BOTSHAPE === '1');
 const MO_SENTRIES = 1, MO_SENTINELS = 2, MO_CRASHERS = 4, MO_FOOD = 8, MO_BOSSES = 16, MO_TEAM_BOTS = 32;
+const ET_SLOTS = 64;
+const ET_LEAVE = 10;
+const ET_HOLD_MS = 300;
 const BOT_LATE_FIELDS: readonly string[] = ['_mev', '_mevF', '_mevIn', '_mevOrder', '_mevScore', '_mevRouteR', '_mevWay', '_mevWayAt', '_mevWayX', '_mevWayY', '_madeWord', '_mevBirthAt', '_mevAimAt', '_mevAimId', '_ringBodyAt', 'isBaseProtector', 'sentryTier', '_hasHealGun', 'shapeDepth', 'shapeCurved', 'pushShare', '_aimGunIdx', 'keepAttackingThroughCover', 'minAttackDistance', 'categoryPreferredDistance', 'fleeHpThresholdPct', 'customUpgradePriorities', 'customUpgradeFillRandom', '_skillsFinalized', 'penetrationBase', 'touchScale', 'resistBase', '_knShareX', '_knShareY', '_globalMaxAlive', '_globalMaxAliveEnabled', '_hasNecroGlobalCap', 'standoffEffective', 'bpAnchorX', 'bpAnchorY', 'navBodyR', '_navBulletRPrevSize', '_navBulletRSizeRef', '_navBulletRTurretsRef', 'navBulletR', '_fsK', 'navLastAttackAt', 'navLastAttackId', 'tripGrace', '_ipStep', '_ipLife', '_ipOff', '_ipTur', '_ipLay', '_ipEnd', '_ipJump', '_ipWarp', '_ipWX', '_ipWY'];
 
 function RoundShell(this: Bullet, logic: GameLogic): void {
@@ -3823,6 +3871,7 @@ function BotShell(this: EnemyTank, logic: GameLogic): void {
   this.maxSkillPoints = 42;
   this.maxPointsPerSkill = 10;
   this.bonusSkillPoints = 42;
+  this.mevSkillGift = 0;
   this.skillCaps = {
         bodyDamage: 10, maxHealth: 10, bulletSpeed: 10, bulletPenetration: 10,
         bulletHealth: 10, bulletDamage: 10, reload: 10, movementSpeed: 10,
@@ -4271,6 +4320,7 @@ function BotShell(this: EnemyTank, logic: GameLogic): void {
   this._intGiveUpAt = 0; this._intInsideAt = 0; this._intGoX = 0; this._intGoY = 0; this._intPickAt = 0; this._intRouteId = '';
   this._intThing = null; this._intPushOn = false; this._intThrough = -1;
   this._senseAt = 0; this._senseCool = new Float64Array(SENSE_MAX);
+  this._fxColour = 0;
   this._mevColour = -1; this._mevInvis = -1; this._mevSpeedK = 1; this._mevHpK = 1; this._mevHpDmgK = 1; this._mevHpFragK = 1; this._mevPushWas = -1; this._mevPushK = 1; this._mevFollowOf = '';
   this._mevSightK = 1; this._mevSightSet = 0; this._mevUnitK = 1; this._mevStraight = false;
   this._sideLeft = false;
@@ -4298,6 +4348,7 @@ function BotShell(this: EnemyTank, logic: GameLogic): void {
   this._ftTake = -1; this._ftSpoil = -1; this._ftId = ''; this._ftLookAt = 0; this._ctKite = false;
   this._ftGo = false; this._ftX = 0; this._ftY = 0; this._ftBestD = Infinity; this._ftGiveUpAt = 0; this._ftBan = ''; this._ftBanUntil = 0;
   this._esTag = -1; this._esMax = 3; this._esRadius = 450; this._esId = ''; this._esLookAt = 0;
+  this._cfLead = ''; this._cfOut = 0; this._cfBack = false; this._cfKite = 0; this._cfBX = 0; this._cfBY = 0; this._cfBUntil = 0; this._cfBId = -1; this._cfSX = 0; this._cfSY = 0; this._cfSUntil = 0;
   this._hsBelow = 0.7; this._hsBack = 1; this._hsHealers = true; this._hsTag = -1; this._hsZone = -1;
   this._tfHelp = true; this._flBelow = 0.2; this._flBack = 1;
   this._tfGate = false; this._tfGateShare = 0.3; this._tfGateLookAt = 0; this._tfGateZ = -1; this._tfGateGX = 0; this._tfGateGY = 0; this._tfGateX = 0; this._tfGateY = 0; this._tfGateHas = false; this._tfGateAngle = 0; this._tfGateFireUntil = 0; this._tfGateDist = 0;
@@ -5704,6 +5755,35 @@ export class GameLogic {
     this._lastDmgTankFrame = -10;
     this._lastDmgKind = ''; this._lastDmgShapeId = ''; this._lastDmgTankId = ''; this._lastDmgProj = ''; this._lastDmgTurretId = '';
     this._lastDmgTankFile = ''; this._lastDmgTankName = '';
+    this._dhN = 0;
+  }
+  private _dhFrame = -10;
+  private _dhN = 0;
+  private _dhFromRound = false;
+  private readonly _dhKK: number[] = new Array(16).fill(0);
+  private readonly _dhKS: string[] = new Array(16).fill('');
+  private readonly _dhKN: number[] = new Array(16).fill(0);
+  private readonly _dhKind: string[] = new Array(16).fill('');
+  private readonly _dhShape: string[] = new Array(16).fill('');
+  private readonly _dhTank: string[] = new Array(16).fill('');
+  private readonly _dhProj: string[] = new Array(16).fill('');
+  private readonly _dhMotor: boolean[] = new Array(16).fill(false);
+  private readonly _dhTurret: string[] = new Array(16).fill('');
+  private readonly _dhFile: string[] = new Array(16).fill('');
+  private readonly _dhName: string[] = new Array(16).fill('');
+  private _dhNote(kk: number, ks: string, kn: number): void {
+    if (SMALL_FIX.R204L === 0) return;
+    const f = this.frameCounter;
+    if (f !== this._dhFrame) { this._dhFrame = f; this._dhN = 0; }
+    let i = 0;
+    while (i < this._dhN && !(this._dhKK[i] === kk && this._dhKS[i] === ks && this._dhKN[i] === kn)) i++;
+    if (i === this._dhN) {
+      if (i >= 16) return;
+      this._dhKK[i] = kk; this._dhKS[i] = ks; this._dhKN[i] = kn; this._dhN++;
+    }
+    this._dhKind[i] = this._lastDmgKind; this._dhShape[i] = this._lastDmgShapeId; this._dhTank[i] = this._lastDmgTankId;
+    this._dhProj[i] = this._lastDmgProj; this._dhMotor[i] = this._lastDmgProjMotor; this._dhTurret[i] = this._lastDmgTurretId;
+    this._dhFile[i] = this._lastDmgTankFile; this._dhName[i] = this._lastDmgTankName;
   }
   private _notePlayerAttackerTank(e: EnemyTank): void {
     this._lastDmgKind = 'tank';
@@ -5717,6 +5797,7 @@ export class GameLogic {
     this._lastDmgBoss = e.isBossTier === true;
     this._lastDmgConfigId = typeof e.configId === 'string' ? e.configId : '';
     this._lastDmgTankFrame = this.frameCounter;
+    if (!this._dhFromRound) this._dhNote(0, e.id, 0);
   }
 
   private _payPlayerKiller(): void {
@@ -5740,9 +5821,12 @@ export class GameLogic {
     const owner = this._enemyById.get(b.ownerId)
       || (b._tapRootId ? this._enemyById.get(b._tapRootId) : undefined);
     if (owner) {
+      this._dhFromRound = true;
       this._notePlayerAttackerTank(owner);
+      this._dhFromRound = false;
       this._lastDmgProj = b.projectileVisual || ''; this._lastDmgTurretId = this._roundGunWord(b);
       this._lastDmgProjMotor = b.motionType === 'motor';
+      this._dhNote(1, '', b.bulletId);
       return;
     }
     this._lastDmgKind = '';
@@ -5778,6 +5862,7 @@ export class GameLogic {
     if (SMALL_FIX.G885 !== 0) { this._lastDmgShapeRef = p; this._lastDmgShapeRefId = p.id; this._lastDmgShapeFrame = this.frameCounter; }
     this._lastDmgTankFile = ''; this._lastDmgTankName = '';
     this._lastDmgTankId = ''; this._lastDmgProj = ''; this._lastDmgTurretId = '';
+    this._dhNote(2, p.id, 0);
   }
 
   private _deathKillerOwn = '';
@@ -5879,13 +5964,32 @@ export class GameLogic {
 
   private _deathLine(): string {
     if (this._lastDmgKind === 'area') { const s = this._areaDeathLine; this._areaDeathLine = ''; return s; }
+    if (SMALL_FIX.R204L !== 0 && this._dhN >= 2 && (this._lastDmgKind === 'tank' || this._lastDmgKind === 'shape') && this.frameCounter - this._dhFrame <= 1) return this._deathLineList();
     return this._deathLineOf(this._lastDmgKind, this._lastDmgShapeId, this._lastDmgTankId, this._lastDmgProj, this._lastDmgProjMotor, this._lastDmgTurretId, this._lastDmgTankFile, this._lastDmgTankName);
   }
-  private _deathLineOf(kind: string, shapeId: string, tankId: string, proj: string, projMotor: boolean, turretId: string, tankFile: string, tankName: string): string {
-    if (kind === 'shape') {
-      return hudMsgDeathLine('', shapeSayName(SHAPE_DEFINITIONS.get(shapeId)));
+  private _deathLineList(): string {
+    const names: string[] = [], who: string[] = [], tools: string[] = [], counts: number[] = [];
+    for (let i = 0; i < this._dhN; i++) {
+      this._deathPartOf(this._dhKind[i], this._dhShape[i], this._dhTank[i], this._dhProj[i], this._dhMotor[i], this._dhTurret[i], this._dhFile[i], this._dhName[i]);
+      if (this._dpOwn !== '' && who.indexOf(this._dpWho) < 0) { who.push(this._dpWho); names.push(this._dpOwn); }
+      if (this._dpTool !== '') { const j = tools.indexOf(this._dpTool); if (j < 0) { tools.push(this._dpTool); counts.push(1); } else counts[j]++; }
     }
-    if (kind !== 'tank') return '';
+    return hudMsgDeathListLine(names, tools, counts);
+  }
+  private _deathLineOf(kind: string, shapeId: string, tankId: string, proj: string, projMotor: boolean, turretId: string, tankFile: string, tankName: string): string {
+    this._deathPartOf(kind, shapeId, tankId, proj, projMotor, turretId, tankFile, tankName);
+    return hudMsgDeathLine(this._dpOwn, this._dpTool);
+  }
+  private _dpOwn = '';
+  private _dpTool = '';
+  private _dpWho = '';
+  private _deathPartOf(kind: string, shapeId: string, tankId: string, proj: string, projMotor: boolean, turretId: string, tankFile: string, tankName: string): void {
+    this._dpOwn = ''; this._dpTool = ''; this._dpWho = '';
+    if (kind === 'shape') {
+      this._dpTool = shapeSayName(SHAPE_DEFINITIONS.get(shapeId));
+      return;
+    }
+    if (kind !== 'tank') return;
     const hitter = this._tankByIdAny(tankId);
     let what = '';
     if (proj !== '') {
@@ -5899,7 +6003,8 @@ export class GameLogic {
     if (!hitter) {
       const kind0 = tankFile ? this.resolveTankDisplayName(tankFile) : '';
       const own0 = tankName !== kind0 ? tankName : '';
-      return hudMsgDeathLine(own0, kind0 !== '' && what !== '' ? `${kind0} ${what}` : kind0 + what);
+      this._dpOwn = own0; this._dpTool = kind0 !== '' && what !== '' ? `${kind0} ${what}` : kind0 + what; this._dpWho = tankId;
+      return;
     }
     let master = hitter;
     let tool = this._tankKindWord(hitter);
@@ -5912,8 +6017,8 @@ export class GameLogic {
     }
     if (what !== '') tool = tool !== '' ? `${tool} ${what}` : what;
     const own = this._tankOwnName(master, this._tankKindWord(master));
-    if (own === '' && master.isBossTier === true && (master._mevF & MF_STAGE) !== 0) return hudMsgDeathLine('An unnamed player', tool);
-    return hudMsgDeathLine(own, tool);
+    this._dpOwn = own === '' && master.isBossTier === true && (master._mevF & MF_STAGE) !== 0 ? 'An unnamed player' : own;
+    this._dpTool = tool; this._dpWho = master.id;
   }
 
   private _beginPlayerDeath(): void {
@@ -5970,6 +6075,7 @@ export class GameLogic {
     this._lastDmgKind = '';
     this._lastDmgTankFile = ''; this._lastDmgTankName = ''; this._lastDmgShapeId = '';
     this._lastDmgTankId = ''; this._lastDmgProj = ''; this._lastDmgTurretId = '';
+    this._dhN = 0;
   }
   public tankDying: boolean = false;
   private _tankHpEaseTo = NaN;
@@ -6323,7 +6429,7 @@ export class GameLogic {
     return this._dkSeenVec.set(e._dkSeenX, e._dkSeenY);
   }
 
-  private _fearless(e: EnemyTank): boolean { return (e.chargeAI === true && AI_CONSTANTS.CHARGE_AI !== 0) || btNoFear(e) || e.hf.rmNoFear || (AI_CONSTANTS.BT_BOSSKILL !== 0 && e.hf.bkUntil > this._hfNow) || (AI_CONSTANTS.HF_DREADBOLD !== 0 && e.hf.dbBold); }
+  private _fearless(e: EnemyTank): boolean { return this._mevNoFlee || (SMALL_FIX.R1189 !== 0 && this._cfRaised(e)) || (e.chargeAI === true && AI_CONSTANTS.CHARGE_AI !== 0) || btNoFear(e) || e.hf.rmNoFear || (AI_CONSTANTS.BT_BOSSKILL !== 0 && e.hf.bkUntil > this._hfNow) || (AI_CONSTANTS.HF_DREADBOLD !== 0 && e.hf.dbBold); }
   private _dkNoteHit(e: EnemyTank, b: Bullet, now: number): void {
     if (!this.dark.live) return;
     let sx: number, sy: number, sr: number;
@@ -7557,6 +7663,9 @@ export class GameLogic {
   }
 
   public mcAdopt(): void {
+    realmAdopt(this._tankLibraryMap, () => this.state.tankLibrary);
+    this._isPoolAdopt();
+    this._bossPickAdopt();
     if (SMALL_FIX.CH067 !== 0) {
       if (MISSING_MODES.ON === 0) return;
       let bind = this._mevOn && this._mev !== null;
@@ -7585,6 +7694,24 @@ export class GameLogic {
     const vx = b.velocity.x, vy = b.velocity.y;
     const s0 = Math.sqrt(vx * vx + vy * vy);
     if (!(s0 > 1e-9) || !(tc > 0)) return;
+    if (SMALL_FIX.R325C !== 0 && b.motionType === 'motor' && !b.softCollisionTrap && b._chaseMaxSpeed < 0 && b._motorDampLn < -0.001
+        && b.hasControllers && b.controllerData !== null && !b.controllerData.isReturning) {
+      const L = b._motorDampLn, tsr = b.topSpeedRatio > 0 ? b.topSpeedRatio : 1.0;
+      const gx = b.controllerData.throwGoalX - b.position.x, gy = b.controllerData.throwGoalY - b.position.y;
+      const gd = Math.sqrt(gx * gx + gy * gy);
+      let px = 0, py = 0;
+      if (gd > 0.01) { const k0 = b.initialSpeed * tsr * (Math.exp(-L) - 1) * (60 / 200) / gd; px = gx * k0; py = gy * k0; }
+      const q = Math.exp(L * (60 / 200)), qk = Math.exp(L * tc), k = tc / (60 / 200), gq = (1 - qk) / (1 - q);
+      const wx = q * px / (1 - q), wy = q * py / (1 - q);
+      const mx = (60 / 200) * (k * (wx + px) + (vx - wx) * gq), my = (60 / 200) * (k * (wy + py) + (vy - wy) * gq);
+      b.position.x += mx;
+      b.position.y += my;
+      if (SMALL_FIX.GH303 !== 0) { b._carryDx = mx; b._carryDy = my; b._carryFrame = this.frameCounter; }
+      b.velocity.x = wx + (vx - wx) * qk;
+      b.velocity.y = wy + (vy - wy) * qk;
+      b.distanceTraveled += Math.sqrt(mx * mx + my * my);
+      return;
+    }
     let eq = 0, ln = 0;
     switch (b.motionType) {
       case 'glide':
@@ -7718,6 +7845,15 @@ export class GameLogic {
   public fixedStepFramePump(frameDt: number): void {
     if (!this._fsActive || !this.state.isTestMode || this.state.paused) return;
     this._pumpNavExact(frameDt * 60, this.areaBounds.length > 0);
+    this._realmWarm(frameDt);
+    this._isPoolPump(frameDt);
+    if (this._bossPickFor !== null) this._bossPickPump(frameDt * 1000);
+  }
+
+  private _realmWarm(frameDt: number): void {
+    if (this._realmWaitKey !== '' && this._realmWaitStep(Math.min(REALM_WAIT_MAX_MS, Math.max(REALM_WAIT_MIN_MS, frameDt * 1000 * REALM_WAIT_FRAME_FRAC)))) return;
+    warmTreeTick(this.state.currentTankFileName ?? '', Math.min(AI_CONSTANTS.NAV_EXACT_PUMP_MAX_MS, Math.max(AI_CONSTANTS.NAV_EXACT_PUMP_MIN_MS,
+      frameDt * 1000 * AI_CONSTANTS.NAV_EXACT_PUMP_FRAME_FRAC)));
   }
 
   private _pumpNavExact(dtFactor: number, isMultiArea: boolean): void {
@@ -7855,7 +7991,7 @@ export class GameLogic {
           this.gameNow();
 
           if (this.state.currentTankFileName && !this._editorTankPlays() && !this.state.playerEvolutionLocked) {
-            const evoResult = this._computeEvolutions(this.state.currentTankFileName, this.state.level);
+            const evoResult = this._computeEvolutions(this.state.currentTankFileName, this.state.level, 2);
             if (evoResult.upgrades.length > 0) {
               const prevLen = this.state.availableEvolutions.length;
               this.state.availableEvolutions = evoResult.upgrades;
@@ -8154,6 +8290,7 @@ export class GameLogic {
     const cat = it ? it.fileData.category : undefined;
     if (cat === undefined) return bossTier ? KK_BOSS : KK_TANK;
     if (cat === 'Sentries') return KK_NONE;
+    if (cat === PACK_BOSS_CATEGORY) return bossTier ? KK_BOSS : KK_TANK;
     return KILL_BOSS_FOLDERS.has(cat) ? KK_BOSS : KK_TANK;
   }
 
@@ -8421,7 +8558,7 @@ export class GameLogic {
     if (_rideMk !== null) {
       const _rPt = turret.projectileType, _rMax = _rPt?.maxAlive ?? 0;
       const _rCap = reloadCalcOf(_rPt) === 'necro' ? Math.floor(_rMax * _rideMk._skRldMult) : _rMax;
-      if (AI_CONSTANTS.MOUNTED_MAX_ALIVE !== 0 && this._mountedTurretAtCap(_rideMk.bulletId, turret.id || '', _rCap)) return false;
+      if (AI_CONSTANTS.MOUNTED_MAX_ALIVE !== 0 && (this._mountedTurretAtCap(_rideMk.bulletId, turret.id || '', _rCap) || this._ridePoolAtCap(_rideMk.ownerId, turret, _rideMk._skRldMult))) return false;
     }
 
     let gma = _gunOwnCap ? 0 : isPlayer
@@ -9441,6 +9578,7 @@ export class GameLogic {
   private _hfScore(t: EnemyTank | null): number { return (t === null ? this.state.currentXp : t.currentXp) + _XP_BASE; }
   private _hfShies(a: EnemyTank, t: EnemyTank | null, now: number): boolean {
     if (t !== null && t.isBossTier === true) return false;
+    if (this._mevNoFlee) return false;
     const _gp = AI_CONSTANTS.HF_TEMPGROUP !== 0 && FEEL_LIVE, _gpL = _gp && a.hf.gpN >= 2 && now - a.hf.gpNAt < 3000;
     const mine = _gpL ? a.hf.gpSum : this._hfScore(a), his = _gp && t !== null ? this._gpScoreOf(t, now) : this._hfScore(t);
     if (!(his > 1.02 * mine)) return false;
@@ -9455,6 +9593,7 @@ export class GameLogic {
   }
   private _hfSpares(a: EnemyTank, t: EnemyTank | null, isCurrent: boolean): boolean {
     if (SMALL_FIX.HO924 !== 0 && a._healsOnlyBot === true) return true;
+    if (this._mevNoFlee) return false;
     const now = this._hfNow, id = t === null ? 'P' : t.id;
     const h = a.hf, S = this.feel.s;
     const _cwClan = a.groupId !== 0 && this._cwOn();
@@ -11407,7 +11546,7 @@ export class GameLogic {
     if (this._cvGoAt[ti] !== 0) { this._cvGoAt[ti] = 0; this._cvRestAt[ti] = now + 6000; this._cvAtXAt[ti] = 0; }
     if (ready + atX >= need) { if (this._cvReadyAt[ti] === 0) this._cvReadyAt[ti] = now; } else this._cvReadyAt[ti] = 0;
     if (coverUp >= 1 || (coverN === 0 && this._cvReadyAt[ti] !== 0 && now - this._cvReadyAt[ti] >= 3000) || (_ch && this._cvReadyAt[ti] !== 0 && now - this._cvReadyAt[ti] >= 8000)) { if (this._cvCoverAt[ti] === 0) this._cvCoverAt[ti] = now; } else this._cvCoverAt[ti] = 0;
-    if (now >= this._cvRestAt[ti] && this._cvReadyAt[ti] !== 0 && now - this._cvReadyAt[ti] >= 1500 && this._cvCoverAt[ti] !== 0 && now - this._cvCoverAt[ti] >= 1500) { this._cvGoAt[ti] = now; this._cvGoUntil[ti] = now + 18000; this._cvAtXAt[ti] = 0; }
+    if (now >= this._cvRestAt[ti] && this._cvReadyAt[ti] !== 0 && now - this._cvReadyAt[ti] >= 1500 && this._cvCoverAt[ti] !== 0 && now - this._cvCoverAt[ti] >= 1500) { this._cvGoAt[ti] = now; this._cvGoUntil[ti] = now + 18000; this._cvAtXAt[ti] = 0; if (SMALL_FIX.G1362 !== 0) this._cvWinAt[ti] = 0; }
   }
   private _cvGoing(e: EnemyTank): boolean {
     const h = e.hf;
@@ -13791,6 +13930,7 @@ export class GameLogic {
           if ((tx * tx + ty * ty < b2 || gx * gx + gy * gy < b2) && cx * tx + cy * ty > 0) return true;
         }
       }
+      if (this._cfFood(e) && this._tmFoodSet(e) && this._tmFr2 < 0) return true;
       return false;
     }
     const h = e.hf, x = p.position.x, y = p.position.y;
@@ -13804,7 +13944,7 @@ export class GameLogic {
       if ((tx * tx + ty * ty < b2 || gx * gx + gy * gy < b2) && (x - e.position.x) * tx + (y - e.position.y) * ty > 0) return true;
     }
     if (AI_CONSTANTS.TM_HELP !== 0 && e._thId !== '' && now < e._thUntil) return true;
-    if (((AI_CONSTANTS.TM_MIDDLE !== 0 && e._tmSt !== 0) || (AI_CONSTANTS.HF_TEMPGROUP !== 0 && e.hf.gpLead !== '') || (AI_CONSTANTS.BT_ONEGROUP !== 0 && e.hf.ogAway)) && this._tmFoodSet(e)) { const gx = x - this._tmFx, gy = y - this._tmFy; if (gx * gx + gy * gy > this._tmFr2) return true; }
+    if (((AI_CONSTANTS.TM_MIDDLE !== 0 && e._tmSt !== 0) || (AI_CONSTANTS.HF_TEMPGROUP !== 0 && e.hf.gpLead !== '') || (AI_CONSTANTS.BT_ONEGROUP !== 0 && e.hf.ogAway) || this._cfFood(e)) && this._tmFoodSet(e)) { const gx = x - this._tmFx, gy = y - this._tmFy; if (gx * gx + gy * gy > this._tmFr2) return true; }
     return false;
   }
   private _hfFoodLeftById(e: EnemyTank, id: string, now: number): boolean {
@@ -14005,9 +14145,9 @@ export class GameLogic {
     if (!A.ok) return false;
     let o = 0;
     if (config.isAutoBot === true) {
-      const item = this.getTankLibraryMap().get(this._hfBornTank(enemy, idn));
+      const born = this._hfBornTank(enemy, idn), item = this.getTankLibraryMap().get(born);
       if (!item || !item.fileData || item.fileData.type !== 'Tank') return false;
-      const cfg = item.fileData.data as TankConfig, f = this._hfBornFacts(item, cfg), cat = this._findCategoryForTank(item.name);
+      const cfg = item.fileData.data as TankConfig, f = this._hfBornFacts(item, cfg), cat = this._catOfKey(born, item);
       const w = tankSizeFromSlider(cfg.tankSize) * (enemy.baseSize > 0 ? enemy.size / enemy.baseSize : 1);
       o = this._hfAreaOrderOf(cat !== null && cat.settings.distanceFromTarget <= 5, f & 7, (f >> 3) & 3, (f >> 5) & 3, (f & 128) !== 0, w, A);
     } else {
@@ -14036,14 +14176,16 @@ export class GameLogic {
     return false;
   }
   private _hfBornTank(enemy: EnemyTank, idn: number): string {
+    if (this._isAsk !== null && this._isWayOf(enemy)) return this._isWay![this._isWayK];
     const libMap = this.getTankLibraryMap(), gm = this.state.gameModeConfig;
     let name = ALL_MODES.ON !== 0 && gm.armsRace === true ? (bookTreeRootOfPage('arms-race') ?? 'basic') : 'basic';
     let tier = 1, stream = botStopSeed(enemy.id);
     for (let n = 0; n < 16; n++) {
+      if (gm.tierLevels && !tierOpenAt(gm.tierLevels, tier - 1, enemy.level)) break;
       const onBook = ALL_MODES.ON !== 0 && (gm.armsRace === true || (SMALL_FIX.GH581 !== 0 && getTreeRoot(name) === V2_DREAD));
       const all = getUpgradesForTank(name, onBook);
       let cnt = 0;
-      for (let i = 0; i < all.length; i++) if (libMap.has(all[i])) cnt++;
+      for (let i = 0; i < all.length; i++) if (this._botMayTake(all[i], libMap)) cnt++;
       if (cnt === 0) break;
       if (ALL_MODES.ON !== 0 && tier > 0) {
         stream = botStopNext(stream);
@@ -14052,9 +14194,10 @@ export class GameLogic {
       }
       let k = Math.floor(hfHash(idn, 442, n) * cnt); if (k >= cnt) k = cnt - 1;
       let pick = '';
-      for (let i = 0; i < all.length; i++) if (libMap.has(all[i]) && k-- === 0) { pick = all[i]; break; }
+      for (let i = 0; i < all.length; i++) if (this._botMayTake(all[i], libMap) && k-- === 0) { pick = all[i]; break; }
       if (pick === '') break;
-      if (ALL_MODES.ON !== 0) tier = treeTierOfUpgrade(name, pick, tier);
+      if (gm.tierLevels) tier++;
+      else if (ALL_MODES.ON !== 0) tier = treeTierOfUpgrade(name, pick, tier);
       name = pick;
     }
     return name;
@@ -14449,6 +14592,7 @@ export class GameLogic {
   private _hfSpawnWait(e: EnemyTank, now: number): boolean {
     const h = e.hf;
     if (!e.isAutoSpawned || !this._hfPlays(e)) return false;
+    if (this._mevNoFlee) { h.spWait = false; return false; }
     if (now < h.spNext) return h.spWait;
     h.spNext = now + 250 + 200 * hfHash(h.seed, 211, now | 0);
     const keep = 420 + 380 * e.dnaCaution, k2 = keep * keep, tb = isTeamBehaviorOf(e), x = e.position.x, y = e.position.y;
@@ -15477,7 +15621,7 @@ export class GameLogic {
     const s = this.state;
     if (s.level === prevLevel) return;
     if (!s.currentTankFileName || this._editorTankPlays() || s.playerEvolutionLocked) return;
-    const evoResult = this._computeEvolutions(s.currentTankFileName, s.level);
+    const evoResult = this._computeEvolutions(s.currentTankFileName, s.level, s.level > prevLevel ? 2 : 0);
     const prevLen = s.availableEvolutions.length;
     if (evoResult.upgrades.length > 0) {
       s.availableEvolutions = evoResult.upgrades;
@@ -16227,6 +16371,9 @@ export class GameLogic {
   public addToLibraryBatch(items: LibraryItem[]) {
     this.libraryRev++;
     let solids: string[] | null = null;
+    const lib = this.state.tankLibrary;
+    let at: Map<string, number> | null = null;
+    if (items.length > 32) { at = new Map(); for (let i = 0; i < lib.length; i++) { const id = lib[i].id; if (!at.has(id)) at.set(id, i); } }
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (item.fileData.type === 'Solid') {
@@ -16239,12 +16386,13 @@ export class GameLogic {
         if (at >= 0) this.state.otherLibrary[at] = item; else this.state.otherLibrary.push(item);
         continue;
       }
-      const existingIndex = this.state.tankLibrary.findIndex(l => l.id === item.id);
+      const existingIndex = at !== null && lib === this.state.tankLibrary ? (at.get(item.id) ?? -1) : this.state.tankLibrary.findIndex(l => l.id === item.id);
       if (existingIndex >= 0) {
         const _old1426 = this.state.tankLibrary[existingIndex];
         if (SMALL_FIX.G1426 !== 0 && _old1426.fileData?.type === 'FoodShape') this._forgetShapeDesign(_old1426.fileData.data as FoodShapeDesign);
         this.state.tankLibrary[existingIndex] = item;
       } else {
+        if (at !== null && lib === this.state.tankLibrary) at.set(item.id, this.state.tankLibrary.length);
         this.state.tankLibrary.push(item);
       }
       if (item.fileData.type === 'FoodShape') this.registerUserShapeDesign(item.fileData.data as FoodShapeDesign);
@@ -16800,6 +16948,7 @@ export class GameLogic {
     const prevTankSize = this.state.tankSize;
     const prevFovMult = this.state.fovMultiplier;
     this.state = { ...this.state, ...partialState };
+    if (this._spectator && !this.state.ghostMode) this.state.ghostMode = true;
     if (partialState.gameModeConfig !== undefined) syncTeamRules(this.state.gameModeConfig);
     const s = this.state;
     const _activeSides = this.getActiveLayerSides();
@@ -18611,7 +18760,7 @@ export class GameLogic {
   }
   public _mevBotInterest(e: EnemyTank, how: number, zone: number, target: EnemyTank | FloatingPolygon | null, portal: number, until: number, tag: number, seconds: number, giveUp: number,
                          toward = 0, giveUpTo = 0): void {
-    if (!e.active || e.isDying || (e._mevF & (MF_STANDS | MF_STAGE)) !== 0) return;
+    if (!e.active || e.isDying || (e._mevF & MF_STANDS) !== 0 || ((e._mevF & MF_STAGE) !== 0 && !this._errandBody(e))) return;
     const now = this.gameNow();
     if (how === 3) { this._intEnd(e); return; }
     if (giveUpTo > giveUp) giveUp += this._intRng.next() * (giveUpTo - giveUp);
@@ -18642,6 +18791,10 @@ export class GameLogic {
     e._intGiveUpAt = now + Math.max(1, giveUp) * 1000;
     e._intInsideAt = 0; e._intLastRoam = 0; e._intPickAt = 0;
     e._intRouteId = how === 0 ? 'errand:' + zone : e._intTargetId;
+  }
+  private _errandBody(e: EnemyTank): boolean {
+    return SMALL_FIX.R1179E !== 0 && (e._mevF & (MF_ORDER | MF_EDITOR | MF_GHOST)) === 0 && !e.isBaseProtector && !e.isSentryEnemy &&
+      !(AI_CONSTANTS.ARENA_CLOSER_AI !== 0 && e.arenaCloserAI === true) && !this._closerIds.has(e.id) && this._ctlBody !== e;
   }
   private _intEnd(e: EnemyTank): void {
     if (e._intRouteId !== '' && e.currentTargetId === e._intRouteId && e.aiState !== 'attacking') e.currentTargetId = null;
@@ -21034,7 +21187,24 @@ export class GameLogic {
     if (e._btRoute !== '') this._btDropRoute(e);
     return this._btWalkAbout(e, lx, ly, 0, near, navMs, ox, oy, bodyR, now, dtFactor);
   }
+  private _cfFood(e: EnemyTank): boolean { return e._cfOut !== 0 && SMALL_FIX.R1190F !== 0 && (SMALL_FIX.R1189 !== 0 || SMALL_FIX.R1190 !== 0); }
+  private _cfHeldCrasher(e: EnemyTank): boolean {
+    const id = e.currentTargetId;
+    if (id === null || e.currentTargetType !== 'shape') return false;
+    const ps = this.floatingPolygons;
+    for (let i = 0; i < ps.length; i++) { const q = ps[i]; if (q.id === id) return q.active && q.isCrasher === true; }
+    return false;
+  }
   private _tmFoodSet(e: EnemyTank): boolean {
+    if (this._cfFood(e)) {
+      const L = e._cfLead === this.state.playerId ? null : this._enemyById.get(e._cfLead);
+      if (L !== undefined) {
+        const r = (L === null ? this.getEffectivePlayerRadius() : this.getEffectiveEnemyRadius(L)) + e._cfOut - GRID_SPACING;
+        this._tmFx = L === null ? this.tankPos.x : L.position.x; this._tmFy = L === null ? this.tankPos.y : L.position.y;
+        this._tmFr2 = e._cfBack || (SMALL_FIX.R1189G !== 0 && e._cfBId >= 0 && this.gameNow() < e._cfBUntil) ? -1 : r * r;
+        return true;
+      }
+    }
     if (AI_CONSTANTS.BT_ONEGROUP !== 0 && e.hf.ogAway) { this._tmFx = e.position.x; this._tmFy = e.position.y; this._tmFr2 = -1; return true; }
     if (AI_CONSTANTS.HF_TEMPGROUP !== 0 && e.hf.gpLead !== '') {
       const _pl = e.hf.gpLead === 'P', _L = _pl ? undefined : this._enemyById.get(e.hf.gpLead);
@@ -21772,6 +21942,138 @@ export class GameLogic {
     if (e._btRoute !== '') this._btDropRoute(e);
     return this._btWalkAbout(e, cx, cy, cr + bodyR + 60, e._esRadius * 0.8, navMs, ox, oy, bodyR, now, dtFactor);
   }
+  private _cfRaised(e: EnemyTank): boolean {
+    return !!e._mevFollowOf && e._hordeLed !== true && e._zPack !== true && e.groupId !== ZOMBIE_GROUP;
+  }
+  private _cfSquares(e: EnemyTank): number {
+    if (e._btBits !== 0 || e._zPack) return 0;
+    if (e._mevFollowOf !== '') return SMALL_FIX.R1189 !== 0 && this._cfRaised(e) ? CF_RAISED_OUT : 0;
+    return SMALL_FIX.R1190 !== 0 && e.groupId !== ZOMBIE_GROUP && squadsOn(this.state.gameModeConfig) ? CF_SQUAD_OUT : 0;
+  }
+  private _cfStep(e: EnemyTank, lid: string, lx: number, ly: number, now: number): boolean {
+    e._cfLead = lid;
+    const sq = this._cfSquares(e);
+    if (sq === 0) { e._cfOut = 0; e._cfBack = false; e._cfKite = 0; return false; }
+    const L = lid === this.state.playerId ? null : this._enemyById.get(lid);
+    if (L === undefined) return false;
+    const lr = L === null ? this.getEffectivePlayerRadius() : this.getEffectiveEnemyRadius(L);
+    const dx = e.position.x - lx, dy = e.position.y - ly;
+    const gap = Math.sqrt(dx * dx + dy * dy) - lr - this.getEffectiveEnemyRadius(e);
+    const out = sq * GRID_SPACING, mid = 0.5 * (CF_IN + sq) * GRID_SPACING;
+    let walled = false;
+    if (SMALL_FIX.R1188 !== 0) {
+      const ms = this._getEnemyNavMapState(e);
+      const ox = this._navOffX, oy = this._navOffY;
+      if (ms !== null && ms.navigation && ms.walls.length > 0) walled = !this._btWayClear(ms, e.position.x - ox, e.position.y - oy, lx - ox, ly - oy, ox, oy, this._routeR(e));
+    }
+    const back = gap > out || walled || (e._cfBack && gap > mid);
+    e._cfOut = out; e._cfBack = back;
+    e.isRegrouping = back;
+    if (SMALL_FIX.R1189G !== 0 && sq === CF_RAISED_OUT) this._cfBlockScan(e, L, lx, ly, lr, now);
+    const st = e.aiState;
+    if (st === 'fleeing' || st === 'protecting_base') return true;
+    if (st === 'attacking' && (e.currentTargetType === 'enemy' || e.currentTargetType === 'player')) {
+      e._cfKite = back ? 2 : gap > out - GRID_SPACING ? 1 : 0;
+      return true;
+    }
+    let drop = st === 'following' && back;
+    if (st === 'targeting_shapes') {
+      const p = e.targetPosition;
+      drop = back || now < e._cfBUntil || (p !== null && Math.sqrt((p.x - lx) * (p.x - lx) + (p.y - ly) * (p.y - ly)) - lr > out && !(SMALL_FIX.R1190F !== 0 && this._cfHeldCrasher(e)));
+    }
+    if (drop) { e.aiState = 'roaming'; e.currentTargetId = null; e.currentTargetType = null; e.targetPosition = null; }
+    return true;
+  }
+  private _cfBlockScan(e: EnemyTank, L: EnemyTank | null, lx: number, ly: number, lr: number, now: number): void {
+    const n = this._threatCount;
+    if (n === 0) return;
+    const idx = this._threatIdx, ex = e.position.x, ey = e.position.y, evx = e.velocity.x, evy = e.velocity.y, myR = this.getEffectiveEnemyRadius(e);
+    const lvx = L === null ? this.tankVelocity.x : L.velocity.x, lvy = L === null ? this.tankVelocity.y : L.velocity.y;
+    const top = 0.8 * (getEnemyMoveSpeed(e) / this.movementZoom) * this._enemyTermFactor(e) / (SMALL_FIX.CH109 !== 0 ? this._enemySizeSpeedReduce(e) : 1);
+    let bestT = CF_BLOCK_FRAMES, bx = 0, by = 0, bid = -1, sideT = CF_SIDE_FRAMES, sx = 0, sy = 0;
+    for (let i = 0; i < n; i++) {
+      if (this._thChase[i] === 1) continue;
+      const vx = this._thVx[i], vy = this._thVy[i], v2 = vx * vx + vy * vy;
+      if (v2 < 0.25) continue;
+      const b = idx[i], px = b.position.x, py = b.position.y, dlx = px - lx, dly = py - ly, rr = this._thRad[i], reach = lr + rr;
+      const far = Math.sqrt(v2) * CF_SIDE_FRAMES + reach;
+      if (dlx * dlx + dly * dly > far * far) continue;
+      if (!b.active || b.health <= 0 || b.isFading || b.inExitPhase || !this._projHostileTo(b, e)) continue;
+      const tL = this._threatEtaF(dlx, dly, dlx * dlx + dly * dly, reach, vx, vy, lvx, lvy, false, 0);
+      if (tL < 0 || tL >= CF_SIDE_FRAMES) continue;
+      const dax = px - ex, day = py - ey;
+      const tA = this._threatEtaF(dax, day, dax * dax + day * day, myR + rr, vx, vy, evx, evy, false, 0);
+      if (tA >= 0 && tA <= tL) continue;
+      if (tL < sideT) { const dl = Math.sqrt(dlx * dlx + dly * dly); if (dl > 1) { sideT = tL; sx = dlx / dl; sy = dly / dl; } }
+      if (tL >= bestT) continue;
+      for (let k = 1; k <= 6; k++) {
+        const t = (tL * k) / 7, qx = px + vx * t, qy = py + vy * t, gx = qx - ex, gy = qy - ey;
+        if (Math.sqrt(gx * gx + gy * gy) - 0.7 * (myR + rr) <= top * t) { bestT = tL; bx = qx; by = qy; bid = b.bulletId; break; }
+      }
+    }
+    if (bid >= 0) { e._cfBX = bx; e._cfBY = by; e._cfBId = bid; e._cfBUntil = now + Math.min(800, bestT * (1000 / 60) + 50); }
+    if (sideT < CF_SIDE_FRAMES) { e._cfSX = sx; e._cfSY = sy; e._cfSUntil = now + CF_SIDE_MS; }
+  }
+  private _cfBlocksIt(e: EnemyTank): boolean {
+    return SMALL_FIX.R1189G !== 0 && e._cfBId >= 0 && this.gameNow() < e._cfBUntil && !!e.threatDodgeRef && e.threatDodgeRef.bulletId === e._cfBId;
+  }
+  private _cfRoam(e: EnemyTank, navMs: MapState | null, ox: number, oy: number, bodyR: number, now: number, dtFactor: number): boolean {
+    const L = e._cfLead === this.state.playerId ? null : this._enemyById.get(e._cfLead);
+    if (L === undefined || (L === null ? this.tankDying : (!L.active || L.isDying))) return false;
+    if (SMALL_FIX.R1189G !== 0 && e._cfBId >= 0 && now < e._cfBUntil) return this._cfBlockDrive(e, navMs, ox, oy, bodyR, dtFactor);
+    const cx = L === null ? this.tankPos.x : L.position.x, cy = L === null ? this.tankPos.y : L.position.y;
+    if (e._cfBack) return this._btDrive(e, cx, cy, navMs, ox, oy, bodyR, now, dtFactor, e._cfLead);
+    if (e._btRoute !== '') this._btDropRoute(e);
+    const lr = L === null ? this.getEffectivePlayerRadius() : this.getEffectiveEnemyRadius(L);
+    if (SMALL_FIX.R1189G !== 0 && now < e._cfSUntil) {
+      const pd = lr + bodyR + CF_IN * GRID_SPACING, sx = e._cfSX, sy = e._cfSY;
+      const side = sx * (e.position.y - cy) - sy * (e.position.x - cx) >= 0 ? 1 : -1, off = Math.min(0.9 * pd, bodyR + GRID_SPACING);
+      const along = Math.sqrt(pd * pd - off * off);
+      return this._btWalkAbout(e, cx + sx * along - sy * off * side, cy + sy * along + sx * off * side, 0, GRID_SPACING, navMs, ox, oy, bodyR, now, dtFactor);
+    }
+    return this._btWalkAbout(e, cx, cy, lr + bodyR + CF_IN * GRID_SPACING, lr + bodyR + e._cfOut - GRID_SPACING, navMs, ox, oy, bodyR, now, dtFactor);
+  }
+  private _cfBlockDrive(e: EnemyTank, navMs: MapState | null, ox: number, oy: number, bodyR: number, dtFactor: number): boolean {
+    const dx = e._cfBX - e.position.x, dy = e._cfBY - e.position.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 4) return true;
+    let dirX = dx / d, dirY = dy / d;
+    if (this._dodgeAdjust(e, dirX, dirY) && !this._cfBlocksIt(e)) { dirX = this._dodgeOut.dirX; dirY = this._dodgeOut.dirY; }
+    if (navMs && this._bodyTangentAdjust(e, dirX, dirY, navMs.cellSize * 0.75, null)) { dirX = this._bodyTanOut.dirX; dirY = this._bodyTanOut.dirY; }
+    if (navMs && this._steerGate(e, dirX, dirY, navMs, ox, oy, bodyR)) { dirX = this._steerGateOut.dirX; dirY = this._steerGateOut.dirY; }
+    applyFacingType(e, Math.atan2(dirY, dirX));
+    const spd = (getEnemyMoveSpeed(e) / this.movementZoom) * TANK_ACCEL * this._enemyThrustMult(e);
+    e.velocity.x += dirX * spd * dtFactor;
+    e.velocity.y += dirY * spd * dtFactor;
+    e.navTravelDirX = dirX; e.navTravelDirY = dirY;
+    e.targetTurretAngle = e.targetAngle;
+    e.smoothedAimPos = null;
+    return true;
+  }
+  private _cfKiteStep(e: EnemyTank, ms: MapState | null, ox: number, oy: number, now: number): boolean {
+    const L = e._cfLead === this.state.playerId ? null : this._enemyById.get(e._cfLead);
+    if (L === undefined || (L === null ? this.tankDying : (!L.active || L.isDying))) return false;
+    const cx = L === null ? this.tankPos.x : L.position.x, cy = L === null ? this.tankPos.y : L.position.y;
+    const dx = cx - e.position.x, dy = cy - e.position.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 1) return false;
+    this._ftDir.x = dx / d; this._ftDir.y = dy / d;
+    if (e._cfKite === 2 && ms !== null && ms.walls.length > 0) this._cfRouteStep(e, ms, ox, oy, now, cx, cy);
+    return true;
+  }
+  private _cfRouteStep(e: EnemyTank, ms: MapState, ox: number, oy: number, now: number, px: number, py: number): boolean {
+    if (SMALL_FIX.R1188 === 0 || !ms.navigation) return false;
+    const bodyR = this._routeR(e), lx = e.position.x - ox, ly = e.position.y - oy;
+    if (this._btWayClear(ms, lx, ly, px - ox, py - oy, ox, oy, bodyR)) return false;
+    const L = e._cfLead === this.state.playerId ? null : this._enemyById.get(e._cfLead);
+    if (L === undefined) return false;
+    const gx = (L === null ? this.tankPos.x : L.position.x) - ox, gy = (L === null ? this.tankPos.y : L.position.y) - oy;
+    ensureRegionFields(ms.navigation, ms, ox, oy);
+    const dist = ensureAuxDistField(ms.navigation, ms, e._cfLead, gx, gy, now, bodyR);
+    if (dist === null) return false;
+    const q = queryDistanceStep(ms.navigation, dist, lx, ly, false, bodyR);
+    if (!q.ok) return false;
+    this._ftDir.x = q.dirX; this._ftDir.y = q.dirY;
+    return true;
+  }
   private _ftKind(e: EnemyTank, p: FloatingPolygon, hold: boolean): number {
     const vm = this._mev!;
     if (!p.active || p.fadingOut || p._mev < 0 || p.isIntangible) return 0;
@@ -22044,6 +22346,7 @@ export class GameLogic {
   }
 
   private _doors: { beh: number; ms: MapState; walls: number[]; cells: number[]; shut: boolean; built: boolean; crush: number; shutAt: number }[] = [];
+  private _wtyped: { beh: number; ms: MapState; w: WallEntity; kind: number | undefined; ox: number; oy: number }[] = [];
   private _doorBuild(p: ReturnType<typeof compileEvents>): void {
     this._doorReset();
     const multi = this.areaStates.length > 0;
@@ -22109,6 +22412,68 @@ export class GameLogic {
     for (const d of this._doors) if (d.shut !== d.built) { this._doorApply(d, d.built); if (touched.indexOf(d.ms) < 0) touched.push(d.ms); }
     this._doors.length = 0;
     for (const ms of touched) this._doorNavSync(ms);
+  }
+
+  private _wtypeBuild(p: ReturnType<typeof compileEvents>): void {
+    this._wtypeReset();
+    for (const b of p.behaviors) if (b.k === 'wallType' && b.on) this._wtypeSet(p, b.idx, true);
+  }
+  private _wtypeSet(p: ReturnType<typeof compileEvents>, beh: number, on: boolean): void {
+    const list = this._wtyped, nav: MapState[] = [];
+    let moved = false;
+    if (!on) {
+      for (let j = list.length - 1; j >= 0; j--) {
+        const r = list[j];
+        if (r.beh !== beh) continue;
+        list.splice(j, 1);
+        moved = this._wtypeBack(r, nav) || moved;
+      }
+    } else {
+      const b = p.behaviors[beh];
+      if (!b || b.k !== 'wallType' || list.some(r => r.beh === beh)) return;
+      const t = Number(b.a.type ?? '6');
+      if (!Number.isInteger(t) || t < 0 || t >= WALL_RULES.length) return;
+      const z = p.zones[b.zone];
+      if (!z || z.uid < 0) return;
+      const multi = this.areaStates.length > 0;
+      const ms = multi ? this.areaStates[z.areaIdx] : this.mapState;
+      if (!ms) return;
+      const ox = multi && this.areaBounds[z.areaIdx] ? this.areaBounds[z.areaIdx].centerX : 0, oy = multi && this.areaBounds[z.areaIdx] ? this.areaBounds[z.areaIdx].centerY : 0;
+      const rc = z.rects;
+      for (let i = 0; i < ms.walls.length; i++) {
+        const w = ms.walls[i];
+        if (!w.active || w.door !== undefined || (w.kind ?? 0) === t) continue;
+        let inside = false;
+        for (let k = 0; k + 3 < rc.length; k += 4) if (w.x >= rc[k] && w.x <= rc[k + 2] && w.y >= rc[k + 1] && w.y <= rc[k + 3]) { inside = true; break; }
+        if (!inside || (z.poly !== null && !polyHas(z.poly, w.x, w.y))) continue;
+        list.push({ beh, ms, w, kind: w.kind, ox, oy });
+        if (mmOpenKind(w.kind) !== mmOpenKind(t) && nav.indexOf(ms) < 0) nav.push(ms);
+        this._mmSetKind(ms, i, t, ox, oy);
+        moved = true;
+      }
+    }
+    if (!moved) return;
+    for (const ms of nav) if (ms.navigation) rebuildNavigation(ms.navigation, ms);
+    this.mmMapVer++; this.admin.mapVer++;
+  }
+  private _wtypeBack(r: { ms: MapState; w: WallEntity; kind: number | undefined; ox: number; oy: number }, nav: MapState[]): boolean {
+    if (r.ms !== this.mapState && this.areaStates.indexOf(r.ms) < 0) return false;
+    const i = r.ms.walls.indexOf(r.w);
+    if (i < 0) return false;
+    if (mmOpenKind(r.w.kind) !== mmOpenKind(r.kind) && nav.indexOf(r.ms) < 0) nav.push(r.ms);
+    this._mmSetKind(r.ms, i, r.kind ?? 0, r.ox, r.oy);
+    return true;
+  }
+  private _wtypeReset(): void {
+    const list = this._wtyped;
+    if (list.length === 0) return;
+    const nav: MapState[] = [];
+    let moved = false;
+    for (let j = list.length - 1; j >= 0; j--) moved = this._wtypeBack(list[j], nav) || moved;
+    list.length = 0;
+    if (!moved) return;
+    for (const ms of nav) if (ms.navigation) rebuildNavigation(ms.navigation, ms);
+    this.mmMapVer++; this.admin.mapVer++;
   }
   private _doorCrush(dtFactor: number): void {
     const now = this.gameNow(), sec = dtFactor / 60;
@@ -22331,6 +22696,90 @@ export class GameLogic {
   }
   private _mmRetyped: { ms: MapState; w: WallEntity; kind: number; until: number }[] = [];
   private _mmRndA: number | null = null;
+  private readonly _wtAmp = new Float64Array(WT_COUNT).fill(1);
+  public _mevWallsStrength(typeIdx: number, pct: number): void {
+    if (SMALL_FIX.R1179A === 0) return;
+    const t = WALL_STRENGTH_KINDS[typeIdx];
+    if (t === undefined || !Number.isFinite(pct)) return;
+    this._wtAmp[t] = 1 + Math.max(-90, Math.min(200, pct)) / 100;
+  }
+  public _mevThrow(e: EnemyTank | null, angle: number, cells: number): void {
+    if (SMALL_FIX.R1179H === 0) return;
+    if (e === null ? (this.tankDying || this.state.playerDead) : (!e.active || e.isDying)) return;
+    const ms = this.mapState;
+    const dist = cells * (ms && ms.cellSize > 0 ? ms.cellSize : GRID_SPACING);
+    if (!(dist > 0) || !Number.isFinite(dist)) return;
+    const lnKeep = e === null ? this._playerLnDamp() : this._enemyLnDamp(e);
+    const k = Math.exp(2 * lnKeep);
+    if (!(k < 0.999999)) return;
+    const a = Number.isFinite(angle) ? angle : this._throwWay(e, dist);
+    const thr = this._wormholeThrowSpeed(dist * (1 - k) / k, lnKeep, this._drvDt);
+    const ux = Math.cos(a), uy = Math.sin(a);
+    if (e === null) { this.tankVelocity.x += ux * thr; this.tankVelocity.y += uy * thr; return; }
+    if (PORTAL_BOT_FREE !== 0) this._botPortalPush(e, ux * thr, uy * thr);
+    else { e.velocity.x += ux * thr; e.velocity.y += uy * thr; }
+  }
+  private _throwWay(e: EnemyTank | null, dist: number): number {
+    const x0 = e === null ? this.tankPos.x : e.position.x, y0 = e === null ? this.tankPos.y : e.position.y;
+    const size = e === null ? this.getEffectivePlayerRadius() * 2 : this.getEffectiveEnemyRadius(e) * 2;
+    let first = 0;
+    for (let t = 0; t < 8; t++) {
+      const a = Math.random() * Math.PI * 2;
+      if (t === 0) first = a;
+      if (!this.mapState) return a;
+      if (this._throwClear(x0, y0, Math.cos(a), Math.sin(a), dist, size)) return a;
+    }
+    return first;
+  }
+  private _throwClear(x0: number, y0: number, ux: number, uy: number, dist: number, size: number): boolean {
+    const ms = this.mapState!;
+    const step = (ms.cellSize > 0 ? ms.cellSize : GRID_SPACING) * 0.5;
+    for (let d = step; d < dist; d += step) if (!this._spawnGeometryClear(x0 + ux * d, y0 + uy * d, size, false)) return false;
+    const x = x0 + ux * dist, y = y0 + uy * dist;
+    if (!this._spawnGeometryClear(x, y, size, false)) return false;
+    const _gn = this._guardDiscsNow();
+    if (spawnHazardAt(_NO_PORTALS, ms.customAreas, x, y, size * 0.5 + GRID_SPACING, true, false, this._guardDiscs, _gn)) return false;
+    const inArea = this._lookupAreaCollision(x, y);
+    const _ms = inArea ? this._areaColMs! : ms;
+    return !outsidePlayfieldOf(x - (inArea ? this._areaColOffX : 0), y - (inArea ? this._areaColOffY : 0), size * 0.5, _ms.mapHalf, _ms.mapHalfY);
+  }
+  public _mevTripGrace(e: EnemyTank | null): void {
+    if (SMALL_FIX.R1179J === 0) return;
+    if (e === null) {
+      if (this.tankDying || this.state.playerDead) return;
+      const now = this.gameNow();
+      this._tripGracePlayer(now);
+      this._graceHoldUntil = now + MEV_GRACE_HOLD_MS;
+      return;
+    }
+    if (e.active && !e.isDying) this._tripGraceBot(e, this.gameNow());
+  }
+  public _mevSkillAdd(e: EnemyTank | null, n: number): void {
+    if (SMALL_FIX.R1179K === 0 || !Number.isFinite(n)) return;
+    if (e === null) {
+      const sp = Math.max(0, this.state.skillPoints + Math.round(n));
+      if (sp === this.state.skillPoints) return;
+      this.state.skillPoints = sp;
+      if (this.onStateChange) this.onStateChange(this.state);
+      return;
+    }
+    if (!e.active || e.isDying) return;
+    const sp0 = e.skillPoints || 0;
+    e.skillPoints = Math.max(0, sp0 + Math.round(n));
+    e.mevSkillGift = Math.max(0, (e.mevSkillGift || 0) + e.skillPoints - sp0);
+  }
+  public _mevPortalOpen(n: number, open: boolean, areaId: string): void {
+    if (SMALL_FIX.R1179O === 0 || !(n >= 1)) return;
+    const ms = this.mapState;
+    const t = ms ? this._mapConfigForArea(areaId) : null;
+    const rows = t ? builtPortalRows(t.cfg) : null;
+    if (!ms || !rows || n > rows.length) return;
+    const id = rows[Math.floor(n) - 1].id;
+    for (let i = 0; i < ms.portals.length; i++) {
+      const p = ms.portals[i];
+      if (p.id === id && p.areaId === areaId) { holdPortal(p, open, this.gameNow()); return; }
+    }
+  }
   public _mevWallsRetype(share: number, seconds: number): void {
     this._mmEnsureBuilt();
     if (this._mm.length === 0) return;
@@ -22450,6 +22899,61 @@ export class GameLogic {
     if (was !== null) this._mev!.noteWallTouch(b, was.kind ?? 0, false);
     if (is !== null) this._mev!.noteWallTouch(b, is.kind ?? 0, true);
   }
+  private _etOn = false;
+  private _etN = 0;
+  private _etNow = 0;
+  private readonly _etE: (EnemyTank | null)[] = new Array(ET_SLOTS).fill(null);
+  private readonly _etEid: string[] = new Array(ET_SLOTS).fill('');
+  private readonly _etT: (EnemyTank | null)[] = new Array(ET_SLOTS).fill(null);
+  private readonly _etTid: string[] = new Array(ET_SLOTS).fill('');
+  private readonly _etD = new Float64Array(ET_SLOTS);
+  private readonly _etAt = new Float64Array(ET_SLOTS);
+  private _etNote(ent: EnemyTank, tank: EnemyTank | null, touch: number): void {
+    const tid = tank !== null ? tank.id : this.state.playerId;
+    const cdx = (tank !== null ? tank.position.x : this.tankPos.x) - ent.position.x, cdy = (tank !== null ? tank.position.y : this.tankPos.y) - ent.position.y;
+    const c = Math.sqrt(cdx * cdx + cdy * cdy), far = c > touch ? c : touch;
+    for (let k = 0; k < this._etN; k++) {
+      if (this._etE[k] === ent && this._etT[k] === tank && this._etEid[k] === ent.id && this._etTid[k] === tid) {
+        this._etAt[k] = this._etNow;
+        if (far > this._etD[k]) this._etD[k] = far;
+        return;
+      }
+    }
+    const m = this._mev!;
+    const b = tank !== null ? (tank as unknown as MevBody) : m.host.playerBody();
+    if (b === null) return;
+    if (this._etN < ET_SLOTS) {
+      const k = this._etN++;
+      this._etE[k] = ent; this._etEid[k] = ent.id; this._etT[k] = tank; this._etTid[k] = tid; this._etD[k] = far; this._etAt[k] = this._etNow;
+    }
+    m.noteEntityTouch(b, ent as unknown as MevBody);
+  }
+  private _etSweep(now: number): void {
+    this._etNow = now;
+    let n = this._etN;
+    for (let k = 0; k < n; ) {
+      const e = this._etE[k]!, t = this._etT[k];
+      let keep = e.active && !e.isDying && e.id === this._etEid[k];
+      let tx = 0, ty = 0;
+      if (keep) {
+        if (t === null) { keep = !this.tankDying && !this.state.ghostMode && this._etTid[k] === this.state.playerId; tx = this.tankPos.x; ty = this.tankPos.y; }
+        else { keep = t.active && !t.isDying && t.id === this._etTid[k]; tx = t.position.x; ty = t.position.y; }
+      }
+      if (keep && now - this._etAt[k] > ET_HOLD_MS) {
+        const dx = tx - e.position.x, dy = ty - e.position.y, r = this._etD[k] + ET_LEAVE;
+        keep = dx * dx + dy * dy <= r * r;
+      }
+      if (keep) { k++; continue; }
+      n--;
+      this._etE[k] = this._etE[n]; this._etEid[k] = this._etEid[n]; this._etT[k] = this._etT[n]; this._etTid[k] = this._etTid[n]; this._etD[k] = this._etD[n]; this._etAt[k] = this._etAt[n];
+      this._etE[n] = null; this._etT[n] = null;
+    }
+    this._etN = n;
+  }
+  private _etReset(): void {
+    for (let k = 0; k < this._etN; k++) { this._etE[k] = null; this._etT[k] = null; }
+    this._etN = 0; this._etOn = false;
+  }
   public _mmPanelTakes(w: WallEntity): void {
     for (let i = 0; i < this._mm.length; i++) { const k = this._mm[i].moverOf(w); if (k >= 0) { this._mm[i].release(k, this._mmHost); this.mmMapVer++; return; } }
   }
@@ -22525,6 +23029,7 @@ export class GameLogic {
   private _mevGodTimers: { e: EnemyTank; id: string; until: number }[] = [];
   private _godByHim: { e: EnemyTank; id: string }[] = [];
   private _mevPlayerGodUntil = 0;
+  private _graceHoldUntil = 0;
   private _mevGodStatusN = new Map<EnemyTank, number>();
   private _mevPlayerGodStatus = 0;
   private _mevPlayerGodWas = false;
@@ -22597,6 +23102,7 @@ export class GameLogic {
     this._dkBuild(p, null);
     this._fzBuild(p);
     this._doorBuild(p);
+    this._wtypeBuild(p);
     this._glowBuild(p, null);
     if (p.match.maxTanksAlive !== undefined) this._mevSetRoom(p.match.maxTanksAlive);
     this._mevBossSideProblems(p);
@@ -22612,6 +23118,9 @@ export class GameLogic {
     if (!p.hasContent) {
       this._mevRuleOnly = SMALL_FIX.G880 !== 0;
       if (SMALL_FIX.G652 !== 0 && p.match.shrink) this._mevStartedAt = this.gameNow();
+      this._mevNoFlee = p.match.botsNeverFlee === true;
+      this._mevSpectate = SMALL_FIX.R1179S !== 0 && p.match.spectateAfterDeath === true;
+      this._mevNoSmash = p.match.botsNoSmashers === true;
       if (SMALL_FIX.GH590 !== 0) {
         this._mevPeace = MISSING_MODES.ON !== 0 && p.match.peaceful === true;
         this._ageAtStart = MISSING_MODES.ON !== 0 && !this.tripping && typeof p.match.startAged === 'number' && p.match.startAged > 0 ? Math.min(60, p.match.startAged) : 0;
@@ -22626,10 +23135,15 @@ export class GameLogic {
     this._mevOn = true;
     this._mevLastNow = this.gameNow();
     this._mevStartedAt = this._mevLastNow;
+    this._etReset(); this._etOn = SMALL_FIX.R1179T !== 0 && vm.wantsEntityTouch(); this._etNow = this._mevLastNow;
+    this._wtAmp.fill(1);
     if (MISSING_MODES.ON !== 0) { setPortalModeRoll(() => this.portalModeRoll()); if (this.mapState) for (const p of this.mapState.portals) if (p.toMode === 'random' && p._timedActive) p._toModeNow = this.portalModeRoll(); }
     this._clans = null; this._clansMade = false;
     if (this._ctlBody !== null) { this.state.ghostMode = this._ctlGhostWas; this._ctlBody = null; }
     this._mevPeace = MISSING_MODES.ON !== 0 && p.match.peaceful === true;
+    this._mevNoFlee = p.match.botsNeverFlee === true;
+    this._mevSpectate = SMALL_FIX.R1179S !== 0 && p.match.spectateAfterDeath === true;
+    this._mevNoSmash = p.match.botsNoSmashers === true;
     this._ageAtStart = MISSING_MODES.ON !== 0 && !this.tripping && typeof p.match.startAged === 'number' && p.match.startAged > 0 ? Math.min(60, p.match.startAged) : 0;
     vm.standEntities(this._mevLastNow);
     this._mevSensors = vm.sensors();
@@ -22637,6 +23151,11 @@ export class GameLogic {
   }
   private _mevStartedAt = 0;
   private _mevPeace = false;
+  private _mevNoFlee = false;
+  private _mevSpectate = false;
+  private _mevNoSmash = false;
+  public _spectator = false;
+  private _spectatorWasOut = false;
   private _ageAtStart = 0;
   private _ageReady(): boolean {
     if (this.gameNow() - this._mevStartedAt > 5000) return true;
@@ -22727,7 +23246,10 @@ export class GameLogic {
     this._mevRuleOnly = false;
     if (SMALL_FIX.G709 !== 0) this._spawnAreaIdx = 0;
     if (SMALL_FIX.G724 !== 0) this._specDied = null;
-    this._mevPeace = false; this._ageAtStart = 0;
+    this._mevPeace = false; this._ageAtStart = 0; this._mevNoFlee = false;
+    this._mevNoSmash = false;
+    this._isPoolEnd();
+    this._mevSpectate = false; this._spectator = false; this._spectatorWasOut = false;
     this._tpClear();
     this._tmClear();
     if (this._ctlBody !== null) { this.state.ghostMode = this._ctlGhostWas; this._ctlBody = null; }
@@ -22739,11 +23261,14 @@ export class GameLogic {
     this._mevSensors = []; for (const e of this.state.enemyTanks) if (e._intKind !== 0) this._intEnd(e);
     this._btJoinQ.length = 0; this._btJoinId.length = 0; for (const e of this.state.enemyTanks) if (e._btBits > 0) { this._btDropRoute(e); btResetLife(e); }
     this._btShieldHeal = false;
+    this._wtypeReset();
     this._doorReset();
     this._mevNoRespawn.clear();
     this.mevResult = null;
     clearMatchTree();
     this._closeHold = false;
+    this._etReset();
+    this._wtAmp.fill(1);
     this._mevAreasDrop();
     this.dark.clear(); DARK_HOOK.botHides = null; this._dkPlayerInDark = false; this._dkAnyInDark = false; this._dkPlayerSeesAll = false;
     this._mevPlayerHpDmgK = 1; this._mevPlayerHpFragK = 1;
@@ -24086,6 +24611,7 @@ export class GameLogic {
     void zoneIdx;
     this._dkBehaviorSet(behaviorRow, on);
     if (this._doors.length > 0) this._doorSet(behaviorRow, on);
+    if (this._mev !== null && this._mev.p.behaviors[behaviorRow]?.k === 'wallType') this._wtypeSet(this._mev.p as unknown as ReturnType<typeof compileEvents>, behaviorRow, on);
     if (this._mev !== null && this._mev.p.behaviors[behaviorRow]?.k === 'glow') this._glowSoon();
     let killMoved = false;
     for (const r of this._mevAreaOfBeh[behaviorRow] ?? []) {
@@ -24145,12 +24671,12 @@ export class GameLogic {
     let n = 0;
     const et = this.state.enemyTanks;
     for (let i = 0; i < et.length; i++) { const e = et[i]; if (e.active && !e.isDying && !e.isBaseProtector && (e._mevF & MF_PLACED) === 0) n++; }
-    if (this._shareRoom() && this.state.isTestMode && !this.tankDying && !this.state.playerDead) n++;
+    if (this._shareRoom() && this.state.isTestMode && !this.tankDying && !this.state.playerDead && !this._spectator) n++;
     return n;
   }
   public _mevLivingLeft(): boolean {
     const s = this.state;
-    if (s.isTestMode && !this.tankDying && !s.playerDead) return true;
+    if (s.isTestMode && !this.tankDying && !s.playerDead && !this._spectator) return true;
     const et = s.enemyTanks;
     for (let i = 0; i < et.length; i++) if (this._livingPlayerBot(et[i])) return true;
     if (this._closeState !== 0 || this._arenaPlacesTaken() >= s.maxEnemies) return false;
@@ -24240,7 +24766,9 @@ export class GameLogic {
     return this.tankLibraryKeyForItemId(it.id) || fileKeyOf(it) || w;
   }
   private _mevTreeSeen(): void {
-    if (this.state.currentTankFileName) this.state.availableEvolutions = this._computeEvolutions(this.state.currentTankFileName, this.state.level).upgrades;
+    if (!this.state.currentTankFileName) return;
+    const r = this._computeEvolutions(this.state.currentTankFileName, this.state.level, 3);
+    if (r.wait !== true) this.state.availableEvolutions = r.upgrades;
   }
   public mevHudLine = '';
   public _mevShowOnHud(text: string): void { this.mevHudLine = text; }
@@ -25366,6 +25894,7 @@ export class GameLogic {
 
   private startGracePeriod(at?: number): void {
     if (SMALL_FIX.G903 !== 0) this._sceneGraceOwn = false;
+    this._graceHoldUntil = 0;
     if (this.state.gracePeriodActive) this.endGracePeriod();
     this.state._preGraceGodMode = SMALL_FIX.GH377 && this._mevPlayerGodUntil !== 0 ? this._mevPlayerGodWas : this.state.godMode;
     this.state.gracePeriodActive = true;
@@ -25899,6 +26428,7 @@ export class GameLogic {
       mapConfig.enableBossSpawns = bossSpawnsDefaultFor(config.mode) && worldHasBosses(config.world);
       if (_bossGroups) mapConfig.bossGroups = _bossGroups;
       else if (SMALL_FIX.R789) mapConfig.bossGroups = undefined;
+      setBossPackWords(mapConfig, config.tankPack === 'istrong' && _bossGroups ? istrongCategoriesOf(_bossGroups) : null);
       mapConfig.bossInitialDelay = undefined;
       mapConfig.bossSpawnCooldown = undefined;
       mapConfig.bossesCanGrow = undefined;
@@ -25916,12 +26446,14 @@ export class GameLogic {
       const _ma = this.state.multiAreaConfig;
       const _pw = (a: AreaConfig) => isPortalWorldAreaId(a.id) && (_bossBlockRan || a.mapConfig.enableBossSpawns === undefined);
       if (_ma.areas.some(_pw)) {
-        this.state.multiAreaConfig = { ..._ma, areas: _ma.areas.map(a => !_pw(a) ? a : { ...a, mapConfig: {
+        const _g039 = config.tankPack === 'istrong' ? modeBossGroups(config.mode, config.growth, isManhuntMode(config.mode)) : null;
+        const _ip039 = _g039 ? istrongCategoriesOf(_g039) : null;
+        this.state.multiAreaConfig = { ..._ma, areas: _ma.areas.map(a => !_pw(a) ? a : { ...a, mapConfig: setBossPackWords({
           ...a.mapConfig,
           enableBossSpawns: bossSpawnsDefaultFor(config.mode),
           bossGroups: modeBossGroups(config.mode, config.growth, isManhuntMode(config.mode)) ?? a.mapConfig.bossGroups,
           bossInitialDelay: undefined, bossSpawnCooldown: undefined, bossesCanGrow: undefined, bossesUsePortals: undefined, bossStrengthEveryWay: undefined,
-        } }) };
+        }, _ip039) }) };
       }
     }
 
@@ -27052,6 +27584,8 @@ export class GameLogic {
     if (SMALL_FIX.R879 !== 0 && this._mm.length > 0) { const now = this.gameNow(); for (let i = 0; i < this._mm.length; i++) this._mm[i].settle(now, this._mmHost); if (this._mmDirty.length > 0) this._mmFlush(); }
     const _doorsWere = SMALL_FIX.R880 !== 0 && this._mev !== null && this._doors.length > 0 ? this._doors.map(d => ({ beh: d.beh, shut: d.shut, shutAt: d.shutAt })) : null;
     if (_doorsWere !== null) this._doorReset();
+    const _wtWere = this._mev !== null && this._wtyped.length > 0 ? Array.from(new Set(this._wtyped.map(r => r.beh))) : null;
+    if (_wtWere !== null) this._wtypeReset();
     this.mapState = resizeMapState(ms, gc, gcY);
     if (SMALL_FIX.G1376B !== 0) this.admin.rocksAfterResize();
     if (_doorsWere !== null && this._mev !== null) {
@@ -27066,6 +27600,7 @@ export class GameLogic {
       if (moved) this._doorNavSync(this.mapState);
       this._glowSoon();
     }
+    if (_wtWere !== null && this._mev !== null) for (const beh of _wtWere) this._wtypeSet(this._mev.p as unknown as ReturnType<typeof compileEvents>, beh, true);
     const _ms080 = this.mapState;
     if (SMALL_FIX.CH080 !== 0 && this._mev !== null && _ms080) {
       this.dark.setMapBox(-_ms080.mapHalf, -(_ms080.mapHalfY ?? _ms080.mapHalf), _ms080.mapHalf, _ms080.mapHalfY ?? _ms080.mapHalf);
@@ -27103,6 +27638,13 @@ export class GameLogic {
   private _closerIds = new Set<string>();
   public onRequestExit: (() => void) | null = null;
   public arenaClosing(): boolean { return this._closeState !== 0; }
+  private _spectatorOut(now: number): void {
+    this._spectator = false;
+    this._spectatorWasOut = true;
+    this.tankDying = true;
+    this.tankDeathStartTime = now;
+    this.updateState({ playerDead: true, deathMenuOpenedAt: now, classTreeOpen: false, evolutionMenuVisible: false, autoFire: false, autoSpin: false });
+  }
   public isArenaCloser(e: EnemyTank): boolean { return this._closerIds.size !== 0 && this._closerIds.has(e.id); }
 
   public _chatArenaClose(): void {
@@ -27154,6 +27696,7 @@ export class GameLogic {
     return !shouldSkipTeamCollision(c.team, c.aiBehavior, c.groupId, o.team, o.aiBehavior, o.groupId, c.camp, o.camp);
   }
   private _closeStripProtections(now: number): void {
+    if (this._spectator) this._spectatorOut(now);
     const s = this.state;
     if (s.gracePeriodActive) this.endGracePeriod();
     if (s.godMode || s.ghostMode || s._preGraceGodMode) this.updateState({ godMode: false, ghostMode: false, _preGraceGodMode: false });
@@ -27529,7 +28072,9 @@ export class GameLogic {
   }
   public madeTankWord(e: EnemyTank): string { return e._madeWord; }
   public mevKindWord(e: EnemyTank): string { return (e._mevF & MF_STAGE) !== 0 && this._mev !== null ? this._mev.kindWordOf(e._mev, e as unknown as MevBody) : ''; }
+  private _tierTaken = 0;
   private _startTankKey(ai: number = this._spawnAreaIdx): string {
+    if (this.state.gameModeConfig.tankPack === 'istrong') { const r = bookTreeRootOfPage('istrong-arms-race'); if (r && this.getTankLibraryMap().has(r)) return r; }
     if (this.state.gameModeConfig.armsRace) { const r = bookTreeRootOfPage('arms-race'); if (r) return r; }
     const mac = this.state.multiAreaConfig;
     if (SMALL_FIX.CH104 !== 0 && mac.enableMultiArea && ai > 0 && ai < mac.areas.length) { const st = mac.areas[ai].startingTankFileName; if (st) return st; }
@@ -27831,6 +28376,7 @@ export class GameLogic {
       if (this._wtFirst === null) this._wtFirst = w;
       if (this._wtNowN < 4) this._wtNowW[this._wtNowN++] = w;
       const rule = WALL_RULES[w.kind];
+      const amp = this._wtAmp[w.kind];
       const nx = wallN.x, ny = wallN.y;
       if (w === lock) this._wtOutLock = true;
       this._wtBodyFor(kind, ref, seen);
@@ -27954,7 +28500,8 @@ export class GameLogic {
         continue;
       }
       if (rule.sizeAdd !== 0) this._wtOutSize += rule.sizeAdd;
-      if (rule.view > this._wtOutView) this._wtOutView = rule.view;
+      const vw = rule.view > 1 ? rule.view * amp : rule.view;
+      if (vw > this._wtOutView) this._wtOutView = vw;
       if (rule.paint) { if (SMALL_FIX.G1353B !== 0) { hPW = w; hPQ = q; } else this.admin.wallPaint(kind, ref, wallSlotOf(w)); }
       if (rule.team) {
         if (SMALL_FIX.G1353B === 0) this.admin.wallJoin(kind, ref, wallTeamOfWall(w));
@@ -27966,9 +28513,9 @@ export class GameLogic {
       if (!tick) continue;
       if (rule.hit > 0 && !spared) {
         if (hPQ >= 0 || hTQ >= 0) { this._wtGiveHeld(kind, ref, hPW, hPQ, hTW, hTQ); hPW = null; hTW = null; hPQ = -1; hTQ = -1; seen = NaN; }
-        this._wtHurt(kind, ref, rule.hit, true, 0); acted = true;
+        this._wtHurt(kind, ref, rule.hit * amp, true, 0); acted = true;
       }
-      if (rule.heal > 0) { this._wtHeal(kind, ref, rule.heal); acted = true; }
+      if (rule.heal > 0) { this._wtHeal(kind, ref, rule.heal * amp); acted = true; }
       if (rule.bounce > 0) {
         const vn = vel.x * nx + vel.y * ny; if (vn < 0) { vel.x -= nx * vn; vel.y -= ny * vn; }
         const kn = kb.x * nx + kb.y * ny; if (kn < 0) { kb.x -= nx * kn; kb.y -= ny * kn; }
@@ -28426,8 +28973,9 @@ export class GameLogic {
 
   public async beginPlaySession(config: GameModeConfig): Promise<void> {
     if (this.playSessionActive || this._playSessionStarting || this.state.isTestMode) return;
-    this.onBeforeMatch?.();
-    this._playSessionStarting = true;
+    if (SMALL_FIX.R1187P !== 0) { try { this.onBeforeMatch?.(); } catch (e) { console.error('[project] autosave failed', e); } }
+    else this.onBeforeMatch?.();
+    if (SMALL_FIX.R1187P === 0) this._playSessionStarting = true;
     this._playSessionSnapshot = {
       gameModeConfig: structuredClone(this.state.gameModeConfig),
       mapConfig: structuredClone(this.state.mapConfig),
@@ -28443,6 +28991,7 @@ export class GameLogic {
       spawnRate: this.state.spawnRate,
       velocityInheritance: this.state.velocityInheritance,
     };
+    if (SMALL_FIX.R1187P !== 0) this._playSessionStarting = true;
     try {
       this._resetEngineSetupForPlaySession();
       this.applyGameMode(config, true);
@@ -28453,6 +29002,10 @@ export class GameLogic {
       this._sealDebugForPlay();
       if (isPlaySandbox(this.state.gameModeConfig)) this.admin.grantConductor();
     } catch (err) {
+      if (SMALL_FIX.R1187P !== 0 && this.state.isTestMode) {
+        this.playSessionActive = false;
+        try { this.exitTestMode(); } catch (e) { console.error('Play session start failed: the match could not be left', e); }
+      }
       this._restorePlaySnapshot();
       throw err;
     } finally {
@@ -28491,6 +29044,7 @@ export class GameLogic {
     const snap = this._playSessionSnapshot;
     if (!snap) return;
     this._playSessionSnapshot = null;
+    this._isPoolEnd();
     this.state.gameModeConfig = snap.gameModeConfig;
     if (SMALL_FIX.GH627 !== 0) setTeamTwoGreen(modeWearsTeamTwoGreen(snap.gameModeConfig));
     this.state.mapConfig = snap.mapConfig;
@@ -29148,8 +29702,8 @@ export class GameLogic {
     const dark = isGameDark();
     const od = odCopiesActive(this.state.gameModeConfig.mode);
     const bossOn = BOSS_COPIES.ON;
-    if (this._tankLibraryMap && this._tankLibraryMapVersion === ver && this._tankLibraryMapDark === dark && this._tankLibraryMapOd === od && this._tankLibraryMapBoss === bossOn) return this._tankLibraryMap;
-    const map = new Map<string, LibraryItem>();
+    if (this._tankLibraryMap && this._tankLibraryMapVersion === ver && this._tankLibraryMapDark === dark && this._tankLibraryMapOd === od && this._tankLibraryMapBoss === bossOn) return realmMapAgain(this._tankLibraryMap);
+    const map = newLibMap(() => this.state.tankLibrary);
     for (let i = 0; i < lib.length; i++) {
       const item = lib[i];
       if (item.fileData.type !== 'Tank') continue;
@@ -29526,6 +30080,7 @@ export class GameLogic {
   public evolveToTank(fileName: string, isPlayerChoice = false, announce = true, spawn = false): boolean {
     if (isPlayerChoice && this.state.playerEvolutionLocked) return false;
     if (isPlayerChoice && this._specId !== '') return false;
+    if (this._spectator) return false;
     const libMap = this.getTankLibraryMap();
     let item = libMap.get(fileName);
     if (!item && SMALL_FIX.GH508 && fileName.startsWith(MAP_TANK_HEAD)) {
@@ -29634,7 +30189,8 @@ export class GameLogic {
     this.state.currentTankFileName = fileName;
     if (SMALL_FIX.G1289 !== 0) this.state.arrasResist = computeArrasResistance(tankResistBaseOf(this._plResist()), this.getDerivedBrst());
     this.state.playerEvolutionLocked = false;
-    const evoResult = this._computeEvolutions(fileName, savedLevel);
+    if (spawn) this._tierTaken = 0; else if (isPlayerChoice && !isMenuTank(fileName)) this._tierTaken++;
+    const evoResult = this._computeEvolutions(fileName, savedLevel, 1);
     this.state.availableEvolutions = evoResult.upgrades;
     this.state.evolutionBranchLabels = evoResult.labels;
     this.state.evolutionMenuVisible = this._shouldShowDreadEvolutionMenu();
@@ -29645,7 +30201,7 @@ export class GameLogic {
       const _evoIsDread = getTreeRoot(fileName) === 'dreadOfficialV1' || (SMALL_FIX.R903 !== 0 && getTreeRoot(fileName) === V2_DREAD);
       if (!_evoIsMenu && !_evoIsDread) {
         this.state.devMenuBypassActive = false;
-      } else if (evoResult.upgrades.length === 0) {
+      } else if (evoResult.upgrades.length === 0 && evoResult.wait !== true) {
         this.state.devMenuBypassActive = false;
       }
     }
@@ -29687,7 +30243,12 @@ export class GameLogic {
     if (this.onStateChange) this.onStateChange(this.state);
   }
 
-  private _computeEvolutions(tankName: string, level: number): { upgrades: string[]; labels: string[] } {
+  private _computeEvolutions(tankName: string, level: number, waitMode = 0): { upgrades: string[]; labels: string[]; wait?: boolean } {
+    const _tl = this.state.gameModeConfig.tierLevels;
+    if (_tl && !this.state.devMenuBypassActive && (waitMode !== 0 || (tankName === this.state.currentTankFileName && level === this.state.level))
+        && !tierOpenForHim(_tl, this._tierTaken, level)) return { upgrades: [], labels: [] };
+    const _w = waitMode !== 0 && this._realmWaits();
+    if (_w && !matchTreeReady(tankName)) return this._realmWaitFor(tankName, waitMode);
     const entries = matchTreeGroups(tankName);
     if (!entries) return { upgrades: [], labels: [] };
 
@@ -29703,6 +30264,7 @@ export class GameLogic {
     const labels: string[] = [];
     const _v2Gate = MISSING_MODES.ON !== 0 && this.state.gameModeConfig.mode !== 'old-dreadnoughts' && !this.state.devMenuBypassActive && getTreeRoot(tankName) === V2_DREAD;
 
+    if (_w) this._realmPend.length = 0;
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       if (entry.tier > level) continue;
@@ -29710,14 +30272,63 @@ export class GameLogic {
       const tierLabel = entry.tier > 0 ? `Tier ${entry.tier <= 15 ? 1 : entry.tier <= 30 ? 2 : 3} (Lv.${entry.tier})` : '';
       for (let j = 0; j < entry.upgrades.length; j++) {
         const name = entry.upgrades[j];
+        if (_w && !realmRowReady(name)) { this._realmPend.push(name); continue; }
         if (libMap.has(name)) {
           upgrades.push(name);
           labels.push(tierLabel);
         }
       }
     }
+    if (_w && this._realmPend.length !== 0) return this._realmWaitFor(tankName, waitMode);
 
     return { upgrades, labels };
+  }
+
+  public _realmWaitKey = '';
+  public _realmWaitMode = 0;
+  private _realmPend: string[] = [];
+  private _realmWaits(): boolean { return SMALL_FIX.R1187W !== 0 && REALM_ON && this._fsActive && this.state.isTestMode; }
+  private _realmWaitFor(key: string, mode: number): { upgrades: string[]; labels: string[]; wait: boolean } {
+    if (this._realmWaitKey !== key || (REALM_WAIT_RANK[mode] ?? 0) > (REALM_WAIT_RANK[this._realmWaitMode] ?? 0)) this._realmWaitMode = mode;
+    this._realmWaitKey = key;
+    return { upgrades: [], labels: [], wait: true };
+  }
+  private _realmWaitStep(ms: number): boolean {
+    const key = this._realmWaitKey, mode = this._realmWaitMode;
+    if (key !== (this.state.currentTankFileName ?? '') || !this._realmWaits()) { this._realmWaitKey = ''; this._realmWaitMode = 0; return false; }
+    const end = performance.now() + ms;
+    try {
+      if (!matchTreeStep(key, ms)) return true;
+      let r = this._computeEvolutions(key, this.state.level, mode);
+      if (r.wait === true) {
+        if (!realmRowsStep(this._realmPend, Math.max(0, end - performance.now()))) return true;
+        r = this._computeEvolutions(key, this.state.level, mode);
+        if (r.wait === true) return true;
+      }
+      this._realmWaitKey = ''; this._realmWaitMode = 0;
+      this._realmOffer(r, mode);
+    } catch (e) {
+      this._realmWaitKey = ''; this._realmWaitMode = 0;
+      throw e;
+    }
+    return true;
+  }
+  private _realmOffer(r: { upgrades: string[]; labels: string[] }, mode: number): void {
+    const s = this.state;
+    if (mode === 3) s.availableEvolutions = r.upgrades;
+    else if (mode === 2) {
+      if (this._editorTankPlays() || s.playerEvolutionLocked || r.upgrades.length === 0) return;
+      const prevLen = s.availableEvolutions.length;
+      s.availableEvolutions = r.upgrades;
+      s.evolutionBranchLabels = r.labels;
+      if (r.upgrades.length > prevLen && this._shouldShowDreadEvolutionMenu() && !this.tankDying && !s.playerDead && !s.classTreeOpen) s.evolutionMenuVisible = true;
+    } else {
+      s.availableEvolutions = r.upgrades;
+      s.evolutionBranchLabels = r.labels;
+      s.evolutionMenuVisible = this._shouldShowDreadEvolutionMenu() && !this.tankDying && !s.playerDead && !s.classTreeOpen;
+      if (mode === 1 && s.devMenuBypassActive && r.upgrades.length === 0) s.devMenuBypassActive = false;
+    }
+    if (this.onStateChange) this.onStateChange(s);
   }
 
   private _resolveTankConfigForEnemy(enemy: EnemyTank): TankConfig | null {
@@ -29975,6 +30586,7 @@ export class GameLogic {
     this._fsJumpPlayer();
     if (!this.state.isTestMode) return false;
     if (this.tankDying || this.state.tankSpawning) return false;
+    if (this._spectator) return false;
     if (enemyId === this.state.playerId) return false;
     if (isMenuTank(this.state.currentTankFileName ?? '')) {
       this.pushMessage('Take Over refused: you are on a menu tank. Pick a real tank first.');
@@ -30034,7 +30646,7 @@ export class GameLogic {
     const oldZoom = this.zoom;
     const canPlayerEvolve = this.state.evolutionMenuVisible && this.state.availableEvolutions.length > 0;
     const _tgtKey = target.currentTankName || this.enemyTankKey(target);
-    const canBotEvolve = this._computeEvolutions(_tgtKey, Number.POSITIVE_INFINITY).upgrades.length > 0;
+    const canBotEvolve = (this._realmWaits() && !matchTreeReady(_tgtKey)) || this._computeEvolutions(_tgtKey, Number.POSITIVE_INFINITY).upgrades.length > 0;
 
     const isTeamMode = teamColourMode(kindMode(gm)) || (SMALL_FIX.G836 !== 0 && sandboxTeamsOn(gm));
     const _tgtTeamNo = this._teamNumberOf(target.team);
@@ -30131,7 +30743,7 @@ export class GameLogic {
     this.state.devMenuBypassActive = false;
     if (canBotEvolve) {
       this.state.playerEvolutionLocked = false;
-      const evo = this._computeEvolutions(this.state.currentTankFileName ?? '', this.state.level);
+      const evo = this._computeEvolutions(this.state.currentTankFileName ?? '', this.state.level, 4);
       this.state.availableEvolutions = evo.upgrades;
       this.state.evolutionBranchLabels = evo.labels;
       this.state.evolutionMenuVisible = this._shouldShowDreadEvolutionMenu();
@@ -30285,6 +30897,7 @@ export class GameLogic {
   public matchSerial = 0;
   public readonly feel = new FeelFrame();
   public enterTestMode() {
+    this._spectator = false; this._spectatorWasOut = false;
     this.ceCancel(); this.resetEditorView(true);
     this.matchSerial++;
     this.feel.matchStart(this.matchSerial, this.state.mapConfig ? this.state.mapConfig.seed : 0);
@@ -30383,6 +30996,7 @@ export class GameLogic {
         godMode: false,
         ghostMode: false,
         _preGraceGodMode: false,
+        ...(SMALL_FIX.R1183 !== 0 ? { dbgHudCores: false } : null),
 
         level: 0,
         currentXp: 0,
@@ -30565,6 +31179,8 @@ export class GameLogic {
       this._nextBossSpawnTime = bossSpawnsActive(_bossCfg)
         ? now + bossInitialDelay(_bossCfg)
         : Infinity;
+      this._bossPickStop();
+      if (BOSS_SPAWN_FEATURE !== 0 && REALM_ON && bossSpawnsActive(_bossCfg) && bossPackIstrong(_bossCfg)) this._bossPickEnsure(_bossCfg);
     }
 
     this.playerVisitedAreaIds.clear();
@@ -30675,6 +31291,7 @@ export class GameLogic {
     this.zoom = MOTION_ARRAS.VIEW_GLIDE_ALL ? this._noTankZoom() : this.targetZoom;
 
     this.resetGroupSystem(squadsOn(this.state.gameModeConfig));
+    this._isPoolBegin(this._playSessionSnapshot !== null ? IS_POOL_LOAD_MS : 0);
     this.autoSpawnTeamBots();
     this._mevBegin();
     this._computeSmartFit();
@@ -30901,13 +31518,23 @@ export class GameLogic {
     return Math.max(0, RESPAWN_COOLDOWN_MS - elapsed);
   }
 
-  public respawnPlayer(): void {
+  public respawnPlayer(): void { this._revivePlayer(false); }
+  public becomeSpectator(): void { if (this.canBecomeSpectator()) this._revivePlayer(true); }
+  public canBecomeSpectator(): boolean {
+    return this._mevSpectate && this.state.isTestMode && this.state.playerDead && !this._spectator && this._closeState === 0
+      && this.respawnRefusedWhy() !== '' && this.respawnCooldownRemainingMs() <= 0;
+  }
+  public isSpectator(): boolean { return this._spectator; }
+  public spectateAfterDeathOn(): boolean { return this._mevSpectate; }
+  public spectatorWasOut(): boolean { return this._spectatorWasOut; }
+  private _revivePlayer(asSpectator: boolean): void {
     if (this._closeState !== 0) return;
     this._fsJumpPlayer();
     if (!this.state.isTestMode || !this.state.playerDead) return;
     if (SMALL_FIX.R1079 !== 0) this._dbgWatchOn = false;
     if (this.respawnCooldownRemainingMs() > 0) return;
-    if (this.respawnRefusedWhy() !== '') return;
+    if (!asSpectator && this.respawnRefusedWhy() !== '') return;
+    this._spectatorWasOut = false;
     if (SMALL_FIX.GH289 !== 0) {
       const pid = this.state.playerId, bs = this.bullets;
       for (let i = 0; i < bs.length; i++) { const b = bs[i]; if (b.active && b.hitIds.size !== 0) b.hitIds.delete(pid); }
@@ -30916,10 +31543,10 @@ export class GameLogic {
     if (this.state.paused) this.setPaused(false);
 
     const _rsGm = this.state.gameModeConfig;
-    const _rsR = _rsGm.growth && _rsGm.growthModel === 'rules' && _rsGm.growthRules?.respawn.on ? _rsGm.growthRules.respawn : null;
+    const _rsR = !asSpectator && _rsGm.growth && _rsGm.growthModel === 'rules' && _rsGm.growthRules?.respawn.on ? _rsGm.growthRules.respawn : null;
     const _rsCap = isManhuntMode(kindMode(_rsGm)) ? MANHUNT_LEVEL_CAP : (_rsGm.levelCap ?? 45);
     const _rsXp0 = _rsR ? growthRespawnXp(_rsR, this._deathXp) : 0;
-    const respawnLevel = this.respawnLevelNow();
+    const respawnLevel = asSpectator ? 0 : this.respawnLevelNow();
     const _rsXp = SMALL_FIX.R994 !== 0
       ? (_rsR ? Math.min(_rsXp0, XP_LIMIT) : respawnLevel > 0 ? xpThresholdForLevel(respawnLevel - 1) : 0)
       : _rsR ? (levelForXp(_rsXp0) > _rsCap ? (respawnLevel > 0 ? XP_REQUIREMENTS[respawnLevel - 1] : 0) : _rsXp0) : (respawnLevel > 0 ? XP_REQUIREMENTS[respawnLevel - 1] : 0);
@@ -30948,12 +31575,14 @@ export class GameLogic {
     this.state.devMenuBypassActive = false;
     this.state.playerEvolutionLocked = false;
 
-    this.pushMessage('You have spawned! Welcome to the game.', now);
-    this.pushMessage('You will be invulnerable until you move or shoot.', now);
+    if (!asSpectator) {
+      this.pushMessage('You have spawned! Welcome to the game.', now);
+      this.pushMessage('You will be invulnerable until you move or shoot.', now);
+    }
 
-    const _tank104 = this._startTankKey(), _msg104 = this._nextMessageId;
+    const _tank104 = asSpectator ? 'basic' : this._startTankKey(), _msg104 = this._nextMessageId;
     const _give104 = (startTank: string): void => {
-    if (!this._editorTankPlays()) {
+    if (!this._editorTankPlays() || asSpectator) {
       this.state.currentBranchRoot = getTreeRoot(startTank);
       this._sizeSlideBase = 0;
       if (!this.evolveToTank(startTank, false, false, true) && SMALL_FIX.GH344 !== 0 && startTank !== 'basic') {
@@ -31002,16 +31631,16 @@ export class GameLogic {
     _give104(_tank104);
     const _msg104b = this._nextMessageId;
 
-    this._placePlayerAtSpawn();
-    const _wtCp = this.wallCheckpoint();
+    if (!asSpectator) this._placePlayerAtSpawn();
+    const _wtCp = asSpectator ? null : this.wallCheckpoint();
     if (_wtCp !== null) { this.tankPos.x = _wtCp.x; this.tankPos.y = _wtCp.y; this._fsJumpPlayer(); }
-    if (!(SMALL_FIX.GH504 && _wtCp !== null)) this._placePlayerNearGroup();
-    if (this.areaStates.length > 0 && this.state.multiAreaConfig.enableMultiArea) {
+    if (!asSpectator && !(SMALL_FIX.GH504 && _wtCp !== null)) this._placePlayerNearGroup();
+    if (!asSpectator && this.areaStates.length > 0 && this.state.multiAreaConfig.enableMultiArea) {
       this.playerAreaId = this.areaBounds.length > 0 ? this.areaBounds[0].id : '';
       if (SMALL_FIX.GH490 && _wtCp !== null) { const a = this._areaIndexAtWorld(this.tankPos.x, this.tankPos.y); if (a >= 0) this.playerAreaId = this.areaBounds[a].id; }
       else if (SMALL_FIX.G1093 !== 0) { const a = this._areaIndexAtWorld(this.tankPos.x, this.tankPos.y); if (a >= 0) this.playerAreaId = this.areaBounds[a].id; }
     }
-    if (SMALL_FIX.CH104 !== 0 && !this._editorTankPlays()) {
+    if (SMALL_FIX.CH104 !== 0 && !this._editorTankPlays() && !asSpectator) {
       const ai104 = this._startTankAreaNow();
       const want104 = this._startTankKey(ai104 < 0 ? 0 : ai104);
       if (want104 !== _tank104) {
@@ -31046,8 +31675,7 @@ export class GameLogic {
     this.tankDeathStartTime = 0;
     this.tankDamageOverlay = 0;
     if (this.state.gracePeriodActive) this.endGracePeriod();
-    this.startGracePeriod();
-
+    if (!asSpectator) this.startGracePeriod();
     const _rspMaxHp = this.state.tankHP * this.getStatMultiplier('maxHealth');
     const _rspMaxShield = this.state.tankShieldCapacity * this.getStatMultiplier('shieldCapacity');
     this.updateState({
@@ -31065,6 +31693,11 @@ export class GameLogic {
       autoSpin: false,
       leaderboardVersion: this.state.leaderboardVersion + 1,
     });
+    if (asSpectator) {
+      this._spectator = true;
+      this.updateState({ ghostMode: true, playerEvolutionLocked: true, evolutionMenuVisible: false, classTreeOpen: false });
+      return;
+    }
     this._mevNotePlayerSpawned();
   }
 
@@ -31117,6 +31750,7 @@ export class GameLogic {
   }
 
   public exitTestMode() {
+    this._spectator = false; this._spectatorWasOut = false;
     this._seenOk = false;
     if (ALL_MODES.ON !== 0 && this.state.gameModeConfig.armsRace === true && !this.state.gameModeConfig.preset) clearMatchTree();
     if (this._poolStash) {
@@ -31125,6 +31759,7 @@ export class GameLogic {
       this._poolStash = null;
     }
     this._matchRocksOnly = false;
+    this._bossPickStop();
     if (this._fsActive) this.fixedStepEnd();
     if (this.state.paused) {
       this._totalPausedMs += performance.now() - this._pauseStartMs;
@@ -32653,6 +33288,12 @@ export class GameLogic {
   private _nextBossSpawnTime: number = Infinity;
 
   private _liveBossId: string = '';
+  private _bossPickFor: readonly { id: string; weight: number }[] | null = null;
+  private _bossPickKey = '';
+  private _bossPickCat = '';
+  private _bossPickR = NaN;
+  private _bossPickRAt = 0;
+  private _bossPickLast = 0;
   private _playerIsBoss = false;
   private _exBossSeq = 0;
   private _exBossCfgIds = new Set<string>();
@@ -33081,7 +33722,7 @@ export class GameLogic {
   private finalizeAutoBotUpgrades(enemy: EnemyTank): void {
     const libMap = this.getTankLibraryMap();
     const item = enemy.currentTankName ? libMap.get(enemy.currentTankName) : undefined;
-    const aiCat = item ? this._findCategoryForTank(item.name) : null;
+    const aiCat = this._catOfKey(enemy.currentTankName, item);
     const _g1395BHad = enemy.categoryPreferredDistance !== undefined;
     const _g1395Had = enemy.categoryPreferredDistance !== undefined;
     enemy.keepAttackingThroughCover = undefined;
@@ -33164,9 +33805,9 @@ export class GameLogic {
     for (let i = 0; i < cfgs.length; i++) if (cfgs[i].id === enemy.configId) { cfg = cfgs[i]; break; }
     const oldItem = oldKey ? libMap.get(oldKey) : undefined;
     const newItem = enemy.currentTankName ? libMap.get(enemy.currentTankName) : undefined;
-    const oldCat = oldItem ? this._findCategoryForTank(oldItem.name)
+    const oldCat = oldItem ? this._catOfKey(oldKey, oldItem)
       : (cfg ? this._findCategoryForTank(cfg.sourceLibraryName || cfg.enemyName) : null);
-    const newCat = newItem ? this._findCategoryForTank(newItem.name) : null;
+    const newCat = newItem ? this._catOfKey(enemy.currentTankName, newItem) : null;
     if (oldCat === newCat) return;
     enemy.keepAttackingThroughCover = undefined;
     enemy.catNoBackBoost = undefined; enemy.catNoGapDist = undefined;
@@ -33211,14 +33852,29 @@ export class GameLogic {
     enemy.arrasResist = computeArrasResistance(tankResistBaseOf(enemy.resistBase), getEnemyDerivedBrst(enemy));
   }
 
+  private _botMayTake(name: string, libMap: Map<string, LibraryItem>): boolean {
+    const it = libMap.get(name);
+    if (!it) return false;
+    if (SMALL_FIX.R1179X === 0 || !this._mevNoSmash) return true;
+    const fd = it.fileData;
+    if (!fd || fd.type !== 'Tank') return true;
+    const cfg = fd.data as TankConfig;
+    return !isSmasherStatNames(cfg.statNamesType, cfg.isSmasher);
+  }
   private evolveBotStep(enemy: EnemyTank, free = false): void {
     const libMap = this.getTankLibraryMap();
 
     const _onBook = ALL_MODES.ON !== 0 && (this.state.gameModeConfig.armsRace === true || (SMALL_FIX.GH581 !== 0 && getTreeRoot(enemy.currentTankName) === V2_DREAD));
     const allUpgrades = getUpgradesForTank(enemy.currentTankName, _onBook);
+    const _tl = this.state.gameModeConfig.tierLevels;
+    if (_tl && !free && enemy.botTreeTier > 0 && !tierOpenAt(_tl, enemy.botTreeTier - 1, enemy.level)) {
+      enemy.evolutionComplete = true;
+      enemy.isEvolving = false;
+      return;
+    }
     const available: string[] = [];
     for (let i = 0; i < allUpgrades.length; i++) {
-      if (libMap.has(allUpgrades[i])) available.push(allUpgrades[i]);
+      if (this._botMayTake(allUpgrades[i], libMap)) available.push(allUpgrades[i]);
     }
 
     if (available.length > 0) {
@@ -33236,7 +33892,8 @@ export class GameLogic {
         : available[Math.floor(Math.random() * available.length)];
       const _from = enemy.currentTankName;
       this.applyBotEvolution(enemy, pick, libMap);
-      if (ALL_MODES.ON !== 0) enemy.botTreeTier = treeTierOfUpgrade(_from, pick, enemy.botTreeTier);
+      if (_tl) enemy.botTreeTier++;
+      else if (ALL_MODES.ON !== 0) enemy.botTreeTier = treeTierOfUpgrade(_from, pick, enemy.botTreeTier);
     } else if (!free) {
       enemy.evolutionComplete = true;
       enemy.isEvolving = false;
@@ -33263,6 +33920,161 @@ export class GameLogic {
     enemy.isEvolving = true;
     enemy.nextEvolveTime = now + BOT_EVOLVE_INTERVAL_MIN + Math.random() * (BOT_EVOLVE_INTERVAL_MAX - BOT_EVOLVE_INTERVAL_MIN);
   }
+  private _isAsk: BotPoolAsk | null = null;
+  private _isPaths = new Map<string, BotPath>();
+  private _isWay: BotPath | null = null;
+  private _isWayK = -1;
+  private _isOpts: string[] = [];
+  public isBotWays = 0;
+  public isBotClimbs = 0;
+
+  private _isPoolBegin(waitMs: number): void {
+    const gm = this.state.gameModeConfig;
+    if (gm.tankPack !== 'istrong' || !REALM_ON) { this._isPoolEnd(); return; }
+    const tec = gm.teamEnemyConfig;
+    const n = !tec ? 0 : isFfaStyleMode(kindMode(gm)) ? (tec.ffa || 0) : (tec.team1 || 0) + (tec.team2 || 0) + (tec.team3 || 0) + (tec.team4 || 0);
+    const ask: BotPoolAsk = {
+      count: Math.max(1, Math.min(IS_POOL_MAX_WAYS, Math.floor(n) || 0)),
+      seed: ((this.state.mapConfig.seed | 0) ^ IS_POOL_SALT) >>> 0,
+      noSmashers: SMALL_FIX.R1179X !== 0 && this._mevNoSmash,
+      buildAll: !!gm.tierLevels,
+    };
+    this._isPaths.clear();
+    this._isAsk = ask;
+    this._isPoolHold(ask);
+    this._isPoolWarm(waitMs);
+  }
+  private _isPoolHold(ask: BotPoolAsk): void {
+    _isPoolHere = ask; _isPoolWhole = false;
+    botPoolStart(ask);
+  }
+  private _isPoolWarm(waitMs: number): void {
+    if (!(waitMs > 0) || _isPoolHere === null) return;
+    const end = performance.now() + waitMs;
+    while (!_isPoolWhole && !botPoolReady()) {
+      const t0 = performance.now();
+      _isPoolWhole = botPoolStep(IS_POOL_SLICE_MS);
+      const t1 = performance.now();
+      if (t1 >= end || (!_isPoolWhole && t1 - t0 < IS_POOL_IDLE_MS)) break;
+    }
+  }
+  private _isPoolEnd(): void {
+    this._isAsk = null;
+    this._isPaths.clear();
+    if (_isPoolHere !== null) { _isPoolHere = null; _isPoolWhole = false; botPoolClear(); }
+  }
+  private _isPoolAdopt(): void {
+    const a = this._isAsk;
+    const held = MC_ISTRONG_BOTPOOL_MODULE.get();
+    const h = Array.isArray(held) && held[0] && typeof held[0] === 'object' ? held[0] as BotPoolAsk : null;
+    _isPoolWhole = false;
+    if (a === null) { _isPoolHere = null; if (h !== null) botPoolClear(); return; }
+    _isPoolHere = a;
+    if (h === null || h.count !== a.count || h.seed !== a.seed || h.noSmashers !== a.noSmashers || h.buildAll !== a.buildAll) botPoolStart(a);
+    this._isPoolWarm(IS_POOL_ADOPT_MS);
+  }
+  private _isPoolPump(frameDt: number): void {
+    if (!REALM_ON || !this.state.isTestMode) return;
+    const a = this._isAsk;
+    if (this.state.gameModeConfig.tankPack !== 'istrong') { if (a !== null) this._isPoolEnd(); return; }
+    if (a === null) { this._isPoolBegin(0); return; }
+    if (_isPoolHere === null) { this._isPoolHold(a); return; }
+    _isPoolWhole = botPoolStep(Math.min(AI_CONSTANTS.NAV_EXACT_PUMP_MAX_MS, Math.max(AI_CONSTANTS.NAV_EXACT_PUMP_MIN_MS,
+      frameDt * 1000 * AI_CONSTANTS.NAV_EXACT_PUMP_FRAME_FRAC)));
+  }
+  private _isWayOf(enemy: EnemyTank): boolean {
+    this._isWay = null; this._isWayK = -1;
+    if (this._isAsk === null || _isPoolHere === null) return false;
+    const idn = hfIdNum(enemy.id);
+    const way = botPoolTake(hfHash(idn, 446, 0));
+    if (way === null || way.length === 0) return false;
+    const t = this.state.gameModeConfig.tierLevels;
+    let k = 0;
+    if (!t) k = Math.min(way.length - 1, Math.max(0, Math.floor(botPathStop(way, hfHash(idn, 447, 0))) || 0));
+    else while (k + 1 < way.length && tierOpenAt(t, k + 1, enemy.level)) k++;
+    while (k >= 0 && !botPoolKeyReady(way[k])) k--;
+    if (k < 0) return false;
+    this._isWay = way; this._isWayK = k;
+    return true;
+  }
+  private _isBotStart(enemy: EnemyTank): void {
+    if (!this._isWayOf(enemy)) return;
+    const way = this._isWay!, k = this._isWayK, key = way[k];
+    this.applyBotEvolution(enemy, key, this.getTankLibraryMap());
+    if (enemy.currentTankName !== key) return;
+    enemy.botTreeTier = k + 2;
+    enemy.evolutionComplete = true;
+    enemy.isEvolving = false;
+    if (this.state.gameModeConfig.tierLevels) {
+      if (this._isPaths.size >= IS_PATHS_PRUNE) this._isPrune();
+      this._isPaths.set(enemy.id, way);
+    }
+    this.isBotWays++;
+  }
+  private _isPrune(): void {
+    const live = new Set<string>();
+    const es = this.state.enemyTanks;
+    for (let i = 0; i < es.length; i++) if (es[i].active) live.add(es[i].id);
+    for (const id of this._isPaths.keys()) if (!live.has(id)) this._isPaths.delete(id);
+  }
+  private _isBotNext(enemy: EnemyTank, name: string): number {
+    const out = this._isOpts;
+    out.length = 0;
+    const way = this._isPaths.get(enemy.id);
+    if (way !== undefined) {
+      const at = enemy.botTreeTier - 2;
+      if (at + 1 >= way.length || (at >= 0 && way[at] !== name)) return 0;
+      if (!botPoolKeyReady(way[at + 1])) return -1;
+      out.push(way[at + 1]);
+      return 1;
+    }
+    return realmOwns(name) ? 0 : 2;
+  }
+  private _isBotTierTick(enemy: EnemyTank, now: number): void {
+    const t = this.state.gameModeConfig.tierLevels;
+    if (!t || !enemy.isAutoSpawned || !enemy.evolutionComplete || enemy.botTreeTier < 1) return;
+    if (!enemy.isEvolving && !tierOpenAt(t, enemy.botTreeTier - 1, enemy.level)) return;
+    const name = enemy.currentTankName;
+    if (!name || enemy.isBaseProtector || (enemy._mevF & MF_STAGE) !== 0 || enemy.isSentryEnemy || this._isSpawnSystemBoss(enemy) || this._isDreadTankName(name)) return;
+    if (enemy.isEvolving) {
+      if (now < enemy.nextEvolveTime) return;
+      enemy.isEvolving = false;
+      if (!tierOpenAt(t, enemy.botTreeTier - 1, enemy.level)) return;
+    } else {
+      const n0 = this._isBotNext(enemy, name);
+      if (n0 === 0) { enemy.botTreeTier = 0; return; }
+      if (n0 < 0) return;
+      enemy.isEvolving = true;
+      enemy.nextEvolveTime = now + BOT_EVOLVE_INTERVAL_MIN + Math.random() * (BOT_EVOLVE_INTERVAL_MAX - BOT_EVOLVE_INTERVAL_MIN);
+      return;
+    }
+    const n = this._isBotNext(enemy, name);
+    if (n === 0) { enemy.botTreeTier = 0; return; }
+    if (n < 0) return;
+    const sp = enemy.skillPoints;
+    if (n === 1) {
+      const pick = this._isOpts[0];
+      this.applyBotEvolution(enemy, pick, this.getTankLibraryMap());
+      if (enemy.currentTankName !== pick) { enemy.botTreeTier = 0; return; }
+      enemy.botTreeTier++;
+    } else {
+      this.evolveBotStep(enemy, true);
+      if (enemy.currentTankName === name) { enemy.botTreeTier = 0; return; }
+    }
+    if (SMALL_FIX.CC006 !== 0) enemy.skillPoints = sp;
+    this._reapplyBotCategory(enemy, name);
+    this.isBotClimbs++;
+  }
+  private _catOfKey(key: string | null | undefined, item: LibraryItem | undefined): AIBehaviorCategory | null {
+    if (!item) return null;
+    const c = this._findCategoryForTank(item.name);
+    if (c !== null || !key || !REALM_ON) return c;
+    const base = realmBaseFileOf(key);
+    if (base === null || base === key) return null;
+    const b = this.getTankLibraryMap().get(base);
+    return b ? this._findCategoryForTank(b.name) : null;
+  }
+
   public dreadBotEvolutions = 0;
   private _dreadOpts: string[] = [];
   private _botDreadOptions(tankName: string, level: number): number {
@@ -33442,7 +34254,7 @@ export class GameLogic {
     }
 
     const preSpent = _UPGRADE_KEYS.reduce((s, k) => s + enemy.upgrades[k], 0);
-    enemy.skillPoints = Math.max(0, Math.min(Math.min(enemy.level, maxPts) + enemy.bonusSkillPoints, maxPts) - preSpent);
+    enemy.skillPoints = Math.max(0, Math.min(Math.min(enemy.level, maxPts) + enemy.bonusSkillPoints, maxPts) + (enemy.mevSkillGift || 0) - preSpent);
 
     enemy.penetrationBase = newConfig.tankPenetrationBase ?? ARRAS_TANK_BASE_PENETRATION;
     enemy.touchScale = newConfig.tankTouchScale ?? 1;
@@ -33560,9 +34372,12 @@ export class GameLogic {
     if (SMALL_FIX.GH579 !== 0) enemy._koUntil = 0;
     enemy._wtAt = -1e9; enemy._wtPortal = null; enemy._wtSize = 0; enemy._wtSvX = 0; enemy._wtSvY = 0; enemy._wtOw = 0; enemy._wtOwPx = 0; enemy._wtOwPy = 0; enemy._wtOwPk = 0; enemy._wtStAge = 0; enemy._wtStX = 0; enemy._wtStY = 0; enemy._wtStMX = 0; enemy._wtStMY = 0;
     enemy._mevSightK = 1; enemy._mevSightSet = 0; enemy._mevUnitK = 1; enemy._mevStraight = false;
+    enemy._fxColour = 0;
+    if (SMALL_FIX.R1186 !== 0) enemy.mevSkillGift = 0;
     enemy._mevColour = -1; enemy._mevInvis = -1; enemy._mevSpeedK = 1; enemy._mevHpK = 1; enemy._mevHpDmgK = 1; enemy._mevHpFragK = 1; enemy._mevPushWas = -1; enemy._mevPushK = 1; enemy._mevFollowOf = ''; enemy._zMind = false; enemy._hordeLed = false; enemy._hordeAt = 0; enemy._zPack = false; enemy._packTargetId = ''; enemy._packTargetPlayer = false; enemy._zSwarmN = 0; enemy._zSwarmLag = 0;
     btResetLife(enemy);
     if (SMALL_FIX.R1066 !== 0) { enemy._tmSt = 0; enemy._tmPendSt = -1; enemy._tmPendAt = 0; enemy._tmBk = 0; }
+    enemy._cfLead = ''; enemy._cfOut = 0; enemy._cfBack = false; enemy._cfKite = 0; enemy._cfBUntil = 0; enemy._cfBId = -1; enemy._cfSUntil = 0;
     if (SMALL_FIX.R1067 !== 0) { enemy._hsHome = false; enemy._hsHomeAt = 0; }
     if (SMALL_FIX.GH335 !== 0) enemy.isBossTier = config.isBossTier ?? false;
     enemy.aiBehavior = config.aiBehavior;
@@ -34373,6 +35188,7 @@ export class GameLogic {
       enemy.evolutionComplete = false;
       enemy.isEvolving = false;
       enemy.nextEvolveTime = _now + BOT_EVOLVE_DELAY_MIN + Math.random() * (BOT_EVOLVE_DELAY_MAX - BOT_EVOLVE_DELAY_MIN);
+      if (this._isAsk !== null) this._isBotStart(enemy);
     } else {
       enemy.isAutoSpawned = false;
       enemy.graceActive = false;
@@ -35211,7 +36027,7 @@ export class GameLogic {
     }
 
     this._updateBossSpawn(now);
-    if (this._mevOn) { const m = this._mev!; const d = now - this._mevLastNow; this._mevLastNow = now; this._mevGodTick(now); if (this._sceneGuard) this._sceneGuardTick(now); if (this._mevAreaFormulas.length !== 0 && now >= this._mevAreaFormulaAt) this._mevAreaFormulaTick(now); if (this._btJoinQ.length > 0) this._btJoinFlush(); this._mevStepOnce(now, d > 0 ? d : 16.67); this._dkTick((d > 0 ? d : 16.67) / 1000); if (this._mevSensors.length > 0) this._sensePass(now); }
+    if (this._mevOn) { const m = this._mev!; const d = now - this._mevLastNow; this._mevLastNow = now; this._mevGodTick(now); if (this._sceneGuard) this._sceneGuardTick(now); if (this._mevAreaFormulas.length !== 0 && now >= this._mevAreaFormulaAt) this._mevAreaFormulaTick(now); if (this._btJoinQ.length > 0) this._btJoinFlush(); if (this._etOn) this._etSweep(now); this._mevStepOnce(now, d > 0 ? d : 16.67); this._dkTick((d > 0 ? d : 16.67) / 1000); if (this._mevSensors.length > 0) this._sensePass(now); }
     else if (SMALL_FIX.G1182 !== 0 && this._mevAreaFormulas.length !== 0 && now >= this._mevAreaFormulaAt) this._mevAreaFormulaTick(now);
   }
 
@@ -35224,6 +36040,12 @@ export class GameLogic {
       ? this._mapConfigForAreaIdFast(this.playerAreaId)
       : this.state.mapConfig;
     if (!bossSpawnsActive(cfg)) return;
+    const _ip = REALM_ON && bossPackIstrong(cfg);
+    if (_ip) {
+      this._bossPickEnsure(cfg);
+      if (!this._fsActive) this._bossPickPump(now - this._bossPickLast);
+      this._bossPickLast = now;
+    }
 
     if (this._liveBossId) {
       const live = this._enemyById.get(this._liveBossId);
@@ -35236,8 +36058,8 @@ export class GameLogic {
     if (!this._bossAnnounced && BOSS_ANNOUNCE_LEAD_MS > 0 &&
         now < this._nextBossSpawnTime && now >= this._nextBossSpawnTime - BOSS_ANNOUNCE_LEAD_MS) {
       const _annLib = this.state.tankLibrary;
-      if (_annLib && _annLib.length > 0 && bossAnyEligible(bossGroupsOf(cfg))
-          && (SMALL_FIX.CC014 === 0 || this._bossRosterResolves(bossGroupsOf(cfg), _annLib))) {
+      if (_annLib && _annLib.length > 0 && (_ip ? bossCategoriesRollable(istrongCatsOf(cfg)) : bossAnyEligible(bossGroupsOf(cfg))
+          && (SMALL_FIX.CC014 === 0 || this._bossRosterResolves(bossGroupsOf(cfg), _annLib)))) {
         this._bossAnnounced = true;
         this.pushMessage('A visitor is coming.', now);
       }
@@ -35254,6 +36076,8 @@ export class GameLogic {
 
     const lib = this.state.tankLibrary;
     if (!lib || lib.length === 0) return;
+
+    if (_ip) { this._istrongBossDue(now, cfg, lib); return; }
 
     const groups = bossGroupsOf(cfg);
     let rollOf884: readonly BossGroupConfig[] = groups;
@@ -35288,8 +36112,62 @@ export class GameLogic {
     this._nextBossSpawnTime = Infinity;
   }
 
+  private _istrongBossDue(now: number, cfg: MapConfig, lib: LibraryItem[]): void {
+    if (!bossCategoriesRollable(istrongCatsOf(cfg))) {
+      this._nextBossSpawnTime = now + bossSpawnCooldown(cfg);
+      this._bossAnnounced = false;
+      return;
+    }
+    if (this._bossPickKey === '') {
+      if (Number.isNaN(this._bossPickR) || now - this._bossPickRAt > BOSS_PICK_WAIT_MS) { this._bossPickR = Math.random(); this._bossPickRAt = now; }
+      const p = bossPickTake(this._bossPickR);
+      if (p === null) return;
+      this._bossPickKey = p.key; this._bossPickCat = p.category; this._bossPickR = NaN;
+    }
+    const key = this._bossPickKey;
+    const _skips0 = this.spawnPlacementSkips;
+    const spawned = this._spawnBoss(key, cfg, istrongBossStats(cfg, this._bossPickCat));
+    if (!spawned) {
+      if (this.spawnPlacementSkips !== _skips0) this._nextBossSpawnTime = now + SPAWN_PLACE_RETRY_MS;
+      else if (!this._bossDesignOf(lib, key)) { this._bossPickKey = ''; this._bossPickCat = ''; }
+      return;
+    }
+    this._bossPickKey = ''; this._bossPickCat = '';
+    this._liveBossId = spawned.id;
+    this._bossAnnounced = false;
+    this.pushMessage(`${this._bossWordName(lib, key)} has arrived.`, now);
+    this._nextBossSpawnTime = Infinity;
+  }
+  private _bossPickEnsure(cfg: MapConfig): void {
+    const cats = istrongCatsOf(cfg);
+    if (this._bossPickFor !== null && sameBossCats(this._bossPickFor, cats)) return;
+    bossPickStart(cats, Math.floor(Math.random() * 0x7fffffff));
+    this._bossPickFor = cats.map(c => ({ id: c.id, weight: c.weight }));
+  }
+  private _bossPickPump(frameMs: number): void {
+    bossPickStep(Math.min(BOSS_PICK_MAX_MS, Math.max(BOSS_PICK_MIN_MS, frameMs * BOSS_PICK_FRAME_FRAC)));
+  }
+  private _bossPickAdopt(): void {
+    if (this._bossPickFor === null) { bossPickClear(); return; }
+    if (MC_ISTRONG_BOSSPICK_MODULE.get() === null) this._bossPickFor = null;
+  }
+  private _bossPickStop(): void {
+    bossPickClear();
+    this._bossPickFor = null; this._bossPickKey = ''; this._bossPickCat = ''; this._bossPickR = NaN; this._bossPickRAt = 0; this._bossPickLast = 0;
+  }
+  private _bossWordName(lib: LibraryItem[], word: string): string {
+    if (word.startsWith(REALM_BOSS_HEAD)) { const row = realmRowOf(word); if (row) return row.name; }
+    return shownNameOfWord(lib, word, false);
+  }
+
   private _bossDesignOf(lib: LibraryItem[], tankName: string): unknown | null {
     if (tankName.startsWith(MAP_TANK_HEAD)) return this._mevMapTankDesign(tankName);
+    if (tankName.startsWith(REALM_BOSS_HEAD)) {
+      const row = realmRowOf(tankName);
+      if (!row) return null;
+      try { return (row.fileData as { data?: unknown }).data ?? null; }
+      catch (e) { console.error('[iStrong bosses] a realm boss cannot be built: ' + tankName, e); return null; }
+    }
     if (tankName.startsWith(PROJECTILE_HEAD)) {
       const d = this._projectileOfWord(tankName);
       if (!d) return null;
@@ -35368,12 +36246,13 @@ export class GameLogic {
     if (_bossDesign) tankConfig = JSON.parse(JSON.stringify(_bossDesign)) as TankConfig;
     if (!tankConfig) return null;
 
-    const configId = `__boss_${tankName}__`;
+    const _realm = tankName.startsWith(REALM_BOSS_HEAD);
+    const configId = _realm ? REALM_BOSS_CONFIG_ID : `__boss_${tankName}__`;
     let enemyConfig = this.state.enemyConfigs.find(c => c.id === configId);
     if (!enemyConfig) {
       enemyConfig = {
         id: configId,
-        enemyName: shownNameOfWord(lib, tankName, false),
+        enemyName: this._bossWordName(lib, tankName),
         sourceTankWord: tankName,
         tankConfig,
         enabled: true,
@@ -35395,6 +36274,7 @@ export class GameLogic {
     } else {
       enemyConfig.tankConfig = tankConfig;
       enemyConfig.enabled = true;
+      if (_realm) { enemyConfig.enemyName = this._bossWordName(lib, tankName); enemyConfig.sourceTankWord = tankName; }
     }
     enemyConfig._statK = statKOf(stats);
 
@@ -35405,6 +36285,7 @@ export class GameLogic {
     spawned.camp = CAMP_BOSS;
     this._placeBossAwayFromPlayer(spawned);
     spawned.displayName = bossNameAt(spawned.position.x, spawned.position.y);
+    if (_realm) spawned.currentTankName = tankName;
     return spawned;
   }
 
@@ -37363,6 +38244,7 @@ export class GameLogic {
     const dt = dtFactor / 60;
     const isMultiArea = this.areaBounds.length > 0;
     { const _hfE = this.state.enemyTanks; this.feel.sync(this.state.gameModeConfig.botFeel, now, _hfE.length > 0 ? _hfE[0].hf.seed : 0); }
+    if (this._mevNoFlee) for (let i = 0; i < NO_FLEE_ROWS.length; i++) { const r = NO_FLEE_ROWS[i]; this.feel.s[r] = 0; this.feel.base[r] = 0; }
     HF_HOOK.keeps = AI_CONSTANTS.HF_KEEPHID !== 0 && this.feel.s[FEEL.KEEPHID] > 0 ? this._boundHfKeeps : null;
     this._hfNow = now;
     setPlayerNeutral(SMALL_FIX.R746N !== 0 && this.admin.playerNeutral());
@@ -37407,6 +38289,7 @@ export class GameLogic {
     }
 
     if (!this._fsActive) this._pumpNavExact(dtFactor, isMultiArea);
+    if (!this._fsActive) this._isPoolPump(dtFactor / 60);
 
     for (let _ei = 0; _ei < this.state.enemyTanks.length; _ei++) {
       const enemy = this.state.enemyTanks[_ei];
@@ -37525,6 +38408,7 @@ export class GameLogic {
       }
 
       if (SMALL_FIX.DREAD_EVOLVE !== 0) this._dreadBotEvolveTick(enemy, now);
+      this._isBotTierTick(enemy, now);
 
       this._enemyBodySize(enemy, dtFactor);
       enemy.navBodyR = this.getEffectiveEnemyRadius(enemy);
@@ -37702,7 +38586,7 @@ export class GameLogic {
         const _hfHw = enemy.hf.hwUntil > now && AI_CONSTANTS.HF_HURTAWAY !== 0 && this.feel.s[FEEL.HURTAWAY] > 0, _hfHwK = 520 + 240 * enemy.dnaCaution;
         const _hfHr = AI_CONSTANTS.HF_HITRANGE !== 0 && enemy.hf.hvR > 0 && enemy.hf.hvId !== '';
         const _thOn = AI_CONSTANTS.TM_HELP !== 0 && FEEL_LIVE && this._thLook(enemy, now);
-        const _tmFd = ((AI_CONSTANTS.TM_MIDDLE !== 0 && enemy._tmSt !== 0) || (AI_CONSTANTS.HF_TEMPGROUP !== 0 && enemy.hf.gpLead !== '') || (AI_CONSTANTS.BT_ONEGROUP !== 0 && enemy.hf.ogAway)) && this._tmFoodSet(enemy), _tmFx = this._tmFx, _tmFy = this._tmFy, _tmFr2 = this._tmFr2;
+        const _tmFd = ((AI_CONSTANTS.TM_MIDDLE !== 0 && enemy._tmSt !== 0) || (AI_CONSTANTS.HF_TEMPGROUP !== 0 && enemy.hf.gpLead !== '') || (AI_CONSTANTS.BT_ONEGROUP !== 0 && enemy.hf.ogAway) || this._cfFood(enemy)) && this._tmFoodSet(enemy), _tmFx = this._tmFx, _tmFy = this._tmFy, _tmFr2 = this._tmFr2;
         const _hfLv = AI_CONSTANTS.HF_LEAVEAREA !== 0 && now < enemy.hf.lvUntil, _hfLvR2 = enemy.hf.lvR * enemy.hf.lvR;
         const _lfOn = _hfLv && AI_CONSTANTS.HF_KEEPFOOD !== 0 && FEEL_LIVE, _lfTx = enemy.hf.lvX - enemy.position.x, _lfTy = enemy.hf.lvY - enemy.position.y, _lfB2 = (enemy.hf.lvR + 300) * (enemy.hf.lvR + 300), _lfIn = _lfTx * _lfTx + _lfTy * _lfTy < _lfB2;
         for (let i = 0; i < this.floatingPolygons.length; i++) {
@@ -37722,6 +38606,7 @@ export class GameLogic {
             if (_cx * _cx + _cy * _cy >= 122500) { if (p.id === enemy.unreachTargetId && now < enemy.unreachUntil) continue; const _gx = p.position.x - enemy.hf.lvX, _gy = p.position.y - enemy.hf.lvY; if ((_lfIn || _gx * _gx + _gy * _gy < _lfB2) && _cx * _lfTx + _cy * _lfTy > 0) continue; }
           }
           if (_tmFd && !p.isCrasher) { const _gx = p.position.x - _tmFx, _gy = p.position.y - _tmFy; if (_gx * _gx + _gy * _gy > _tmFr2) continue; }
+          else if (_tmFd && _tmFr2 < 0 && p.isCrasher && this._cfFood(enemy)) continue;
           if (_thOn && !p.isCrasher) continue;
           if (enemy.hf.rnUntil > now && !p.isCrasher) { const _gx = p.position.x - enemy.hf.rnX, _gy = p.position.y - enemy.hf.rnY, _gr = enemy.hf.rnR + 20; if (_gx * _gx + _gy * _gy < _gr * _gr) continue; }
           if ((p.baseOpacity < 1 || this.dark.live) && this._shapeHidFrom(enemy, p,
@@ -37785,7 +38670,7 @@ export class GameLogic {
           }
           if (!_fireLos) {
             _actualLosCleared = false;
-            if (enemy.aiState === 'attacking' &&
+            if (enemy.aiState === 'attacking' && (SMALL_FIX.R1179P === 0 || enemy.currentTargetType === 'player') &&
                 now - enemy.lastSawTargetTime < AI_CONSTANTS.ATTACKING_LOS_HYSTERESIS * (1 + _nearWallMult)) {
             } else {
               _visiblePlayerPos = null;
@@ -38033,6 +38918,7 @@ export class GameLogic {
           _pOutOfReach,
           this._reachLive ? this._boundAcrossGap : null,
           this._hfSpareLive && enemy.hf.plays ? this._boundSpare : null,
+          this._mevNoFlee,
         );
         const _rEngaged = (prevState === 'attacking' || prevState === 'following') &&
           stateResult.targetId !== null && enemy.currentTargetId === stateResult.targetId;
@@ -38293,7 +39179,7 @@ export class GameLogic {
                   _dgTier = _dgT.isBossTier ? 3 : tierOfLevel(_dgT.level, _powerCeil);
                 }
               }
-              _dgWantChase = huntDecision(enemy.dnaAggression, _myTier, _dgTier, true);
+              _dgWantChase = this._mevNoFlee || huntDecision(enemy.dnaAggression, _myTier, _dgTier, true);
             }
             if (_dgWantChase && enemy.targetPosition &&
                 !botCanReach(enemy, _losMs, enemy.targetPosition.x, enemy.targetPosition.y, _losOffX, _losOffY)) {
@@ -38392,6 +39278,7 @@ export class GameLogic {
 
         if ((enemy._mevF & MF_HORDE) !== 0 || enemy._zPack) this._hordeStep(enemy, now);
         if (enemy._zPack && enemy._mevFollowOf === '') { enemy._packTargetId = ''; enemy._packTargetPlayer = false; }
+        if (enemy._cfLead !== '') { enemy._cfLead = ''; enemy._cfOut = 0; enemy._cfKite = 0; }
         const _cwPlan = AI_CONSTANTS.TM_CLANS !== 0 && enemy.groupId !== 0 && this._cwOn() && this._cwHasPlan(enemy);
         if (_cwPlan && enemy.isRegrouping) enemy.isRegrouping = false;
         if (!_cwPlan && enemy.groupId !== 0 && enemy.groupId !== ARENA_CLOSER_GROUP && (enemy.groupId !== ZOMBIE_GROUP || enemy._mevFollowOf !== '') && !enemy.isGroupLeader && enemy.aiState !== 'fleeing') {
@@ -38424,7 +39311,8 @@ export class GameLogic {
             enemy._packTargetId = _pe && _pl!.currentTargetType === 'enemy' && _pl!.currentTargetId ? _pl!.currentTargetId : '';
             enemy._packTargetPlayer = _pe && _pl!.currentTargetType === 'player';
           }
-          if (_glOk) {
+          if (_glOk && this._cfStep(enemy, _glLeaderId!, _glX, _glY, now)) {
+          } else if (_glOk) {
             const _glR = _glFov * (enemy._zPack ? AI_CONSTANTS.GROUP_LEADER_RADIUS_FOV_FRAC * ZOMBIE_PACK_CIRCLE : AI_CONSTANTS.GROUP_LEADER_RADIUS_FOV_FRAC);
             const _glDx = enemy.position.x - _glX;
             const _glDy = enemy.position.y - _glY;
@@ -38505,7 +39393,8 @@ export class GameLogic {
                   if (_pHostile && this._playerTargetable() && !_pOutOfReach && !_pUnseen &&
                       !this._chaseFutileRefuses(enemy, this.state.playerId, now) &&
                       !(SMALL_FIX.CH029 && (!_playerKnownHostile || !_pReach ||
-                        (enemy.unreachTargetId === this.state.playerId && now < enemy.unreachUntil)))) {
+                        (enemy.unreachTargetId === this.state.playerId && now < enemy.unreachUntil))) &&
+                      this._chaseCanStart(enemy, this.tankPos.x, this.tankPos.y, _losMs, _losOffX, _losOffY)) {
                     enemy.aiState = 'following';
                     this._resetStuckWindow(enemy, now);
                     enemy.currentTargetId = this.state.playerId;
@@ -38533,7 +39422,8 @@ export class GameLogic {
                         !this._acrossGap(enemy.position.x, enemy.position.y, _atk.position.x, _atk.position.y) &&
                         !this._chaseFutileRefuses(enemy, _atk.id, now) &&
                         !(SMALL_FIX.CH029 && ((enemy.unreachTargetId === _atk.id && now < enemy.unreachUntil) ||
-                          !canEngageTarget(enemy, _losMs, _atk.position.x, _atk.position.y, _losOffX, _losOffY, _atk.id)))) {
+                          !canEngageTarget(enemy, _losMs, _atk.position.x, _atk.position.y, _losOffX, _losOffY, _atk.id))) &&
+                        this._chaseCanStart(enemy, _atk.position.x, _atk.position.y, _losMs, _losOffX, _losOffY)) {
                       enemy.aiState = 'following';
                       this._resetStuckWindow(enemy, now);
                       enemy.currentTargetId = _atk.id;
@@ -38593,7 +39483,8 @@ export class GameLogic {
               !(enemy.unreachTargetId === _ksBestKnown.id && now < enemy.unreachUntil) &&
               !this._chaseFutileRefuses(enemy, _ksBestKnown.id, now) &&
               (!_hasShapes || isProvoked(enemy, now) ||
-               huntDecision(enemy.dnaAggression, _myTier, _bkTier, true))) {
+               this._mevNoFlee || huntDecision(enemy.dnaAggression, _myTier, _bkTier, true)) &&
+              this._chaseCanStart(enemy, _ksBestKnown.position.x, _ksBestKnown.position.y, _losMs, _losOffX, _losOffY)) {
             if (_bkRetal) this.provokeRetaliateCount++;
             enemy.aiState = 'following';
             this._resetStuckWindow(enemy, now);
@@ -38615,7 +39506,8 @@ export class GameLogic {
                 !(enemy.unreachTargetId === this.state.playerId && now < enemy.unreachUntil) &&
                 !this._chaseFutileRefuses(enemy, this.state.playerId, now) &&
                 (!_hasShapes || isProvoked(enemy, now) ||
-                 huntDecision(enemy.dnaAggression, _myTier, _playerTier, true))) {
+                 this._mevNoFlee || huntDecision(enemy.dnaAggression, _myTier, _playerTier, true)) &&
+                this._chaseCanStart(enemy, this.tankPos.x, this.tankPos.y, _losMs, _losOffX, _losOffY)) {
               if (_pkRetal) this.provokeRetaliateCount++;
               enemy.aiState = 'following';
               this._resetStuckWindow(enemy, now);
@@ -38642,7 +39534,8 @@ export class GameLogic {
               !(enemy.unreachTargetId === this.state.playerId && now < enemy.unreachUntil) &&
               !this._chaseFutileRefuses(enemy, this.state.playerId, now) &&
               (!_hasShapes || isProvoked(enemy, now) ||
-               huntDecision(enemy.dnaAggression, _myTier, _playerTier, true))) {
+               this._mevNoFlee || huntDecision(enemy.dnaAggression, _myTier, _playerTier, true)) &&
+              this._chaseCanStart(enemy, this.tankPos.x, this.tankPos.y, _losMs, _losOffX, _losOffY)) {
             if (_pkRetal2) this.provokeRetaliateCount++;
             enemy.aiState = 'following';
             this._resetStuckWindow(enemy, now);
@@ -40014,7 +40907,7 @@ export class GameLogic {
   private _ctlGhostWas = false;
   public get controlling(): boolean { return this._ctlBody !== null; }
   private _controlKey(): void {
-    if (!this._mevOn || this._mev === null || this.tankDying || this.state.playerDead || this.state.tankSpawning) return;
+    if (!this._mevOn || this._mev === null || this.tankDying || this.state.playerDead || this.state.tankSpawning || this._spectator) return;
     if (this._ctlBody !== null) { this._ctlEnd(`You have relinquished control of the ${this._ctlWord}.`); return; }
     const vm = this._mev, team = String(this.getPlayerTeam());
     let best: EnemyTank | null = null, bd = Infinity, word = '';
@@ -42359,6 +43252,7 @@ export class GameLogic {
     if (enemy._zPack && enemy._mevFollowOf === '' && SMALL_FIX.R976 !== 0 && this._zSwarmGather(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
     if ((enemy.hf.gDo !== 0 || enemy.hf.gPend !== 0 || enemy.hf.gThere) && this._hfGroupRoam(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
     if ((enemy._btBits > 0 || (SMALL_FIX.R941 !== 0 && this._carried.length !== 0)) && this._btRoam(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
+    if (enemy._cfOut !== 0 && this._cfRoam(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
     if (enemy._intKind !== 0 && this._intRoam(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
     if (enemy.hf.gzUntil > now && this._hfKeepOff(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
     if (enemy.hf.rmMode >= 2 && this._hfRamWalk(enemy, navMs, _roamOffX, _roamOffY, _roamBodyR, now, dtFactor)) return;
@@ -42568,6 +43462,11 @@ export class GameLogic {
     const mag = Math.sqrt(dx * dx + dy * dy);
     let dirX = mag > 0.001 ? dx / mag : 0;
     let dirY = mag > 0.001 ? dy / mag : 0;
+    if (SMALL_FIX.R1188 !== 0 && _regroupOwnsTarget && enemy._cfLead !== '' && enemy.groupId !== ZOMBIE_GROUP && !enemy._zPack && mag > 1 && navMs &&
+        navMs.walls.length > 0 && this._cfRouteStep(enemy, navMs, _roamOffX, _roamOffY, now, enemy.roamTarget.x, enemy.roamTarget.y)) {
+      dirX = this._ftDir.x;
+      dirY = this._ftDir.y;
+    }
 
     if ((dirX !== 0 || dirY !== 0) && this._dodgeAdjust(enemy, dirX, dirY)) {
       dirX = this._dodgeOut.dirX;
@@ -44165,10 +45064,30 @@ export class GameLogic {
         }
       }
     }
+    if (enemy._cfKite !== 0 && this._cfKiteStep(enemy, navMs, navOff, navOffY_, this.gameNow())) {
+      if (enemy._cfKite === 2) {
+        moveX = this._ftDir.x; moveY = this._ftDir.y;
+        moveSpeed = (getEnemyMoveSpeed(enemy) / this.movementZoom) * TANK_ACCEL * this._enemyThrustMult(enemy);
+      } else {
+        const _cfAway = -(moveX * this._ftDir.x + moveY * this._ftDir.y);
+        if (_cfAway > 0) {
+          moveX += _cfAway * this._ftDir.x; moveY += _cfAway * this._ftDir.y;
+          if (moveX * moveX + moveY * moveY < 0.04) { const _cfS = hfHash(enemy.hf ? enemy.hf.seed : 0, 611, (this.gameNow() / 2500) | 0) < 0.5 ? 1 : -1; moveX = -this._ftDir.y * _cfS * 0.5; moveY = this._ftDir.x * _cfS * 0.5; }
+        }
+      }
+    }
+    if (SMALL_FIX.R1189G !== 0 && enemy._cfBId >= 0 && this.gameNow() < enemy._cfBUntil) {
+      const _cbx = enemy._cfBX - enemy.position.x, _cby = enemy._cfBY - enemy.position.y, _cbd = Math.sqrt(_cbx * _cbx + _cby * _cby);
+      if (_cbd > 4) {
+        moveX = _cbx / _cbd; moveY = _cby / _cbd;
+        moveSpeed = (getEnemyMoveSpeed(enemy) / this.movementZoom) * TANK_ACCEL * this._enemyThrustMult(enemy);
+      }
+    }
     let _atkImpeded = false;
     if (navMs) {
       const _dgMag = Math.sqrt(moveX * moveX + moveY * moveY);
-      if (_dgMag > 0.001 && !(enemy.chargeAI === true && AI_CONSTANTS.CHARGE_AI !== 0) && this._dodgeAdjust(enemy, moveX / _dgMag, moveY / _dgMag)) {
+      if (_dgMag > 0.001 && !(enemy.chargeAI === true && AI_CONSTANTS.CHARGE_AI !== 0) && this._dodgeAdjust(enemy, moveX / _dgMag, moveY / _dgMag) &&
+          !this._cfBlocksIt(enemy)) {
         moveX = this._dodgeOut.dirX * _dgMag;
         moveY = this._dodgeOut.dirY * _dgMag;
       }
@@ -44347,6 +45266,10 @@ export class GameLogic {
     return chaseFutileVerdict(
       _cfReach, enemy.chaseAnchorGap, gap, now - enemy.chaseAnchorAt,
       AI_CONSTANTS.CHASE_FUTILE_STALL_MS, AI_CONSTANTS.CHASE_FUTILE_PROGRESS_FRAC);
+  }
+
+  private _chaseCanStart(enemy: EnemyTank, x: number, y: number, ms: MapState | null, offX: number, offY: number): boolean {
+    return SMALL_FIX.R1179R === 0 || botCanReach(enemy, ms, x, y, offX, offY);
   }
 
   private _chaseFutileRefuses(enemy: EnemyTank, tgtId: string, now: number): boolean {
@@ -45503,24 +46426,19 @@ export class GameLogic {
     return false;
   }
 
-  private readonly _flCandT: (EnemyTank | null)[] = [null, null, null];
-  private readonly _flCandP: boolean[] = [false, false, false];
-  private readonly _flCandD: number[] = [Infinity, Infinity, Infinity];
+  private readonly _flCandT: (EnemyTank | null)[] = [null, null, null, null, null, null, null, null];
+  private readonly _flCandP: boolean[] = [false, false, false, false, false, false, false, false];
+  private readonly _flCandD: number[] = [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity, Infinity, Infinity];
+  private _flCandK = 3;
   private _flAimTank: EnemyTank | null = null;
   private _flAimIsPlayer = false;
 
   private _flAimConsider(t: EnemyTank | null, isPlayer: boolean, dSq: number): void {
     const D = this._flCandD, T = this._flCandT, P = this._flCandP;
-    if (dSq < D[0]) {
-      D[2] = D[1]; T[2] = T[1]; P[2] = P[1];
-      D[1] = D[0]; T[1] = T[0]; P[1] = P[0];
-      D[0] = dSq; T[0] = t; P[0] = isPlayer;
-    } else if (dSq < D[1]) {
-      D[2] = D[1]; T[2] = T[1]; P[2] = P[1];
-      D[1] = dSq; T[1] = t; P[1] = isPlayer;
-    } else if (dSq < D[2]) {
-      D[2] = dSq; T[2] = t; P[2] = isPlayer;
-    }
+    let i = this._flCandK - 1;
+    if (!(dSq < D[i])) return;
+    while (i > 0 && dSq < D[i - 1]) { D[i] = D[i - 1]; T[i] = T[i - 1]; P[i] = P[i - 1]; i--; }
+    D[i] = dSq; T[i] = t; P[i] = isPlayer;
   }
 
   private _flAimVisible(
@@ -45555,9 +46473,8 @@ export class GameLogic {
     const _faHeldTank = enemy.currentTargetType === 'enemy' ? enemy.currentTargetId : null;
     const _faArea = this._reachArea(enemy.position.x, enemy.position.y);
     const T = this._flCandT, P = this._flCandP, D = this._flCandD;
-    T[0] = T[1] = T[2] = null;
-    P[0] = P[1] = P[2] = false;
-    D[0] = D[1] = D[2] = Infinity;
+    const K = this._flCandK = SMALL_FIX.G1372 !== 0 ? 8 : 3;
+    for (let k = 0; k < K; k++) { T[k] = null; P[k] = false; D[k] = Infinity; }
 
     const tanks = this.state.enemyTanks;
     for (let i = 0; i < tanks.length; i++) {
@@ -45567,7 +46484,7 @@ export class GameLogic {
       const dy = o.position.y - enemy.position.y;
       const dSq = dx * dx + dy * dy;
       if ((_fbBox ? ((dx < 0 ? -dx : dx) > _fbR || (dy < 0 ? -dy : dy) > _fbR * 0.5625) : dSq > fovSq) || dSq < 1) continue;
-      if (dSq >= D[2]) continue;
+      if (dSq >= D[K - 1]) continue;
       if (this._tankHidFrom(enemy, o, o.id === enemy.fleeAimId || o.id === _faHeldTank)) continue;
       if (isTankMate(enemy, o, isTeamB)) continue;
       if (!mayAttackTank(enemy, o, isTeamB)) continue;
@@ -45589,7 +46506,7 @@ export class GameLogic {
       if ((_fbBox ? ((dx < 0 ? -dx : dx) <= _fbR && (dy < 0 ? -dy : dy) <= _fbR * 0.5625) : dSq <= fovSq) && dSq >= 1) this._flAimConsider(null, true, dSq);
     }
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < K; i++) {
       const t = T[i];
       const isP = P[i];
       if (!isP && !t) continue;
@@ -50788,7 +51705,7 @@ export class GameLogic {
         const _eFromX = e.position.x, _eFromY = e.position.y;
 
         const _eBan = this._bossPortalBan(e);
-        const _eUse = e.canUsePortal && _eBan !== 1;
+        const _eUse = e.canUsePortal && _eBan !== 1 && !(SMALL_FIX.R1195C !== 0 && this._portalKeepOf(e) > 0);
         const eMode = e.graceActive ? PORTAL_MODE_FORCE_REPEL
           : _eGhost
           ? (_eUse ? PORTAL_MODE_GHOST : PORTAL_MODE_FORCE_REPEL)
@@ -51499,6 +52416,7 @@ export class GameLogic {
       if ((this.mousePressed && !this.state.selectMode) || (SMALL_FIX.R992 === 0 && this.state.autoFire)) {
         shouldEnd = true;
       }
+      if (shouldEnd && this._graceHoldUntil !== 0 && this.gameNow() < this._graceHoldUntil) shouldEnd = false;
       if (this.gameNow() - this.state.gracePeriodStartTime >= GRACE_PERIOD_DURATION) {
         shouldEnd = true;
       }
@@ -52758,7 +53676,7 @@ export class GameLogic {
           const _stMax = sub.projectileType?.maxAlive ?? 0;
           const _stCap = _stSct === 'necro' ? Math.floor(_stMax * _stReloadMult) : _stMax;
           if (AI_CONSTANTS.MOUNTED_MAX_ALIVE !== 0
-              && this._mountedTurretAtCap(parent.bulletId, sub.id || '', _stCap)) {
+              && (this._mountedTurretAtCap(parent.bulletId, sub.id || '', _stCap) || this._ridePoolAtCap(parent.ownerId, sub, _stReloadMult))) {
             (sub.nextShotTime as number) += subInterval;
           } else {
             this._fsDue(sub.nextShotTime);
@@ -52783,7 +53701,7 @@ export class GameLogic {
         const _stTMax = t.projectileType?.maxAlive ?? 0;
         const _stTCap = _stTSct === 'necro' ? Math.floor(_stTMax * _stReloadMult) : _stTMax;
         if (AI_CONSTANTS.MOUNTED_MAX_ALIVE !== 0
-            && this._mountedTurretAtCap(parent.bulletId, t.id || '', _stTCap)) {
+            && (this._mountedTurretAtCap(parent.bulletId, t.id || '', _stTCap) || this._ridePoolAtCap(parent.ownerId, t, _stReloadMult))) {
           (t.nextShotTime as number) += interval;
         } else {
           this._fsDue(t.nextShotTime);
@@ -52931,6 +53849,13 @@ export class GameLogic {
       }
 
       if (_self) {
+        if (SMALL_FIX.R562 !== 0 && t.autoFollowBody === true && t.autoCircleFixed && !t.autoCircleSpin && partNeverFires(t)) {
+          t.autoTargetId = null;
+          t.autoShapeLockId = null;
+          if (_rhOn && ARRAS_PARITY.TURRET_QUARTER === 0) t.autoCurrentAngle += _restCarry;
+          this.returnAutoTurretToBase(t, restNow, dtSec, this._atCeiling(t) * dtSec);
+          continue;
+        }
         if (t.autoCircleSpin && t.autoCircleSpinMode !== 'withBody') {
           t.autoCurrentAngle += ((t.autoCircleSpinSpeed ?? 50) / 50) * 0.02 * dtFactor * (t.autoCircleSpinDirection || 1);
         } else {
@@ -53183,6 +54108,15 @@ export class GameLogic {
     }
     if (!st.autoFireEnabled && parent.hasExitedMuzzle) {
       st.autoFireEnabled = true;
+      if (SMALL_FIX.R268W !== 0 && parent.motionType !== 'glide') {
+        let _w268 = false;
+        const _w268B = td.projectileBehaviors;
+        if (_w268B) for (let _w268i = 0; _w268i < _w268B.length; _w268i++) if (_w268B[_w268i].enabled && _w268B[_w268i].type === 'waitToCycle') { _w268 = true; break; }
+        if (_w268 && !this._startsLoaded(td)) {
+          const _w268Sct = reloadCalcOf(td.projectileType);
+          st.nextFireTime = now + (1 + (td.delay ?? 0)) * (1000 / (td.bps || 1)) / ((_w268Sct === 'necro' || _w268Sct === 'fixedReload') ? 1 : parent._skRldMult);
+        }
+      }
     }
     if (td.autoFire && !st.autoFireEnabled) return;
     if (!td.autoFire) return;
@@ -53216,7 +54150,7 @@ export class GameLogic {
     const _bstMax = td.projectileType?.maxAlive ?? 0;
     const _bstCap = _bstSct === 'necro' ? Math.floor(_bstMax * _bstReloadMult) : _bstMax;
     if (AI_CONSTANTS.MOUNTED_MAX_ALIVE !== 0
-        && this._mountedTurretAtCap(parent.bulletId, td.id || '', _bstCap)) {
+        && (this._mountedTurretAtCap(parent.bulletId, td.id || '', _bstCap) || this._ridePoolAtCap(parent.ownerId, td, _bstReloadMult))) {
       return;
     }
 
@@ -53528,6 +54462,26 @@ export class GameLogic {
       if (db.active && !db.isFading && db.parentBulletId === masterId && db.mountedTurretId === mountedId) {
         if (++alive >= maxAlive) return true;
       }
+    }
+    return false;
+  }
+
+  private _ridePoolAtCap(ownerId: string, gun: Turret, mult: number): boolean {
+    if (SMALL_FIX.R1187H === 0) return false;
+    const pt = gun.projectileType;
+    const key = pt ? pt.ridePool : undefined, max0 = pt ? (pt.ridePoolMax ?? 0) : 0;
+    if (!key || !(max0 > 0)) return false;
+    const max = reloadCalcOf(pt) === 'necro' ? Math.floor(max0 * mult) : max0;
+    if (!(max > 0)) return false;
+    let alive = 0;
+    const arr = this.bullets;
+    for (let i = 0; i < arr.length; i++) {
+      const db = arr[i];
+      if (!db.active || db.isFading || db.mountedTurretId === '' || db.ownerId !== ownerId) continue;
+      const mk = this._liveMaker(db);
+      if (mk === null) continue;
+      const g = this._ridingGunOf(mk, db.mountedTurretId);
+      if (g !== null && g.projectileType !== undefined && g.projectileType.ridePool === key && ++alive >= max) return true;
     }
     return false;
   }
@@ -55883,7 +56837,7 @@ export class GameLogic {
         continue;
       }
 
-      if (t.autoCircleFixed) {
+      if (t.autoCircleFixed && !(SMALL_FIX.R562 !== 0 && t.autoFollowBody === true && partNeverFires(t))) {
         t.autoCurrentAngle = bodyAngle + layerAngle + t.angle;
         t.autoTargetId = null;
         t.autoShapeLockId = null;
@@ -55962,7 +56916,7 @@ export class GameLogic {
       } else if (inGrace || (entityType === 'player' && (this.state.autoOverride || this.state.ghostMode))
                  || (enemy != null && this._enemyGhosted(enemy))) {
         target = null;
-      } else if (!t.autoSubTurrets || t.autoSubTurrets.length === 0 || _baseOnlyLooks(t)) {
+      } else if (!t.autoSubTurrets || t.autoSubTurrets.length === 0 || _baseOnlyLooks(t) || (SMALL_FIX.R562 !== 0 && t.autoFollowBody === true && t.autoCircleFixed && partNeverFires(t))) {
         target = null;
       } else {
         const _isSpawnedEntity = enemy != null && !!enemy.spawnedByEntityId;
@@ -57625,7 +58579,9 @@ export class GameLogic {
     }
 
     const _exitStartDist3 = Math.min(b.size * 1.5, muzzleLen * 0.4);
-    const _v44MinExitProgress3 = circleR + b.size * 0.5 + subSizePx * 0.15;
+    const _v44MinExitProgress3 = SMALL_FIX.R1187X !== 0
+      ? _autoExitMin(subOffX, subOffY, sub.angle, circleR, parent.autoCircleHidden === true, b.size * 0.5 + subSizePx * 0.15)
+      : circleR + b.size * 0.5 + subSizePx * 0.15;
     _bornSpeed(b, SMALL_FIX.GH332 !== 0 && autoSpeed < 0 ? -autoSpeed : autoSpeed);
     if (_exitStartDist3 > 1 && autoSpeed > 0.1) {
       b.inExitPhase = true;
@@ -58046,7 +59002,9 @@ export class GameLogic {
     }
 
     const _exitStartDist4 = Math.min(b.size * 1.5, muzzleLen * 0.4);
-    const _v44MinExitProgress4 = circleR + b.size * 0.5 + subSizePx * 0.15;
+    const _v44MinExitProgress4 = SMALL_FIX.R1187X !== 0
+      ? _autoExitMin(subOffX, subOffY, sub.angle, circleR, parent.autoCircleHidden === true, b.size * 0.5 + subSizePx * 0.15)
+      : circleR + b.size * 0.5 + subSizePx * 0.15;
     _bornSpeed(b, SMALL_FIX.GH332 !== 0 && autoSpeed < 0 ? -autoSpeed : autoSpeed);
     if (_exitStartDist4 > 1 && autoSpeed > 0.1) {
       b.inExitPhase = true;
@@ -58130,7 +59088,7 @@ export class GameLogic {
   private handleShooting(dtFactor: number) {
     if (this._ctlBody !== null) return;
     if (this.state.gracePeriodActive) return;
-    const _admNoFire = (this.admin.live && this.admin.blocksFire()) || this._sceneHeld || this._mevPlayerNoFire;
+    const _admNoFire = (this.admin.live && this.admin.blocksFire()) || this._sceneHeld || this._mevPlayerNoFire || this._spectator;
     const globalFiring = !_admNoFire && ((this.mousePressed && !this.state.selectMode) || this._autoFireTrigger());
     const now = this._firingClock;
 
@@ -59953,20 +60911,40 @@ export class GameLogic {
     const pace = plan.nestPace ?? 0;
     const paced = pace > 0 && plan.nestSize > 0;
     const hasNest = plan.nestSize > 0 && (plan.nestShare > 0 || paced);
-    const nx = hasNest ? spawnRange * plan.nestSize / 100 : 0, ny = hasNest ? spawnRangeY * plan.nestSize / 100 : 0;
+    let nx = hasNest ? spawnRange * plan.nestSize / 100 : 0, ny = hasNest ? spawnRangeY * plan.nestSize / 100 : 0;
     let K = 1, nestWin = false;
+    const nRooms = this._planRoomsAt(plan, areaIdx);
+    this._planZoneMark = 1;
+    let zLive = sc.nest, zCap = plan.nestCap, roomIdx = -1;
+    if (nRooms > 0 && hasNest) zLive = this._planZoneLive(1, areaIdx);
     if (paced) {
       K = this._planCrowdOf(plan, areaIdx, offX, offY, nx, ny);
       const meanGroup = 1 + (cfg.groupSpawnChance / 100) * ((cfg.groupMaxSize + 1) / 2 - 1);
       nestWin = Math.random() < pace * (4 * nx * ny / 1e6) / 60 * FOOD_TICK_S / (meanGroup > 1 ? meanGroup : 1) * K * (chance / 0.10);
     }
-    if (SMALL_FIX.G1082 !== 0 && nestWin && sc.nest >= plan.nestCap) nestWin = false;
-    if (!nestWin && Math.random() > chance) return;
+    if (SMALL_FIX.G1082 !== 0 && nestWin && zLive >= zCap) nestWin = false;
+    if (nRooms > 0 && !nestWin) {
+      const meanGroup = 1 + (cfg.groupSpawnChance / 100) * ((cfg.groupMaxSize + 1) / 2 - 1);
+      for (let r = 0; r < nRooms; r++) {
+        const rm = plan.rooms![r], b = r * 4;
+        const rcx = this._planRoomBox[b], rcy = this._planRoomBox[b + 1], rhx = this._planRoomBox[b + 2], rhy = this._planRoomBox[b + 3];
+        const rk = this._planRoomK(plan, rm.boost, r, areaIdx, rcx, rcy, rhx, rhy);
+        if (!(Math.random() < rm.pace * (4 * rhx * rhy / 1e6) / 60 * FOOD_TICK_S / (meanGroup > 1 ? meanGroup : 1) * rk * (chance / 0.10))) continue;
+        const live = this._planZoneLive(2 + r, areaIdx);
+        if (live >= rm.cap) continue;
+        roomIdx = r; K = rk; zLive = live; zCap = rm.cap; this._planZoneMark = 2 + r;
+        nx = rhx; ny = rhy; offX = rcx; offY = rcy;
+        break;
+      }
+    }
+    if (!nestWin && roomIdx < 0 && Math.random() > chance) return;
     const total = sc.food + sc.scaledVariant + sc.crasher;
     if (total >= cfg.foodCap) return;
-    const toNest = paced ? nestWin : hasNest && Math.random() * 100 < plan.nestShare;
-    if (toNest && sc.nest >= plan.nestCap) return;
+    const toNest = roomIdx >= 0 || (paced ? nestWin : hasNest && Math.random() * 100 < plan.nestShare);
+    if (toNest && zLive >= zCap) return;
     const nestK = toNest ? K : 1;
+    const zoneW = roomIdx >= 0 && plan.rooms![roomIdx].kinds !== undefined ? plan.rooms![roomIdx].kinds! : plan.nestWeights;
+    const sbOneIn = toNest ? 0 : (plan.scaledBirthOneIn ?? 0);
     let groupSize = 1;
     if (Math.random() * 100 < cfg.groupSpawnChance) groupSize = 1 + Math.floor(Math.random() * cfg.groupMaxSize);
     computeRarityTierProbabilities(cfg, _rarityTierP);
@@ -59976,21 +60954,25 @@ export class GameLogic {
     let gx = 0, gy = 0, hasG = false;
     if (SMALL_FIX.G1326C !== 0) _g1326CGroup.length = 0;
     for (let g = 0; g < groupSize; g++) {
-      if (total + born >= cfg.foodCap || (toNest && sc.nest + born >= plan.nestCap)) break;
-      _planKeys.length = 0; _planW.length = 0; let tw = 0;
-      for (const k in cfg.baseShapes) {
-        const row = cfg.baseShapes[k];
-        if (!row || !row.enabled) continue;
-        let w = toNest ? (plan.nestWeights[k] ?? 0) : row.spawnWeight;
-        if (nestK !== 1 && plan.crowd !== undefined) { const pw = plan.crowd.kinds[k]; if (pw !== undefined && pw > 0) w *= Math.pow(nestK, pw); }
-        if (!(w > 0)) continue;
-        _planKeys.push(k); _planW.push(w); tw += w;
+      if (total + born >= cfg.foodCap || (toNest && zLive + born >= zCap)) break;
+      const giant = sbOneIn > 0 && sc.scaledVariant + bornSc < (cfg.scaledVariantCap ?? 15) && Math.random() * sbOneIn < categoryRateMultiplier(cfg.scaledVariantRateLevel ?? 0);
+      let kind = 'pentagon';
+      if (!giant) {
+        _planKeys.length = 0; _planW.length = 0; let tw = 0;
+        for (const k in cfg.baseShapes) {
+          const row = cfg.baseShapes[k];
+          if (!row || !row.enabled) continue;
+          let w = toNest ? (zoneW[k] ?? 0) : row.spawnWeight;
+          if (nestK !== 1 && plan.crowd !== undefined) { const pw = plan.crowd.kinds[k]; if (pw !== undefined && pw > 0) w *= Math.pow(nestK, pw); }
+          if (!(w > 0)) continue;
+          _planKeys.push(k); _planW.push(w); tw += w;
+        }
+        if (tw <= 0) return;
+        let pick = Math.random() * tw; kind = _planKeys[_planKeys.length - 1];
+        for (let i = 0; i < _planKeys.length; i++) { pick -= _planW[i]; if (pick < 0) { kind = _planKeys[i]; break; } }
       }
-      if (tw <= 0) return;
-      let pick = Math.random() * tw; let kind = _planKeys[_planKeys.length - 1];
-      for (let i = 0; i < _planKeys.length; i++) { pick -= _planW[i]; if (pick < 0) { kind = _planKeys[i]; break; } }
       const cOneIn = toNest ? plan.nestCrasherOneIn : plan.crasherOneIn;
-      if (cOneIn > 0 && Math.random() * cOneIn < crMult) {
+      if (!giant && cOneIn > 0 && Math.random() * cOneIn < crMult) {
         const crKey = PLAN_CRASHER_OF[kind];
         if (crKey && CRASHER_DEFS[crKey] && cfg.specialEnabled[crKey] !== false && (this._mevOff & MO_CRASHERS) === 0 && sc.crasher + bornCr < cfg.crasherCap) {
           if (this._planCrasher(cfg, crKey, kind, toNest, nx, ny, spawnRange, spawnRangeY, offX, offY, areaIdx, g > 0 && hasG, gx, gy, SMALL_FIX.GH626 !== 0 ? nestK : 1)) {
@@ -60004,9 +60986,9 @@ export class GameLogic {
         }
       }
       if (foodOff) continue;
-      if (!toNest && plan.relicOneIn > 0 && Math.random() * plan.relicOneIn < 1) { if (this._planRelic(plan, nx, ny, spawnRange, spawnRangeY, offX, offY, areaIdx)) { born++; continue; } if (SMALL_FIX.G1183 === 0) continue; }
+      if (!giant && !toNest && plan.relicOneIn > 0 && Math.random() * plan.relicOneIn < 1) { if (this._planRelic(plan, nx, ny, spawnRange, spawnRangeY, offX, offY, areaIdx)) { born++; continue; } if (SMALL_FIX.G1183 === 0) continue; }
       const _polyRoll = SMALL_FIX.GH597 !== 0 && cfg.polyhedraChance > 0 ? Math.random() : 1;
-      if (SMALL_FIX.GH597 === 0 && cfg.polyhedraChance > 0 && Math.random() * cfg.polyhedraChance < rtm && total + born + 1 < cfg.foodCap && (SMALL_FIX.GH593 === 0 || !toNest || sc.nest + born + 1 < plan.nestCap)) {
+      if (SMALL_FIX.GH597 === 0 && roomIdx < 0 && cfg.polyhedraChance > 0 && Math.random() * cfg.polyhedraChance < rtm && total + born + 1 < cfg.foodCap && (SMALL_FIX.GH593 === 0 || !toNest || zLive + born + 1 < zCap)) {
         _polyKeys.length = 0;
         for (const key in POLYHEDRA_DEFS) if (cfg.specialEnabled[key] !== false) _polyKeys.push(key);
         if (_polyKeys.length > 0) {
@@ -60015,8 +60997,8 @@ export class GameLogic {
         }
       }
       let baseKey = kind, isSpecialShape = false;
-      if (plan.gemOneIn > 0 && Math.random() * plan.gemOneIn < rtm * spMult && (SMALL_FIX.G644 === 0 || (!!SPECIAL_SHAPES.gem && cfg.specialEnabled.gem !== false))) { baseKey = 'gem'; isSpecialShape = true; }
-      else if (plan.jewelOneIn > 0 && Math.random() * plan.jewelOneIn < rtm * spMult) { baseKey = 'jewel'; isSpecialShape = true; }
+      if (!giant && plan.gemOneIn > 0 && Math.random() * plan.gemOneIn < rtm * spMult && (SMALL_FIX.G644 === 0 || (!!SPECIAL_SHAPES.gem && cfg.specialEnabled.gem !== false))) { baseKey = 'gem'; isSpecialShape = true; }
+      else if (!giant && plan.jewelOneIn > 0 && Math.random() * plan.jewelOneIn < rtm * spMult) { baseKey = 'jewel'; isSpecialShape = true; }
       if (isSpecialShape && (!SPECIAL_SHAPES[baseKey] || cfg.specialEnabled[baseKey] === false)) { baseKey = kind; isSpecialShape = false; }
       let rarity: Rarity = 'normal';
       if (!isSpecialShape) {
@@ -60028,8 +61010,8 @@ export class GameLogic {
         }
       }
       let variantKey: string | null = null;
-      if (!isSpecialShape && kind === 'pentagon' && plan.scaledOneIn > 0 && sc.scaledVariant + bornSc < (cfg.scaledVariantCap ?? 15)
-        && Math.random() * plan.scaledOneIn < categoryRateMultiplier(cfg.scaledVariantRateLevel ?? 0) && (SMALL_FIX.G1081 === 0 || toNest || !hasNest)) {
+      if (giant || (!isSpecialShape && kind === 'pentagon' && plan.scaledOneIn > 0 && sc.scaledVariant + bornSc < (cfg.scaledVariantCap ?? 15)
+        && Math.random() * plan.scaledOneIn < categoryRateMultiplier(cfg.scaledVariantRateLevel ?? 0) && (SMALL_FIX.G1081 === 0 || toNest || !hasNest))) {
         _variantKeysBuf.length = 0; _variantWeightsBuf.length = 0; let vw = 0;
         for (const key in SCALED_VARIANTS) {
           if (SCALED_VARIANTS[key].baseShape !== 'pentagon') continue;
@@ -60094,7 +61076,7 @@ export class GameLogic {
         p.arrasShapePen = finalArrasPen;
         p.areaIdx = isMulti ? areaIdx : -1;
         p.foodZone = -1;
-        p.nestBorn = toNest ? 1 : 0;
+        p.nestBorn = toNest ? this._planZoneMark : 0;
         this.floatingPolygons.push(p);
         this.spatialHash.insert(p);
         if (p.size * 0.5 > this._maxShapeSpawnHalf) this._maxShapeSpawnHalf = p.size * 0.5;
@@ -60118,7 +61100,7 @@ export class GameLogic {
         break;
       }
       if (placedFood && SMALL_FIX.GH597 !== 0 && cfg.polyhedraChance > 0 && _polyRoll * cfg.polyhedraChance < rtm && total + born < cfg.foodCap
-          && (SMALL_FIX.GH593 === 0 || !toNest || sc.nest + born < plan.nestCap)) {
+          && (SMALL_FIX.GH593 === 0 || !toNest || zLive + born < zCap) && roomIdx < 0) {
         _polyKeys.length = 0;
         for (const key in POLYHEDRA_DEFS) if (cfg.specialEnabled[key] !== false) _polyKeys.push(key);
         if (_polyKeys.length > 0) {
@@ -60133,14 +61115,70 @@ export class GameLogic {
     if (toNest) { _spawnPos.x = offX + (Math.random() * 2 - 1) * nx; _spawnPos.y = offY + (Math.random() * 2 - 1) * ny; return true; }
     for (let k = 0; k < 6; k++) {
       _spawnPos.x = offX + (Math.random() * 2 - 1) * spawnRange; _spawnPos.y = offY + (Math.random() * 2 - 1) * spawnRangeY;
-      if (nx <= 0 || Math.abs(_spawnPos.x - offX) > nx || Math.abs(_spawnPos.y - offY) > ny) return true;
+      if ((nx <= 0 || Math.abs(_spawnPos.x - offX) > nx || Math.abs(_spawnPos.y - offY) > ny) && (this._planRoomN === 0 || !this._planInRoom(_spawnPos.x, _spawnPos.y))) return true;
     }
     return SMALL_FIX.GH594 === 0;
   }
   private _planWrongSide(toNest: boolean, nx: number, ny: number, offX: number, offY: number): boolean {
-    if (SMALL_FIX.GH594 === 0 || nx <= 0) return false;
+    if (SMALL_FIX.GH594 === 0) return false;
+    if (!toNest && this._planRoomN !== 0 && this._planInRoom(_spawnPos.x, _spawnPos.y)) return true;
+    if (nx <= 0) return false;
     const inside = Math.abs(_spawnPos.x - offX) <= nx && Math.abs(_spawnPos.y - offY) <= ny;
     return inside !== toNest;
+  }
+  private _planRoomsAt(plan: NonNullable<ShapeSpawnConfig['plan']>, areaIdx: number): number {
+    this._planRoomN = 0;
+    const rooms = plan.rooms;
+    if (rooms === undefined || rooms.length === 0) return 0;
+    let x0 = 0, x1 = 0, y0 = 0, y1 = 0, cell = 0;
+    if (areaIdx >= 0) {
+      const ab = this.areaBounds[areaIdx], st = this.areaStates[areaIdx];
+      if (!ab) return 0;
+      x0 = ab.minX; x1 = ab.maxX; y0 = ab.minY; y1 = ab.maxY;
+      if (st && st.areaId === ab.id) cell = st.cellSize;
+    } else {
+      const hx = this.getMapLimit(), hy = this.getMapLimitY();
+      x0 = -hx; x1 = hx; y0 = -hy; y1 = hy;
+      if (this.mapState) cell = this.mapState.cellSize;
+    }
+    const w = (x1 - x0) / 100, h = (y1 - y0) / 100;
+    if (!(w > 0 && h > 0)) return 0;
+    const n = rooms.length < PLAN_ROOMS_MAX ? rooms.length : PLAN_ROOMS_MAX, bx = this._planRoomBox;
+    for (let r = 0; r < n; r++) {
+      const rm = rooms[r], b = r * 4;
+      const mx = rm.ax < 0 ? rm.from : rm.ax > 0 ? 100 - rm.from : 50, my = rm.ay < 0 ? rm.from : rm.ay > 0 ? 100 - rm.from : 50;
+      let l = x0 + (mx - rm.half) * w, rt = x0 + (mx + rm.half) * w, t = y0 + (my - rm.half) * h, bt = y0 + (my + rm.half) * h;
+      if (cell > 0) {
+        l = x0 + Math.floor((l - x0) / cell + 0.001) * cell; rt = x0 + Math.floor((rt - x0) / cell + 0.001) * cell;
+        t = y0 + Math.floor((t - y0) / cell + 0.001) * cell; bt = y0 + Math.floor((bt - y0) / cell + 0.001) * cell;
+      }
+      bx[b] = (l + rt) / 2; bx[b + 1] = (t + bt) / 2; bx[b + 2] = (rt - l) / 2; bx[b + 3] = (bt - t) / 2;
+    }
+    this._planRoomN = n;
+    return n;
+  }
+  private _planInRoom(x: number, y: number): boolean {
+    const bx = this._planRoomBox;
+    for (let r = 0, b = 0; r < this._planRoomN; r++, b += 4) if (Math.abs(x - bx[b]) <= bx[b + 2] && Math.abs(y - bx[b + 1]) <= bx[b + 3]) return true;
+    return false;
+  }
+  private _planZoneLive(mark: number, areaIdx: number): number {
+    const fp = this.floatingPolygons;
+    let n = 0;
+    for (let i = 0; i < fp.length; i++) {
+      const p = fp[i];
+      if (p.nestBorn !== mark || p._mev >= 0 || p.foodZone >= 0 || (areaIdx >= 0 && p.areaIdx !== areaIdx)) continue;
+      n++;
+    }
+    return n;
+  }
+  private _planRoomK(plan: NonNullable<ShapeSpawnConfig['plan']>, boost: number, r: number, areaIdx: number, cx: number, cy: number, hx: number, hy: number): number {
+    const c = plan.crowd;
+    if (c === undefined || !c.on || !(boost > 0)) return 1;
+    const slot = (areaIdx >= 0 && areaIdx < 64 ? areaIdx + 1 : 0) * PLAN_ROOMS_MAX + r;
+    if (this._planRoomTries[slot]-- > 0) return this._planRoomKOf[slot] || 1;
+    this._planRoomTries[slot] = PLAN_CROWD_EVERY - 1;
+    return (this._planRoomKOf[slot] = 1 + (this._planCrowdCount(c, cx, cy, hx, hy, SMALL_FIX.GH623 !== 0 ? areaIdx : -1) - 1) * boost);
   }
   private _planRarityRoll(K: number): number {
     if (SMALL_FIX.GH625 !== 0 && K !== 1) {
@@ -60157,6 +61195,11 @@ export class GameLogic {
 
   private _planCrowdKOf = new Float64Array(65);
   private _planCrowdTries = new Int32Array(65);
+  private _planRoomN = 0;
+  private _planZoneMark = 1;
+  private _planRoomBox = new Float64Array(PLAN_ROOMS_MAX * 4);
+  private _planRoomKOf = new Float64Array(65 * PLAN_ROOMS_MAX);
+  private _planRoomTries = new Int32Array(65 * PLAN_ROOMS_MAX);
   private _planCrowdOf(plan: NonNullable<ShapeSpawnConfig['plan']>, areaIdx: number, offX: number, offY: number, nx: number, ny: number): number {
     const c = plan.crowd;
     if (c === undefined || !c.on) return 1;
@@ -60278,7 +61321,7 @@ export class GameLogic {
         0, 0, 0, autoElasticity(crSize), crXp, 1.0, rarity, 0, 'normal', opacity, anim, animType, true, crDef.speed, false, '', crKey);
       p.areaIdx = areaIdx >= 0 ? areaIdx : -1;
       p.foodZone = -1;
-      p.nestBorn = toNest ? 1 : 0;
+      p.nestBorn = toNest ? this._planZoneMark : 0;
       this.floatingPolygons.push(p);
       this.spatialHash.insert(p);
       if (p.size * 0.5 > this._maxShapeSpawnHalf) this._maxShapeSpawnHalf = p.size * 0.5;
@@ -60312,7 +61355,7 @@ export class GameLogic {
       if (SHAPES_ARRAS !== 0) this._spawnSizeFactor = f;
       this.createShapeAtPosition(def, x, y, areaIdx);
       const p = this.floatingPolygons[this.floatingPolygons.length - 1];
-      if (p) { p.nestBorn = toNest ? 1 : 0; p.foodZone = -1; }
+      if (p) { p.nestBorn = toNest ? this._planZoneMark : 0; p.foodZone = -1; }
       if (p && nearG && SMALL_FIX.G1326C !== 0) _g1326CGroup.push(p);
       return true;
     }
@@ -63306,6 +64349,7 @@ export class GameLogic {
           const ny = (_tz1189p ? _teDy : _mm ? this.tankPos.y - enemy.position.y : (this.tankPos.y + _aOY) - (enemy.position.y + _bOY)) * invD;
 
           const overlap = minDist - d;
+          if (this._etOn && enemy._mev >= 0) this._etNote(enemy, null, minDist);
           const _bhTeamP = BODY_HIT.ON !== 0 && (tapFamilyIdOf(enemy) === this.state.playerId
             || shouldSkipTeamCollision(this.getPlayerTeam(), this._plHitBeh(), this.playerGroupId, enemy.team, enemy.aiBehavior, enemy.groupId, CAMP_NONE, enemy.camp, false, enemy.isBaseProtector === true));
           if (_bhTeamP && !(SMALL_FIX.R965 !== 0 && enemy.bodySolid)) {
@@ -63622,7 +64666,7 @@ export class GameLogic {
 
         const d = Math.sqrt(distSq);
         const overlap = minDist - d;
-
+        if (this._etOn) { if (e2._mev >= 0) this._etNote(e2, e1, minDist); if (e1._mev >= 0) this._etNote(e1, e2, minDist); }
         const invD = 1 / d;
         const nx = dx * invD;
         const ny = dy * invD;
@@ -63913,6 +64957,8 @@ export class GameLogic {
     let _hasMultiTeam = false;
     let _maxLiveRadius = 0;
     let _maxLiveTouch = 0;
+    const _q1179 = SMALL_FIX.R1179Q !== 0 && _ttOnCH110();
+    let _firstSide = -1;
     for (let i = 0; i < len; i++) {
       const a = bullets[i];
       if (!a.active || a.isFading || a.health <= 0 || a.inExitPhase) continue;
@@ -63920,6 +64966,15 @@ export class GameLogic {
       if (_r > _maxLiveRadius) _maxLiveRadius = _r;
       if (SMALL_FIX.GH463) { const _rt = _r * a._touchK; if (_rt > _maxLiveTouch) _maxLiveTouch = _rt; }
       if (a.ownerBehavior === 'Neutral' || a.ownerBehavior === 'FFA') { _hasHitsAllBehavior = true; continue; }
+      if (_q1179 && !_hasHitsAllBehavior) {
+        const _s = _ttSideOf(a.team, a.ownerBehavior, a.ownerCamp);
+        if (_s > 0) {
+          const _rs = _ttRelPairCH113(_s, _s);
+          if (_rs === _TT_FOE99 || _rs === _TT_WAITS_1179Q) _hasHitsAllBehavior = true;
+          else if (_firstSide < 0) _firstSide = _s;
+          else if (_s !== _firstSide) _hasMultiTeam = true;
+        }
+      }
       if (_firstTeam === null) {
         _firstTeam = a.team;
       } else if (a.team !== _firstTeam) {

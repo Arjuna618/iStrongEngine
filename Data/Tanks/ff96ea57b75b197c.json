@@ -1011,6 +1011,7 @@
         "necro": false,
         "healer": false,
         "gunStatScale": 1,
+        "autoFollowBody": true,
         "color": "#a7a7af",
         "colorMap": 16
       }

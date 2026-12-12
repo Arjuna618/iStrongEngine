@@ -190,6 +190,7 @@ function kindsOf(doc: MapEventsDoc | undefined, zones: readonly ZoneLike[]): Map
   return m;
 }
 const TOKEN_RE = /\{(\d+)\}/g;
+const NAME_TOKEN_RE = /\{name:(\d+)\}/g;
 function tokenNamesOf(doc: MapEventsDoc | undefined): Map<number, string> {
   const m = new Map<number, string>();
   if (doc) for (const list of [doc.vars, doc.timers, doc.tags, doc.types]) if (Array.isArray(list)) for (const t of list as { id: number; name: string }[]) m.set(t.id, t.name);
@@ -207,7 +208,11 @@ export function copyForPaste<T>(v: T, doc: MapEventsDoc | undefined, zones: read
   const copy = JSON.parse(JSON.stringify(v)) as T;
   if (SMALL_FIX.G839 !== 0 && copy !== null && typeof copy === 'object') {
     const names = tokenNamesOf(doc), seen = new Map<number, string>();
-    eachString(copy, s => { for (const m of s.matchAll(TOKEN_RE)) { const n = names.get(Number(m[1])); if (n !== undefined) seen.set(Number(m[1]), n); } return s; });
+    eachString(copy, s => {
+      for (const m of s.matchAll(TOKEN_RE)) { const n = names.get(Number(m[1])); if (n !== undefined) seen.set(Number(m[1]), n); }
+      if (SMALL_FIX.R1179N !== 0) for (const m of s.matchAll(NAME_TOKEN_RE)) { const n = names.get(Number(m[1])); if (n !== undefined) seen.set(Number(m[1]), n); }
+      return s;
+    });
     if (seen.size) _pasteTokens.set(copy as unknown as object, seen);
   }
   if (SMALL_FIX.G1047 !== 0 && copy !== null && typeof copy === 'object') _pasteKinds.set(copy as unknown as object, kindsOf(doc, zones));
@@ -238,6 +243,16 @@ function relink(v: unknown, doc: MapEventsDoc, zones: readonly ZoneLike[], take?
       const id = byNameHere.get(n);
       return id !== undefined ? `{${id}}` : `{${n}}`;
     }));
+    if (SMALL_FIX.R1179N !== 0) {
+      const tagHere = new Map<string, number>();
+      if (Array.isArray(doc.tags)) for (const t of doc.tags) if (!tagHere.has(t.name)) tagHere.set(t.name, t.id);
+      v = eachString(v, s => (s.includes('{name:') ? s.replace(NAME_TOKEN_RE, (m, d: string) => {
+        const n = toks.get(Number(d));
+        if (n === undefined || here.get(Number(d)) === n || (same && here.has(Number(d)))) return m;
+        const id = tagHere.get(n);
+        return id !== undefined ? `{name:${id}}` : `{name:${n}}`;
+      }) : s));
+    }
   }
   const byId = namesOf(doc, zones);
   const byName = new Map<string, number>();
@@ -387,7 +402,8 @@ export function mirrorZone(root: MapEventsDoc, index: number, w: number, h: numb
   return next;
 }
 export function tokensToNames(text: string, name: (id: number) => string | undefined): string {
-  return text.replace(/\{(\d+)\}/g, (m, id: string) => { const n = name(Number(id)); return n !== undefined ? `{${n}}` : m; });
+  const t = SMALL_FIX.R1179N !== 0 && text.includes('{name:') ? text.replace(NAME_TOKEN_RE, (m, id: string) => { const n = name(Number(id)); return n !== undefined ? `{name:${n}}` : m; }) : text;
+  return t.replace(/\{(\d+)\}/g, (m, id: string) => { const n = name(Number(id)); return n !== undefined ? `{${n}}` : m; });
 }
 export function tokensToIds(text: string, doc: MapEventsDoc | undefined, was?: string): string {
   if (!doc) return text;
@@ -400,6 +416,11 @@ export function tokensToIds(text: string, doc: MapEventsDoc | undefined, was?: s
     }
   }
   for (const list of [doc.vars, doc.timers, doc.tags, doc.types]) if (Array.isArray(list)) for (const t of list as { id: number; name: string }[]) if (!by.has(t.name)) by.set(t.name, t.id);
+  if (SMALL_FIX.R1179N !== 0 && text.includes('{name:') && Array.isArray(doc.tags)) {
+    const tags = new Map<string, number>();
+    for (const t of doc.tags) if (!tags.has(t.name)) tags.set(t.name, t.id);
+    text = text.replace(/\{name:([^{}]+)\}/g, (m, w: string) => { const id = tags.get(w); return id !== undefined ? `{name:${id}}` : m; });
+  }
   return text.replace(/\{([^{}]+)\}/g, (m, w: string) => { if (SMALL_FIX.G859 !== 0 && BUILT_IN_WORDS.has(w)) return m; const id = by.get(w); return id !== undefined ? `{${id}}` : m; });
 }
 const BUILT_IN_WORDS: ReadonlySet<string> = new Set<string>(TEXT_TOKENS);
@@ -678,10 +699,10 @@ function stepWords(s: Row, name: (id: number) => string | undefined): string {
 function wordOfValue(v: unknown, def: KindDef, key: string, name: (id: number) => string | undefined): string {
   const f = def.fields[key];
   if (f?.t === 'conds') return condsWords(v, name);
-  if (f?.t === 'bodytest') return wordOfBodyTest(v as Record<string, unknown> | undefined, name);
+  if (f?.t === 'bodytest') { const w = wordOfBodyTest(v as Record<string, unknown> | undefined, name); return f.none !== undefined && w === 'Anything' ? f.none : w; }
   if (f?.t === 'refs') { const list = (v as Ref[] | undefined) ?? []; return list.length ? list.map(r => name(r.id) ?? r.n).join(', ') : '...'; }
   if (f?.t === 'walls') return wordOfWalls(v ?? f.def, f.def.length === 0 ? 'Any Wall' : 'No Walls');
-  if ((v === undefined || v === null || v === '') && ((f?.t === 'ref' && f.optional) || f?.t === 'team')) return '';
+  if ((v === undefined || v === null || v === '') && ((f?.t === 'ref' && f.optional) || f?.t === 'team')) return f?.t === 'ref' ? f.none ?? '' : '';
   if (v === undefined || v === null || v === '') return '...';
   if (f?.t === 'enum') { const i = f.of.indexOf(v as never); return i >= 0 && f.shown ? f.shown[i] : String(v); }
   if (f?.t === 'bool') return v ? 'On' : 'Off';
@@ -816,7 +837,10 @@ export function usedBy(doc: MapEventsDoc | undefined, zones: readonly ZoneLike[]
       for (const k of Object.keys(o)) {
         const c = o[k];
         if (c && typeof c === 'object') walk(c, depth + 1);
-        else if (SMALL_FIX.G827 !== 0 && typeof c === 'string' && c.includes('{')) for (const m of c.matchAll(TOKEN_RE)) { const t = Number(m[1]); of.set(t, (of.get(t) ?? 0) + 1); }
+        else if (SMALL_FIX.G827 !== 0 && typeof c === 'string' && c.includes('{')) {
+          for (const m of c.matchAll(TOKEN_RE)) { const t = Number(m[1]); of.set(t, (of.get(t) ?? 0) + 1); }
+          if (SMALL_FIX.R1179N !== 0) for (const m of c.matchAll(NAME_TOKEN_RE)) { const t = Number(m[1]); of.set(t, (of.get(t) ?? 0) + 1); }
+        }
       }
     };
     walk(doc, 0);
@@ -832,7 +856,8 @@ export function usedByNames(doc: MapEventsDoc | undefined, zones: readonly ZoneL
     if (Array.isArray(v)) return v.some(x => holds(x, depth + 1));
     const o = v as Record<string, unknown>;
     if (o.id === id && typeof o.n === 'string') return true;
-    return Object.keys(o).some(k => holds(o[k], depth + 1) || (SMALL_FIX.G827 !== 0 && typeof o[k] === 'string' && (o[k] as string).includes(`{${id}}`)));
+    return Object.keys(o).some(k => holds(o[k], depth + 1) || (SMALL_FIX.G827 !== 0 && typeof o[k] === 'string' && ((o[k] as string).includes(`{${id}}`)
+      || (SMALL_FIX.R1179N !== 0 && (o[k] as string).includes(`{name:${id}}`)))));
   };
   const out: string[] = [];
   const lists = SMALL_FIX.G828 !== 0 ? [doc?.rules, doc?.types, doc?.plans, doc?.placed, doc?.sequences, doc?.statuses, doc?.areaGroups, doc?.tankGroups] : [doc?.rules, doc?.types, doc?.plans, doc?.placed];
@@ -875,6 +900,9 @@ export function overviewLines(doc: MapEventsDoc | undefined): string[] {
     if (m.dreadsAlwaysUpgrade !== undefined) out.push(m.dreadsAlwaysUpgrade ? 'Dreadnought bots take every tier at once.' : 'Dreadnought bots upgrade as other bots.');
     if (m.sameTeamOnReturn === false) out.push('A player who comes back is on a new team.');
     if (m.startAged) out.push(`It starts as if ${m.startAged} minutes had passed.`);
+    if (m.botsNeverFlee) out.push('Bots never flee: they fight to the end.');
+    if (m.spectateAfterDeath) out.push('A player who cannot come back may spectate.');
+    if (m.botsNoSmashers) out.push('Bots never choose a smasher tank.');
   }
   return out;
 }

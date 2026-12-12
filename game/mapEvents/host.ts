@@ -13,7 +13,7 @@ export interface SpawnReq {
   team: string;
   camp: 'none' | 'boss' | 'shape';
   bossTier: boolean;
-  colourUse: 'file' | 'team' | 'slot'; colourSlot: number;
+  colourUse: 'file' | 'team' | 'slot' | 'fx'; colourSlot: number;
   size: number;
   sizeFactor: number;
   name: string;
@@ -54,6 +54,7 @@ export interface MapEventsHost {
   isBoss(b: MevBody): boolean;
   tankWordOf(b: MevBody): string;
   shownNameOf(b: MevBody): string;
+  boardNameOf?(b: MevBody): string;
   sideShown(word: string): string;
   leader(): MevBody | null;
   humans(): number;
@@ -80,6 +81,10 @@ export interface MapEventsHost {
   statusEffect(b: MevBody, kind: string, on: boolean, a: Record<string, unknown>): void;
   statusWords?(b: MevBody, kind: string, a: Record<string, unknown>): void;
   teleport(b: MevBody, x: number, y: number, areaIdx: number): void;
+  throwBody?(b: MevBody, angle: number, cells: number): void;
+  tripGrace?(b: MevBody): void;
+  skillAdd?(b: MevBody, n: number): void;
+  portalOpen?(n: number, open: boolean, areaId: string): void;
   bodySay(b: MevBody, text: string): void;
   setOrder(b: MevBody, orderIdx: number): void;
   copyBody(b: MevBody, side: string): MevBody | null;
@@ -102,6 +107,7 @@ export interface MapEventsHost {
   respawnSet(team: string, on: boolean): void;
   wallsMove?(on: boolean, perMinute: number, slide: number): void;
   wallsRetype?(share: number, seconds: number): void;
+  wallsStrength?(typeIdx: number, pct: number): void;
   matchEnd(result: 'win' | 'lose', team: string, then: 'nothing' | 'closeArena', now: number, closing: string, closed: string, screen: string): void;
   livingLeft(): boolean;
   treeSwap(from: string, to: string): void;

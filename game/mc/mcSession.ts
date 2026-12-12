@@ -11,6 +11,7 @@ import { makeViewSpec, CALLS_VIEW, CALLS_BOTH, CALLS_SPLIT, CALLS_WORKER, PAGE_O
 import { guardHeapShare, GUARD_HEAP_EVERY_MS } from '../crashGuard';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { isGameDark } from '../../utils/gameColors';
+import { packWireRows, packRowUnbuilt } from '../istrong/packStore';
 let _wanted: boolean | null = null;
 export function mcWanted(): boolean {
   if (_wanted === null) {
@@ -45,6 +46,7 @@ const EARLY_FRAME_CALLS: ReadonlySet<string> = new Set(['update', 'fixedStepBegi
 const EARLY_BOTH_CALLS: ReadonlySet<string> = new Set(['handleMouseDown', 'handleMouseUp', 'handleMouseRightDown', 'handleMouseRightUp']);
 const QUIET_AFTER_BACK_MS = 500;
 const READY_WAIT_MS = 5000, BACK_WAIT_MS = 2000, STEP_WAIT_MS = 1500;
+const SLOW_BACK_WAIT_MS = 15000;
 const SETTLE_CAP_MS = 3000;
 const LAG_WINDOW_S = 1, LAG_MARGIN_S = 0.001, LAG_RISE = 0.25, LAG_FALL = 0.02;
 
@@ -98,6 +100,8 @@ export class McSession {
   private callBacksAt: number[] = [];
   private callFlap = false;
   private refusedHere = false;
+  private slowBacks = 0;
+  private handState: Record<string, unknown> | null = null;
   private guardPf = 0; private guardPh = -1; private guardHeapAt = -1e9;
   private phaseAt = 0; private heardAt = 0; private tickAt = 0;
   stats = { handovers: 0, backs: 0, takeovers: 0, early: 0, earlyUsed: 0, earlyLost: 0, deltas: 0, lastWhy: '', lastSize: 0, applyMs: 0, errors: 0, lastError: '', unknownCalls: new Map<string, number>(), refusals: [] as string[], ready: null as unknown, info: null as unknown, warmMs: -1, libMs: 0, libSends: 0, libMaxMs: 0, libCuts: 0, libDoneAt: -1, packMs: -1, freezeMs: -1, backMs: -1, hand: null as unknown, back: null as unknown, guardTrips: 0 };
@@ -149,14 +153,14 @@ export class McSession {
     }
   }
 
-  private plainWhy(v: GameLogic, pauseAside = false): string {
+  private plainWhy(v: GameLogic, pauseAside = false, menuAside = false): string {
     const s = v.state as any;
     if (s.isTestMode !== true) return 'not in a match';
     if ((v as any).playSessionActive !== true) return 'no Play session';
     if (s.paused === true && !pauseAside) return 'paused';
     if ((v as any)._fsActive !== true) return 'no fixed step';
     if ((v as any)._trip != null) return 'a trip';
-    if (s.isDebugMenuOpen === true) return 'the debug menu is open';
+    if (s.isDebugMenuOpen === true && !menuAside) return 'the debug menu is open';
     if ((v as any).crashGuardOn === true) return 'the crash guard holds';
     if (s.debugShowAILogic === true) return 'the AI overlay is on';
     if (s.dbgAiLight === true && (v as any).dark !== undefined && (v as any).dark.live === true) return 'the light outlines are on';
@@ -198,8 +202,8 @@ export class McSession {
     });
   }
 
-  whole(v: GameLogic): Promise<void> {
-    if (this.phase === 'early') { if (this.earlyV === v) this.earlyLetGo('the page leaves the match'); return Promise.resolve(); }
+  whole(v: GameLogic, keepEarly = false): Promise<void> {
+    if (this.phase === 'early') { if (this.earlyV === v && !(keepEarly && SMALL_FIX.R1184 !== 0)) this.earlyLetGo('the page leaves the match'); return Promise.resolve(); }
     if (this.view !== v || this.phase === 'off') return Promise.resolve();
     this.handBack('the page needs the whole match');
     const t0 = performance.now();
@@ -225,7 +229,7 @@ export class McSession {
     const fed = this.feedLib(v, Math.min(3, Math.max(0.5, dtMs * 0.2)));
     if (!this.plain(v)) {
       this.plainSince = -1;
-      if (SMALL_FIX.MC1134 !== 0 && (v.state as any).paused === true && this.plainWhy(v, true) === '') {
+      if (SMALL_FIX.MC1134 !== 0 && (v.state as any).paused === true && this.plainWhy(v, true, SMALL_FIX.R1184 !== 0) === '') {
         if (this.pauseSince < 0) this.pauseSince = nowMs;
         else if (!this.earlyBlocked && nowMs - this.pauseSince >= EARLY_AFTER_MS && fed && this.ensureWorker() && this.workerUp) this.startEarly(v, acc);
       } else { this.pauseSince = -1; this.earlyBlocked = false; }
@@ -253,7 +257,7 @@ export class McSession {
     if (this.phase !== 'early') return;
     if (this.workerDead) { this.earlyLetGo('the worker stopped'); return; }
     if ((v.state as any).paused !== true) { this.earlyLetGo('the pause ended another way'); return; }
-    const why = this.plainWhy(v, true);
+    const why = this.plainWhy(v, true, SMALL_FIX.R1184 !== 0);
     if (why !== '') { this.earlyLetGo('the pause is no longer plain: ' + why); return; }
     if (!this.earlyReady && performance.now() - this.phaseAt > READY_WAIT_MS) { this.earlyLetGo('the copy was not ready in ' + READY_WAIT_MS + ' ms'); return; }
     this.pt += dtSec;
@@ -303,7 +307,7 @@ export class McSession {
     while (f.length < cur.length && performance.now() - t0 < budgetMs) {
       const at = f.length, rows = cur.slice(at, Math.min(cur.length, at + this.feedPer));
       const s = performance.now();
-      try { w.postMessage({ t: 'libpart', at, rows }); }
+      try { w.postMessage({ t: 'libpart', at, rows: packWireRows(rows as never) }); }
       catch (e) { this.stats.lastWhy = 'the library cannot be sent: ' + String((e as any)?.message ?? e).slice(0, 200); this.workerDead = true; return false; }
       const d = performance.now() - s;
       for (let k = 0; k < rows.length; k++) f.push(rows[k]);
@@ -340,7 +344,7 @@ export class McSession {
     const lib = new LibIndex().of(libArr);
     let out;
     const tp0 = performance.now();
-    try { out = packWorld(v, WORLD_CLASSES, { lib, mods: WORLD_MODULES, keepOwn: new Set(PAGE_ONLY), hot: HOT_CLASSES }); }
+    try { out = packWorld(v, WORLD_CLASSES, { lib, mods: WORLD_MODULES, keepOwn: new Set(PAGE_ONLY), hot: HOT_CLASSES, libSkip: packRowUnbuilt }); }
     catch (e) { this.stats.lastWhy = 'refused: ' + String((e as any)?.message ?? e).slice(0, 300); this.stats.refusals = ((e as any)?.problems ?? []).slice(0, 40); this.backAt = performance.now(); this.refusedAt = this.backAt; this.refusedHere = true; return; }
     const seq = ++this.seq;
     this.startAt = tp0;
@@ -359,6 +363,7 @@ export class McSession {
     this.mirror.seed();
     this.pageSeedMs = performance.now() - tq0;
     this.view = v; this.pageAcc = acc;
+    this.handState = SMALL_FIX.MC1187 !== 0 ? ((v as any).state as Record<string, unknown>) : null;
     this.aAcc = acc.acc; this.aDt = acc.lastDt; this.aSteps = acc.steps; this.aAt = performance.now(); this.stepSec = acc.stepSec;
     this.pt = 0; this.pq.length = 0; this.pqNew = 0; this.due = -acc.acc; this.at = 0;
     this.lag = 0;
@@ -378,9 +383,13 @@ export class McSession {
     if (v === null || this.phase === 'off') return this.fsOn;
     const nowMs = performance.now();
     if (this.phase === 'starting' && nowMs - this.phaseAt > READY_WAIT_MS) { this.refusedHere = true; this.takeover('the worker was not ready in ' + READY_WAIT_MS + ' ms'); this.retire(); return this.fsOn; }
-    if (this.phase === 'ending' && nowMs - this.phaseAt > BACK_WAIT_MS) { this.takeover('the worker did not hand the match back in ' + BACK_WAIT_MS + ' ms'); this.retire(); return this.fsOn; }
+    const backWait = SMALL_FIX.MC1187 !== 0 && !this.workerDead ? SLOW_BACK_WAIT_MS : BACK_WAIT_MS;
+    if (this.phase === 'ending' && nowMs - this.phaseAt > backWait) { this.takeover('the worker did not hand the match back in ' + backWait + ' ms'); this.retire(); return this.fsOn; }
     if (nowMs - this.tickAt > STEP_WAIT_MS) this.heardAt = nowMs;
-    if (this.phase === 'on' && nowMs - this.heardAt > STEP_WAIT_MS) { this.takeover('the worker sent no step for ' + STEP_WAIT_MS + ' ms'); this.retire(); return this.fsOn; }
+    if (this.phase === 'on' && nowMs - this.heardAt > STEP_WAIT_MS) {
+      if (SMALL_FIX.MC1187 !== 0 && !this.workerDead) { this.slowBacks++; this.handBack('the worker sent no step for ' + STEP_WAIT_MS + ' ms'); return this.fsOn; }
+      this.takeover('the worker sent no step for ' + STEP_WAIT_MS + ' ms'); this.retire(); return this.fsOn;
+    }
     if (this.phase === 'on' || this.phase === 'starting') {
       this.pt += dt;
       this.sendTheme();
@@ -556,6 +565,7 @@ export class McSession {
     try { unpackWorld(v, m.pack, WORLD_CLASSES, { lib: new LibIndex().of(v.state.tankLibrary), mods: WORLD_MODULES, makers, now: () => performance.now() }); }
     catch (e) {
       this.stats.errors++; this.stats.lastError = 'hand-back: ' + String((e as any)?.message ?? e).slice(0, 200);
+      if (SMALL_FIX.MC1187 !== 0) console.error('[second core] the match could not be taken back whole', e);
       this.refusedHere = true;
       this.takeover('the match could not be taken back whole');
       return;
@@ -574,6 +584,7 @@ export class McSession {
     if (this.backAskAt >= 0) this.stats.backMs = performance.now() - this.backAskAt;
     this.end();
     this.stats.backs++;
+    if (SMALL_FIX.MC1187 !== 0 && this.slowBacks >= 2) this.retire();
     if (v.onStateChange) v.onStateChange(v.state);
   }
 
@@ -590,6 +601,12 @@ export class McSession {
     a.acc = this.aAcc; a.lastDt = this.aDt; a.steps = this.aSteps;
     this.stats.takeovers++;
     this.stats.lastWhy = why;
+    if (SMALL_FIX.MC1187 !== 0) {
+      const h = this.handState, s = (v as any).state as Record<string, unknown> | undefined;
+      if (h !== null && s && s !== h) for (const k of Object.keys(h)) if (!(k in s)) s[k] = h[k];
+      try { v.mcAdopt(); } catch (e) { console.error('[second core] the match taken back', e); }
+    }
+    this.handState = null;
     this.end();
   }
   private retire(): void {
@@ -598,12 +615,14 @@ export class McSession {
     try { this.worker?.terminate(); } catch { }
   }
   private fail(): void {
+    if (SMALL_FIX.MC1187 !== 0 && (this.phase === 'on' || this.phase === 'starting')) this.refusedHere = true;
     if (this.phase === 'on' || this.phase === 'starting') this.handBack('the worker failed');
-    else if (this.phase === 'ending') this.takeover('the worker failed while handing back');
+    else if (this.phase === 'ending') { if (SMALL_FIX.MC1187 === 0) this.takeover('the worker failed while handing back'); }
     else if (this.phase === 'early') this.earlyLetGo('the worker failed');
   }
   private end(): void {
     this.phase = 'off';
+    this.handState = null;
     this.pq.length = 0; this.pqNew = 0;
     this.earlyV = null; this.earlyReady = false;
     this.calls = [];
@@ -655,7 +674,14 @@ export class McSession {
             if (kind === 0) return orig.apply(this, args);
             if (kind === 4) {
               const enc: unknown[] = [];
-              for (const x of args) { const r = self.encodeArg(x, 0); if (!r.ok) { self.takeover('a call whose arguments cannot travel: ' + name); return orig.apply(this, args); } enc.push(r.v); }
+              for (const x of args) {
+                const r = self.encodeArg(x, 0);
+                if (!r.ok) {
+                  if (SMALL_FIX.MC1187 !== 0) { const eng = this; self.afterBack.push(() => { orig.apply(eng, args); }); self.handBack('a call whose arguments cannot travel: ' + name); return undefined; }
+                  self.takeover('a call whose arguments cannot travel: ' + name); return orig.apply(this, args);
+                }
+                enc.push(r.v);
+              }
               if (self.phase === 'ending') { self.afterBack.push(() => { orig.apply(self.view, args); }); return undefined; }
               const c = self.calls; c.push(name, enc.length); for (const x of enc) c.push(x);
               return undefined;
@@ -664,7 +690,10 @@ export class McSession {
               const enc: unknown[] = [];
               for (const x of args) { const r = self.encodeArg(x, 0); if (!r.ok) { enc.length = 0; enc.push(self); break; } enc.push(r.v); }
               const r = kind === 1 ? orig.apply(this, args) : split!(this, args, SMALL_FIX.G1329C !== 0 && self.phase === 'ending');
-              if (enc.length === 1 && enc[0] === self) { self.takeover('a call whose arguments cannot travel: ' + name); return r; }
+              if (enc.length === 1 && enc[0] === self) {
+                if (SMALL_FIX.MC1187 !== 0) { const eng = this; self.afterBack.push(() => { orig.apply(eng, args); }); self.handBack('a call whose arguments cannot travel: ' + name); return r; }
+                self.takeover('a call whose arguments cannot travel: ' + name); return r;
+              }
               if (self.phase === 'ending') { self.afterBack.push(() => { orig.apply(self.view, args); }); return r; }
               const c = self.calls;
               if (name === 'handleMouseMove' && c.length >= 4 && c[c.length - 4] === 'handleMouseMove') { c[c.length - 2] = enc[0]; c[c.length - 1] = enc[1]; }
@@ -680,6 +709,17 @@ export class McSession {
             self.afterBack.push(() => { orig.apply(eng, args); });
             if (self.phase === 'on' || self.phase === 'starting') self.handBack('a call the page runs itself: ' + name);
             return undefined;
+          }
+          if (SMALL_FIX.MC1187 !== 0 && !self.workerDead && (self.phase === 'on' || self.phase === 'starting' || self.phase === 'ending')) {
+            const eng = this;
+            let r: unknown;
+            self.depth++;
+            try { r = orig.apply(this, args); }
+            catch (e) { r = undefined; self.stats.lastError = 'the view answered ' + name + ': ' + String((e as any)?.message ?? e).slice(0, 200); }
+            finally { self.depth--; }
+            self.afterBack.push(() => { orig.apply(eng, args); });
+            self.handBack('a call the view cannot answer: ' + name);
+            return r;
           }
           self.takeover('a call the view cannot answer: ' + name);
           return orig.apply(this, args);

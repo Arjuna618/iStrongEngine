@@ -4,6 +4,8 @@ import { glide, flowChange, motionOff, scrollGlide, noteMotion, leaveStarts, onS
 import { usePanelsVersion } from './panelMemory';
 import { uiThemeId } from '../../utils/uiTheme';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { holdsMeasure, layoutWait, type LayoutWait } from './outOfLayout';
+
 export const FOLD_MS = 140;
 export const FOLD_FADE_MS = 105;
 export const FOLD_Q_MS = 700;
@@ -132,6 +134,7 @@ export const Collapse: React.FC<{
   const first = useRef(true);
   const pendingGrow = useRef(false);
   const gapDone = useRef(false);
+  const gapWait = useRef<LayoutWait | null>(null);
   const busyCb = useRef(onBusyChange); busyCb.current = onBusyChange;
   const closedCb = useRef(onClosed); closedCb.current = onClosed;
   const revealRef = useRef(reveal); revealRef.current = reveal;
@@ -146,6 +149,7 @@ export const Collapse: React.FC<{
     if (!gapInside || gapDone.current) return;
     const o = outer.current, i = inner.current;
     if (!o || !i) return;
+    if (holdsMeasure(o)) { if (gapWait.current === null) gapWait.current = layoutWait(); gapWait.current(o, applyGap); return; }
     gapDone.current = true;
     const m = parseFloat(getComputedStyle(o).marginTop) || 0;
     if (m <= 0) return;
@@ -170,6 +174,7 @@ export const Collapse: React.FC<{
     const o = outer.current, i = inner.current;
     if (!o || !i) return;
     applyGap();
+    if (holdsMeasure(o)) { window.clearTimeout(timer.current); settle('open'); return; }
     window.clearTimeout(timer.current);
     const fresh = phase.current !== 'fadeOut' && phase.current !== 'shrink';
     const q = foldQ() && !!containerRef.current;
@@ -192,11 +197,12 @@ export const Collapse: React.FC<{
     window.cancelAnimationFrame(startRaf.current);
     startRaf.current = window.requestAnimationFrame(() => { startRaf.current = 0; if (phase.current === 'grow') run(); });
     const run = () => {
+      if (holdsMeasure(o)) { settle('open'); return; }
       const full = i.offsetHeight;
       o.style.height = `${full}px`;
       const reveal = (grow: number) => {
         const rv = revealRef.current;
-        if (rv === 'none') return;
+        if (rv === 'none' || holdsMeasure(o)) return;
         const par = o.parentElement ?? o;
         let prev: Element | null = o.previousElementSibling;
         while (prev && prev.getClientRects().length === 0) prev = prev.previousElementSibling;
@@ -222,7 +228,7 @@ export const Collapse: React.FC<{
     if (first.current) { first.current = false; return; }
     window.clearTimeout(timer.current);
     window.cancelAnimationFrame(startRaf.current); startRaf.current = 0;
-    if (reducedMotion()) {
+    if (reducedMotion() || holdsMeasure(outer.current)) {
       if (open) { setMounted(true); settle('open'); } else settle('closed');
       return;
     }
@@ -265,7 +271,7 @@ export const Collapse: React.FC<{
       i.style.opacity = '0';
       timer.current = window.setTimeout(() => {
         phase.current = 'shrink';
-        void o.offsetHeight;
+        if (!holdsMeasure(o)) void o.offsetHeight;
         o.style.height = '0px';
         timer.current = window.setTimeout(() => settle('closed'), shrinkMs);
       }, outMs);
@@ -276,6 +282,7 @@ export const Collapse: React.FC<{
     if (mounted) applyGap();
     if (mounted && pendingGrow.current) {
       pendingGrow.current = false;
+      if (holdsMeasure(outer.current)) { settle('open'); return; }
       const wait = fadeMs() - (performance.now() - lastFadeOutAt);
       const o = outer.current, i = inner.current;
       if (wait > 8 && o && i) {
@@ -290,7 +297,7 @@ export const Collapse: React.FC<{
     }
   }, [mounted]);
 
-  useEffect(() => () => { window.clearTimeout(timer.current); window.cancelAnimationFrame(startRaf.current); if (busyNow.current) busyCb.current?.(false); }, []);
+  useEffect(() => () => { window.clearTimeout(timer.current); window.cancelAnimationFrame(startRaf.current); if (busyNow.current) busyCb.current?.(false); gapWait.current?.stop(); }, []);
 
   if (!mounted) return null;
   return (

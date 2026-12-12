@@ -114,6 +114,17 @@ export class HcKept {
     return c;
   }
   end(): void { if (this.cur !== null) { this.cur.restore(); this.cur = null; } }
+  reopen(): CanvasRenderingContext2D | null {
+    if (this.gen !== _at.gen || this.w <= 0 || this.h <= 0) return null;
+    const c = this.onOwn ? this.ownC : _at.c;
+    if (c === null) return null;
+    c.save();
+    c.setTransform(1, 0, 0, 1, this.x, this.y);
+    c.globalAlpha = 1;
+    c.beginPath(); c.rect(0, 0, this.w, this.h); c.clip();
+    this.cur = c;
+    return c;
+  }
   draw(ctx: CanvasRenderingContext2D, x: number, y: number): void {
     if (this.w <= 0 || this.h <= 0 || this.gen !== _at.gen) return;
     const src = this.onOwn ? this.own : _at.cv;

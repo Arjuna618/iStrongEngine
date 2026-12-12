@@ -52,6 +52,11 @@ export const DEATH_LINE_PITCH = 25;
 export const DEATH_X_LEFT = -170;
 export const DEATH_X_WORDS = -145;
 export const DEATH_X_TANK = -270;
+export const DEATH_TANK_NAME_GAP = 10;
+export function deathTankNameX(w: number): number {
+  const right = DEATH_X_LEFT - DEATH_TANK_NAME_GAP;
+  return DEATH_X_TANK + w / 2 <= right ? DEATH_X_TANK : right - w / 2;
+}
 export const DEATH_BTN_W = 120;
 export const DEATH_BTN_H = 30;
 export const DEATH_BTN_DX = 75;

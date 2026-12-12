@@ -19,12 +19,14 @@ import {
   DEATH_BTN_TOP, DEATH_BTN_EDGE, DEATH_BTN_BAND, DEATH_BTN_TOP_ALONE, DEATH_MID_END_TITLE, DEATH_TANK_CIRCLE, DEATH_TANK_TURN,
   deathTankCircle, deathCommas, deathDuration, deathSecondsOf, DEATH_ICON, deathKillIcon, deathKillWords, DEATH_TIP,
   deathKillerLine, deathScoreTitle, deathRespawnIn, deathCannotRespawn, deathStamp, deathPhonePlace, deathBlockKey, watchDeathBlock,
+  deathTankNameX,
 } from '../utils/deathArras';
 
 interface Props {
   logic: GameLogic;
   onRespawn: () => void;
   onExit: () => void;
+  onSpectate?: () => void;
   fromPlayMenu: boolean;
   leaving?: boolean;
 }
@@ -46,8 +48,14 @@ const Words: React.FC<{ x: number; y: number; size: number; anchor?: 'start' | '
   </text>
 );
 
-export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fromPlayMenu, leaving = false }) => {
+let _keptDeath: { logic: GameLogic; facts: unknown; tank: ReturnType<GameLogic['getTankExportData']>; layerIdx: number } | null = null;
+function keptDeathOf(logic: GameLogic): typeof _keptDeath {
+  return SMALL_FIX.R1179S !== 0 && _keptDeath !== null && _keptDeath.logic === logic && logic.spectatorWasOut() ? _keptDeath : null;
+}
+
+export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, onSpectate, fromPlayMenu, leaving = false }) => {
   const s = logic.state;
+  const kept = keptDeathOf(logic);
   const dark = useGameDark();
   const col = hudColors(dark);
   const hudS = useHudScale();
@@ -68,7 +76,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
     ];
     const wave = logic.mevWaveReached();
     if (wave > 0) lines.push({ icon: DEATH_ICON.wave, words: `Reached wave ${deathCommas(wave)}` });
-    return {
+    const out = {
       t0,
       stamp: deathStamp(SMALL_FIX.G1302 !== 0 && logic.tankDeathWallTime > 0 ? logic.tankDeathWallTime : Date.now() - Math.max(0, now - logic.tankDeathStartTime)),
       score: Math.max(0, Math.floor(s.currentXp)) + logic.shownScoreStartOf(null),
@@ -77,6 +85,8 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
       tank: logic.playerTankDisplayName() ?? logic.resolveTankDisplayName(null),
       lines,
     };
+    const k = keptDeathOf(logic);
+    return k !== null ? { ...(k.facts as typeof out), t0 } : out;
   });
 
   const [, tick] = useState(0);
@@ -91,6 +101,10 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
   const refused = closedForGood ? 'the arena is closed' : logic.respawnRefusedWhy();
   const canRespawn = blockOn && refused === '' && blockKey === 0;
   const rulesRun = logic.mapEventsRunning() && !closedForGood;
+  const spectateOn = SMALL_FIX.R1179S !== 0 && logic.spectateAfterDeathOn();
+  const lineShown = refused !== '' && !spectateOn;
+  const canSpectate = spectateOn && blockOn && blockKey === 0 && logic.canBecomeSpectator();
+  const spectateSoon = spectateOn && blockKey > 0;
   const shownKey = useRef(blockKey); shownKey.current = blockKey;
   useEffect(() => watchDeathBlock(
     () => deathBlockKey((logic.gameNow() - logic.state.deathMenuOpenedAt) / 1000, logic.respawnCooldownRemainingMs()),
@@ -142,7 +156,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
   const inL = mob ? safeInsets.l : 0, inT = mob ? safeInsets.t : 0;
   const bw = box.w - (mob ? safeInsets.l + safeInsets.r : 0), bh = box.h - (mob ? safeInsets.t + safeInsets.b : 0);
 
-  const deadTank = useMemo(() => logic.getTankExportData(),
+  const deadTank = useMemo(() => (kept !== null ? kept.tank : logic.getTankExportData()),
     [logic, SMALL_FIX.R1098 !== 0 ? 0 : s.currentTankFileName, SMALL_FIX.R1098 !== 0 ? 0 : s.playerDead]);
   const circ = useMemo(() => {
     const c = computeCircumcircle(deadTank.turrets, 2, deadTank.tankSides, deadTank.bodyLayers);
@@ -150,18 +164,20 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
     return { axis, mx: c.centerX, my: c.centerY };
   }, [deadTank]);
   const deathColor = teamOverrideColor(s.deathColorTeamIndex, dark);
-  const layerTeam = deathColor === undefined && anyForcedTeamLayer(deadTank.bodyLayers) ? teamOverrideColor(logic.playerLayerTeamIndex(), dark) : undefined;
+  const layerTeam = deathColor === undefined && anyForcedTeamLayer(deadTank.bodyLayers) ? teamOverrideColor(kept !== null ? kept.layerIdx : logic.playerLayerTeamIndex(), dark) : undefined;
 
   const canNow = canRespawn;
+  const tankNameX = useMemo(() => (SMALL_FIX.R1187D !== 0
+    ? deathTankNameX(textW(facts.tank, DEATH_FONT.tank) + DEATH_STROKE_F * DEATH_FONT.tank) : DEATH_X_TANK), [facts]);
   const lay = useMemo(() => {
     const lineRight = Math.max(...facts.lines.map((l) => DEATH_X_WORDS + textW(l.words, DEATH_FONT.line)));
     const right = Math.max(lineRight, DEATH_X_LEFT + textW(facts.title, DEATH_FONT.scoreTitle), DEATH_X_LEFT + textW(deathCommas(facts.score), DEATH_FONT.score),
       endTitle !== '' ? DEATH_X_LEFT + textW(endTitle, DEATH_FONT.scoreTitle) : 0, DEATH_BTN_DX + DEATH_BTN_W / 2,
-      textW(facts.stamp, DEATH_FONT.stamp) / 2, refused !== '' ? textW(deathCannotRespawn(refused), DEATH_FONT.respawn) / 2 : 0);
-    const left = Math.min(DEATH_X_TANK - Math.max(DEATH_TANK_CIRCLE / 2 + 20, textW(facts.tank, DEATH_FONT.tank) / 2), DEATH_X_LEFT,
-      -textW(facts.stamp, DEATH_FONT.stamp) / 2, -(DEATH_BTN_DX + DEATH_BTN_W / 2), refused !== '' ? -textW(deathCannotRespawn(refused), DEATH_FONT.respawn) / 2 : 0);
+      textW(facts.stamp, DEATH_FONT.stamp) / 2, lineShown ? textW(deathCannotRespawn(refused), DEATH_FONT.respawn) / 2 : 0);
+    const left = Math.min(DEATH_X_TANK - (DEATH_TANK_CIRCLE / 2 + 20), tankNameX - textW(facts.tank, DEATH_FONT.tank) / 2, DEATH_X_LEFT,
+      -textW(facts.stamp, DEATH_FONT.stamp) / 2, -(DEATH_BTN_DX + DEATH_BTN_W / 2), lineShown ? -textW(deathCannotRespawn(refused), DEATH_FONT.respawn) / 2 : 0);
     const top = Math.min(DEATH_MID.stamp - DEATH_FONT.stamp, endTitle !== '' ? DEATH_MID_END_TITLE - DEATH_FONT.scoreTitle : 0);
-    const bottom = refused !== '' ? DEATH_BTN_TOP_ALONE + DEATH_BTN_H + 4 : DEATH_BTN_TOP + DEATH_BTN_H + 4;
+    const bottom = lineShown ? DEATH_BTN_TOP_ALONE + DEATH_BTN_H + 4 : DEATH_BTN_TOP + DEATH_BTN_H + 4;
 
     if (!mob) {
       const half = Math.max(-left, right);
@@ -177,7 +193,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
 
     const p = deathPhonePlace(bw, bh, hudS, left, right, top, bottom, FIT_MARGIN);
     return { u: p.u, wv: bw / p.u, hv: bh / p.u, y: p.y, xs: p.xs };
-  }, [facts, endTitle, refused, bw, bh, hudS, mob]);
+  }, [facts, endTitle, refused, lineShown, bw, bh, hudS, mob, tankNameX]);
   const u = lay.u;
 
   const tankAt = useMemo(() => { const o = { x: 0, y: 0 }; deathTankCircle(circ.axis, circ.mx, circ.my, lay.wv, lay.y, o); o.x += lay.xs; return o; }, [circ, lay]);
@@ -191,8 +207,9 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
       topPressed: hudCss(hudMix(g, ink, HUD_K_PRESSED)),
     };
   }, [dark]);
-  const [hover, setHover] = useState<'' | 'back' | 'respawn'>('');
-  const [press, setPress] = useState<'' | 'back' | 'respawn'>('');
+  const [hover, setHover] = useState<'' | 'back' | 'respawn' | 'spectate'>('');
+  const [press, setPress] = useState<'' | 'back' | 'respawn' | 'spectate'>('');
+  const spectateNow = () => { _keptDeath = { logic, facts, tank: deadTank, layerIdx: logic.playerLayerTeamIndex() }; onSpectate?.(); };
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   useLeave(rootRef, leaving, 'fade');
@@ -204,7 +221,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
   const vb = `${-lay.wv / 2 - lay.xs} ${-lay.y} ${lay.wv} ${lay.hv}`;
   const svgStyle: React.CSSProperties = { position: 'absolute', left: 0, top: 0, width: bw, height: bh, overflow: 'visible', pointerEvents: 'none' };
 
-  const button = (key: 'back' | 'respawn', cx: number, top: number, words: string, onClick: () => void) => {
+  const button = (key: 'back' | 'respawn' | 'spectate', cx: number, top: number, words: string, onClick: () => void) => {
     const x = cx - DEATH_BTN_W / 2;
     const on = hover === key, down = on && press === key;
     return (
@@ -232,7 +249,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
           <Words x={DEATH_X_LEFT} y={DEATH_MID.scoreTitle} size={DEATH_FONT.scoreTitle} fill={col.text} ink={col.ink}>{facts.title}</Words>
           <Words x={DEATH_X_LEFT} y={DEATH_MID.score} size={DEATH_FONT.score} fill={col.text} ink={col.ink} tref={scoreRef}>{deathCommas(deathScoreShown(facts.score, elapsed()))}</Words>
           <Words x={DEATH_X_TANK} y={DEATH_MID.level} size={DEATH_FONT.level} anchor="middle" fill={col.text} ink={col.ink}>{facts.level}</Words>
-          <Words x={DEATH_X_TANK} y={DEATH_MID.tank} size={DEATH_FONT.tank} anchor="middle" fill={col.text} ink={col.ink}>{facts.tank}</Words>
+          <Words x={tankNameX} y={DEATH_MID.tank} size={DEATH_FONT.tank} anchor="middle" fill={col.text} ink={col.ink}>{facts.tank}</Words>
         </svg>
         <div style={{ position: 'absolute', left: bw / 2 + tankAt.x * u - 75 * u, top: lay.y * u + tankAt.y * u - 75 * u, width: 150 * u, height: 150 * u, pointerEvents: 'none' }}>
           <TankPreview tankConfig={deadTank} size={150 * u} animate={false} boundsFit={DEATH_TANK_CIRCLE / 150} turn={DEATH_TANK_TURN}
@@ -246,10 +263,17 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, fr
         ))}
         <svg viewBox={vb} style={{ ...svgStyle, animation: anim('k-dz-in', DEATH_FADE_SEC, DEATH_BLOCK_START) }}>
           {blockOn && (refused !== ''
-              ? <>
-                  <Words x={0} y={DEATH_MID.respawn} size={DEATH_FONT.respawn} anchor="middle" fill={col.text} ink={col.ink}>{deathCannotRespawn(refused)}</Words>
-                  {button('back', 0, DEATH_BTN_TOP_ALONE, leaveWords, onExit)}
-                </>
+              ? (lineShown
+                  ? <>
+                      <Words x={0} y={DEATH_MID.respawn} size={DEATH_FONT.respawn} anchor="middle" fill={col.text} ink={col.ink}>{deathCannotRespawn(refused)}</Words>
+                      {button('back', 0, DEATH_BTN_TOP_ALONE, leaveWords, onExit)}
+                    </>
+                  : canSpectate
+                    ? <>
+                        {button('back', -DEATH_BTN_DX, DEATH_BTN_TOP, leaveWords, onExit)}
+                        {button('spectate', DEATH_BTN_DX, DEATH_BTN_TOP, 'Spectate', spectateNow)}
+                      </>
+                    : spectateSoon ? null : button('back', 0, DEATH_BTN_TOP, leaveWords, onExit))
               : !canNow
                 ? <Words x={0} y={DEATH_MID.respawn} size={DEATH_FONT.respawn} anchor="middle" fill={col.text} ink={col.ink}>{deathRespawnIn(waitMs)}</Words>
                 : <>

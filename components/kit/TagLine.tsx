@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { glide, takeOver, motionOff, flowChange } from './presence';
+import { holdsMeasure, layoutWait, type LayoutWait } from './outOfLayout';
 
 export const TAG_FADE_MS = 120;
 export const TAG_SIZE_MS = 160;
@@ -113,10 +114,18 @@ export const TagTitle: React.FC<TagTitleProps> = ({ lead, title, titleTip, tags 
   const slots = usePresence(tags.map(t => ({ key: t.key, node: t.text, optional: t.optional })));
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
+  const wait = useRef<LayoutWait | null>(null);
 
   const layout = (animate: boolean): boolean => {
     const box = row.current, nm = name.current;
-    if (!box || !nm || box.clientWidth <= 0) return false;
+    if (!box || !nm) return false;
+    if (holdsMeasure(box)) {
+      if (wait.current === null) wait.current = layoutWait();
+      wait.current(box, relayout);
+      return false;
+    }
+    wait.current?.stop();
+    if (box.clientWidth <= 0) return false;
     const list = slotsRef.current;
     const tagW = new Map<string, number>();
     box.querySelectorAll<HTMLElement>(':scope > [data-kslot]').forEach(el => {
@@ -138,6 +147,7 @@ export const TagTitle: React.FC<TagTitleProps> = ({ lead, title, titleTip, tags 
   const relayout = () => { if (layout(drawn.current)) drawn.current = true; };
 
   useLayoutEffect(relayout);
+  useEffect(() => () => wait.current?.stop(), []);
   useEffect(() => {
     const box = row.current;
     if (!box || typeof ResizeObserver === 'undefined') return;
@@ -165,9 +175,22 @@ export const InlineMotion: React.FC<{ items: InlineItem[]; side?: 'l' | 'r' }> =
   const slots = usePresence(items);
   const timer = useRef(0);
   const fadeEnds = useRef(0);
+  const lw = useRef<LayoutWait | null>(null);
+  const slotsNow = useRef(slots);
+  slotsNow.current = slots;
+  const drawWhenBack = (parent: HTMLElement): void => {
+    window.clearTimeout(timer.current);
+    if (lw.current === null) lw.current = layoutWait();
+    lw.current(parent, () => {
+      const p = anchor.current?.parentElement ?? null;
+      if (p) { applySlots(p, slotsNow.current, s => !s.leaving, false); drawn.current = true; }
+    });
+  };
   useLayoutEffect(() => {
     const parent = anchor.current?.parentElement ?? null;
     if (!parent) return;
+    if (holdsMeasure(parent)) { drawWhenBack(parent); return; }
+    lw.current?.stop();
     if (!drawn.current || motionOff()) { applySlots(parent, slots, s => !s.leaving, false); drawn.current = true; return; }
     const els = new Map<string, HTMLElement>();
     parent.querySelectorAll<HTMLElement>(':scope > [data-kslot]').forEach(el => els.set(el.dataset.kslot!, el));
@@ -196,6 +219,7 @@ export const InlineMotion: React.FC<{ items: InlineItem[]; side?: 'l' | 'r' }> =
     }
     if (!flows) return;
     const reflow = () => {
+      if (holdsMeasure(parent)) { drawWhenBack(parent); return; }
       const opening: HTMLElement[] = [];
       const moved = flowChange(parent, () => {
         for (const s of slots) {
@@ -216,7 +240,7 @@ export const InlineMotion: React.FC<{ items: InlineItem[]; side?: 'l' | 'r' }> =
     const wait = fadeEnds.current - now;
     if (wait > 4) timer.current = window.setTimeout(reflow, wait); else reflow();
   });
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => () => { window.clearTimeout(timer.current); lw.current?.stop(); }, []);
   return (
     <>
       <span ref={anchor} hidden />

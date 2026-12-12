@@ -142,6 +142,42 @@ export function bossStrengthEveryWay(cfg: MapConfig | undefined): boolean {
   return cfg?.bossStrengthEveryWay !== false;
 }
 
+export function bossPackIstrong(cfg: MapConfig | undefined): boolean {
+  return cfg?.bossPack === 'istrong';
+}
+
+const ISTRONG_CATEGORY_OF_GROUP: Readonly<Record<string, string>> = {
+  [BOSS_GROUP_ELITES]: 'elites', [BOSS_GROUP_MYSTICALS]: 'mysticals', [BOSS_GROUP_DELTAS]: 'deltas',
+  [BOSS_GROUP_ROGUES]: 'rogues', [BOSS_GROUP_NESTERS]: 'nesters',
+};
+
+export function istrongCategoriesOf(groups: readonly BossGroupConfig[]): { id: string; weight: number }[] {
+  const out: { id: string; weight: number }[] = [];
+  for (let i = 0; i < groups.length; i++) {
+    const id = ISTRONG_CATEGORY_OF_GROUP[groups[i].name];
+    if (id !== undefined && !out.some(c => c.id === id)) out.push({ id, weight: groups[i].weight });
+  }
+  return out;
+}
+
+export function setBossPackWords(m: MapConfig, cats: readonly { id: string; weight: number }[] | null): MapConfig {
+  if (cats) { m.bossPack = 'istrong'; m.bossCategories = cats.map(c => ({ id: c.id, weight: c.weight })); }
+  else { delete m.bossPack; delete m.bossCategories; }
+  return m;
+}
+
+export function bossCategoriesRollable(cats: readonly { id: string; weight: number }[]): boolean {
+  for (let i = 0; i < cats.length; i++) if (cats[i].weight > 0) return true;
+  return false;
+}
+
+export function istrongBossStats(cfg: MapConfig | undefined, category: string): StatShares | undefined {
+  const groups = bossStrengthGroupsOf(cfg);
+  for (let i = 0; i < groups.length; i++) if (ISTRONG_CATEGORY_OF_GROUP[groups[i].name] === category) return groups[i].stats;
+  const ship = bossStrengthGroupsOf(undefined);
+  return ship.length > 0 ? ship[0].stats : undefined;
+}
+
 export function bossGroupPercent(groups: readonly BossGroupConfig[], index: number, can?: (g: BossGroupConfig) => boolean): number {
   let total = 0;
   for (let i = 0; i < groups.length; i++) {
@@ -266,6 +302,23 @@ export function clampBossGroups(raw: unknown): BossGroupConfig[] | undefined {
     const stats = clampStatShares(g.stats);
     if (stats) one.stats = stats;
     out.push(one);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export const BOSS_MAX_CATEGORIES = 16;
+const BOSS_CATEGORY_ID_MAX = 40;
+
+export function clampBossCategories(raw: unknown): { id: string; weight: number }[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: { id: string; weight: number }[] = [];
+  for (let i = 0; i < raw.length && out.length < BOSS_MAX_CATEGORIES; i++) {
+    const c = raw[i] as { id?: unknown; weight?: unknown } | null | undefined;
+    if (!c || typeof c !== 'object') continue;
+    const id = typeof c.id === 'string' ? c.id.trim().slice(0, BOSS_CATEGORY_ID_MAX) : '';
+    if (id === '' || out.some(o => o.id === id)) continue;
+    const w = typeof c.weight === 'number' && isFinite(c.weight) ? c.weight : 0;
+    out.push({ id, weight: Math.max(0, Math.min(BOSS_MAX_WEIGHT, w)) });
   }
   return out.length > 0 ? out : undefined;
 }

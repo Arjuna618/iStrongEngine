@@ -13,6 +13,7 @@ import type { SideSpec, SpawnCard } from './doc';
 import { compileTouch } from './thingBody';
 import { isShapeThing } from './thingWord';
 import { SMALL_FIX } from '../smallFixSwitch';
+import { COLOR_FX, colorFxOf } from '../../utils/colorFx';
 import { statKOf, STAT_SHARES } from '../statShares';
 import { TEAM_COLOUR } from '../teamColourSwitch';
 
@@ -1322,6 +1323,7 @@ export class MapEventsVM implements NumCtx {
   }
   private _expandWord(f: number, all: string, w: string): string {
     {
+      if (SMALL_FIX.R1179N !== 0 && w.startsWith('name:')) return this.namesOfTag(f, all, w);
       switch (w) {
         case 'wave': return String(this.fWave[f] > 0 ? this.fWave[f] : this.currentWave());
         case 'seconds': return String(Math.floor(this.fNum[f]));
@@ -1371,6 +1373,30 @@ export class MapEventsVM implements NumCtx {
     if (row >= 0 && this.bName[row] && (SMALL_FIX.G847 === 0 || this.bId[row] === this.fSubjectId[f])) return this.bName[row];
     const b = this.subjectNow(f);
     return b ? this.host.shownNameOf(b) : '';
+  }
+  private namesOfTag(f: number, all: string, w: string): string {
+    const d = w.slice(5);
+    if (!/^\d+$/.test(d)) return all;
+    this.setCtx(f);
+    const doc = f >= 0 ? this.p.rules[this.fRule[f]].doc : this._ctxDoc;
+    const e = this.refLookup(doc, Number(d));
+    if (!e || e.kind !== 'tag') return all;
+    const host = this.host, tag = e.idx;
+    let out = '';
+    const nRows = SMALL_FIX.GH362 ? this.liveN : this.bN;
+    for (let k = 0; k < nRows; k++) {
+      const r = SMALL_FIX.GH362 ? this.liveRows[k] : k;
+      if (!this.bAlive[r] || !this.rowHasTag(r, tag)) continue;
+      const b = this.bRef[r];
+      const n = this.bName[r] || (host.boardNameOf ? host.boardNameOf(b) : '') || host.shownNameOf(b);
+      if (n) out = out ? `${out}, ${n}` : n;
+    }
+    if (this.freeTags.size > 0) for (const ft of this.freeTags.values()) {
+      if (ft.dead || !ft.tags.includes(tag) || !host.isLive(ft.b, ft.id)) continue;
+      const n = (host.boardNameOf ? host.boardNameOf(ft.b) : '') || host.shownNameOf(ft.b);
+      if (n) out = out ? `${out}, ${n}` : n;
+    }
+    return out;
   }
 
   opWait(f: number, ip: number): number {
@@ -1544,6 +1570,7 @@ export class MapEventsVM implements NumCtx {
     r.typeIdx = type; r.formIdx = local; r.tank = tank; r.team = useSide?.team ?? 'againstPlayer'; r.camp = useSide?.camp ?? 'none'; r.bossTier = def.bossTier === true;
     const col = form.def.colour;
     r.colourUse = col?.use ?? 'file'; r.colourSlot = col?.slot ?? 0;
+    if (r.colourUse === 'fx') { const fx = SMALL_FIX.R1179C !== 0 ? colorFxOf(col?.fx) : undefined; if (fx !== undefined) r.colourSlot = COLOR_FX.indexOf(fx); else { r.colourUse = 'file'; r.colourSlot = 0; } }
     r.size = typeof form.def.size === 'number' ? form.def.size : 0;
     r.sizeFactor = 1;
     r.name = ''; r.showName = typeof def.showName === 'boolean' ? def.showName : null;
@@ -2093,6 +2120,35 @@ export class MapEventsVM implements NumCtx {
       if (!this.placeForRun(f, place)) continue;
       this.host.teleport(b, this.px, this.py, this.pArea);
     }
+    return NEXT;
+  }
+  opThrow(f: number, ip: number): number {
+    const c = this.code;
+    const cells = this.numOf(f, c[ip + 4]);
+    if (!(cells > 0)) return NEXT;
+    const ang = c[ip + 2] === 1 ? this.numOf(f, c[ip + 3]) * Math.PI / 180 : NaN;
+    if (c[ip + 2] === 1 && !Number.isFinite(ang)) return NEXT;
+    this.eachTarget(f, c[ip + 1]);
+    for (let i = 0; i < this.tn; i++) this.host.throwBody?.(this.t[i], ang, cells);
+    return NEXT;
+  }
+  opGrace(f: number, ip: number): number {
+    this.eachTarget(f, this.code[ip + 1]);
+    for (let i = 0; i < this.tn; i++) this.host.tripGrace?.(this.t[i]);
+    return NEXT;
+  }
+  opSkillAdd(f: number, ip: number): number {
+    const n = this.numOf(f, this.code[ip + 2]);
+    if (!(n > 0) || !Number.isFinite(n)) return NEXT;
+    this.eachTarget(f, this.code[ip + 1]);
+    for (let i = 0; i < this.tn; i++) this.host.skillAdd?.(this.t[i], n);
+    return NEXT;
+  }
+  opPortalOpen(f: number, ip: number): number {
+    const n = this.code[ip + 1];
+    if (!(n >= 1)) return NEXT;
+    const doc = this.p.rules[this.fRule[f]].doc;
+    this.host.portalOpen?.(n, this.code[ip + 2] === 0, this.p.docIds[doc] ?? '');
     return NEXT;
   }
   opBodySay(f: number, ip: number): number {
@@ -3510,6 +3566,11 @@ export class MapEventsVM implements NumCtx {
     this.host.wallsMove?.(c[ip + 1] === 1, this.numOf(f, c[ip + 2]), this.numOf(f, c[ip + 3]));
     return NEXT;
   }
+  opWallsStrength(f: number, ip: number): number {
+    const c = this.code;
+    this.host.wallsStrength?.(c[ip + 1], this.numOf(f, c[ip + 2]));
+    return NEXT;
+  }
   opWallsRetype(f: number, ip: number): number {
     const c = this.code;
     this.host.wallsRetype?.(this.numOf(f, c[ip + 1]), this.numOf(f, c[ip + 2]));
@@ -3522,6 +3583,21 @@ export class MapEventsVM implements NumCtx {
     this.depthNow = 0;
     const m = b._mev ?? -1, row = SMALL_FIX.GH549 !== 0 && m >= 0 && m < this.bN && this.bRef[m] === b ? m : -1;
     this.emit(this.opTrig(on ? 'wall.touched' : 'wall.left'), kind, 0, b, b.id, null, '', '', this.host.posX(b), this.host.posY(b), this.currentWave(), row, 0, 0, 0);
+  }
+  wantsEntityTouch(): boolean { return this.wants(this.opTrig('entity.touched')); }
+  noteEntityTouch(b: MevBody, ent: MevBody): void {
+    if (this.closing) return;
+    this.depthNow = 0;
+    const m = b._mev ?? -1, row = m >= 0 && m < this.bN && this.bRef[m] === b ? m : -1;
+    this.emit(this.opTrig('entity.touched'), 0, 0, b, b.id, ent, ent.id, this.host.sideOf(ent), this.host.posX(b), this.host.posY(b), this.currentWave(), row, 0, 0, 0);
+  }
+  touchMatch(test: number, slot: number, s: number): boolean {
+    const k = this.sigOther[s];
+    if (k === null || slot === -2) return false;
+    if (slot >= 0 && !(this.slotBody[slot] === k && this.slotBodyId[slot] === this.sigOtherId[s])) return false;
+    if (test < 0) return true;
+    const r = k._mev ?? -1;
+    return this.testBody(test, k, r >= 0 && r < this.bN && this.bRef[r] === k && this.bId[r] === this.sigOtherId[s] ? r : -1);
   }
   opRespawnSet(f: number, ip: number): number {
     const w = this.code[ip + 1] >= 0 ? this.p.words[this.code[ip + 1]] : '';

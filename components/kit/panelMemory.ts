@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PanelsData } from '../../game/project/sections';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { outOfLayout, whenLayersChange } from './outOfLayout';
 
 let folds: Record<string, boolean> = {};
 let values: Record<string, unknown> = {};
@@ -9,6 +11,37 @@ const subs = new Set<() => void>();
 let onChange: () => void = () => {};
 
 function notifyChange(): void { onChange(); }
+
+const waiting = new Set<string>();
+let waitAll = false;
+let stopWatch: (() => void) | null = null;
+let restoreFrame = 0;
+function onPanelScroll(e: Event): void {
+  const sc = e.target;
+  if (!(sc instanceof HTMLElement) || !sc.classList.contains('tool-scrollbar')) return;
+  const layer = sc.closest<HTMLElement>('[data-tool-layer]');
+  const t = layer?.dataset.toolLayer;
+  if (!layer || !t || waitAll || waiting.has(t) || layer.querySelector('.tool-scrollbar') !== sc) return;
+  scrolls[t] = Math.round(sc.scrollTop);
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && SMALL_FIX.R1187F !== 0) document.addEventListener('scroll', onPanelScroll, { capture: true, passive: true });
+function restoreShown(): void {
+  if (restoreFrame !== 0) return;
+  restoreFrame = requestAnimationFrame(() => { restoreFrame = requestAnimationFrame(() => {
+    restoreFrame = 0;
+    const layers = document.querySelectorAll<HTMLElement>('[data-tool-layer]');
+    if (waitAll) { waitAll = false; layers.forEach(layer => { const t = layer.dataset.toolLayer; if (t) waiting.add(t); }); }
+    layers.forEach(layer => {
+      const t = layer.dataset.toolLayer;
+      if (!t || !waiting.has(t) || outOfLayout(layer)) return;
+      waiting.delete(t);
+      const sc = layer.querySelector<HTMLElement>('.tool-scrollbar');
+      if (sc) sc.scrollTop = typeof scrolls[t] === 'number' ? scrolls[t] : 0;
+    });
+    if (waiting.size === 0) { if (stopWatch !== null) { stopWatch(); stopWatch = null; } return; }
+    if (stopWatch === null) stopWatch = whenLayersChange(restoreShown);
+  }); });
+}
 
 export const panelMemory = {
   setOnChange(fn: () => void): void { onChange = fn; },
@@ -20,7 +53,7 @@ export const panelMemory = {
   setValue(key: string, v: unknown): void { if (values[key] === v) return; values = { ...values, [key]: v }; notifyChange(); },
   capture(tool: string): PanelsData {
     const scroll: Record<string, number> = { ...scrolls };
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && SMALL_FIX.R1187F === 0) {
       document.querySelectorAll<HTMLElement>('[data-tool-layer]').forEach(layer => {
         const sc = layer.querySelector<HTMLElement>('.tool-scrollbar');
         const t = layer.dataset.toolLayer;
@@ -36,7 +69,11 @@ export const panelMemory = {
     scrolls = { ...p.scroll };
     applied++;
     subs.forEach(f => f());
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof document.querySelectorAll === 'function' && SMALL_FIX.R1187F !== 0) {
+      waiting.clear();
+      waitAll = true;
+      restoreShown();
+    } else if (typeof window !== 'undefined') {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         document.querySelectorAll<HTMLElement>('[data-tool-layer]').forEach(layer => {
           const t = layer.dataset.toolLayer;

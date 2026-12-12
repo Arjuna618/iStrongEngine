@@ -17,7 +17,7 @@
     "tankPushShare": 0.303318,
     "tankShieldRegen": 3,
     "tankShieldCapacity": 65.5,
-    "fovMultiplier": 1.15,
+    "fovMultiplier": 1.2,
     "turrets": [
       {
         "id": "c95bc1400d6297e6__g0",
@@ -143,11 +143,11 @@
         "knockback": 57.142857,
         "spread": 16,
         "shudder": 0.025,
-        "bulletDamage": 1.5,
+        "bulletDamage": 3.45,
         "bulletHealthBase": 2.07774,
-        "bulletPenetration": 1.25,
+        "bulletPenetration": 0.98438,
         "bulletLifetime": 15.3,
-        "shootResist": 3.75,
+        "shootResist": 4.91114,
         "isCustom": false,
         "animProgress": 0,
         "turretType": "regular",

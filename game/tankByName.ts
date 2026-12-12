@@ -36,9 +36,13 @@ export function findByShownName(lib: LibraryItem[] | null | undefined, name: str
   return card ?? findByOldName(lib, name, tanksOnly);
 }
 
+let _realmFind: ((word: string) => LibraryItem | null) | null = null;
+export function setRealmFinder(f: ((word: string) => LibraryItem | null) | null): void { _realmFind = f; }
+
 export function findTankByNameOrKey(lib: LibraryItem[] | null | undefined, word: string): LibraryItem | null {
   if (!lib) return null;
   if (SMALL_FIX.R1075 !== 0 && word.startsWith(FILE_ID_HEAD)) return findByFileId(lib, word, true);
+  if (_realmFind !== null && word.indexOf('~') > 0) { const r = _realmFind(word); if (r !== null) return r; }
   let card: LibraryItem | null = null;
   const inPath = '/' + word + '.';
   for (let i = 0; i < lib.length; i++) {

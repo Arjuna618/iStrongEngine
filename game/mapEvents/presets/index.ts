@@ -1,6 +1,7 @@
 import type { MapEventsDoc, ZoneLike } from '../doc';
 import { buildSiegeWorld, SIEGE_MAPS } from './siege';
 import { buildHalloweenWorld } from './halloween';
+import { buildColosseumWorld } from './colosseum';
 import type { SiegeMapId } from './siege';
 import { shippedOverlayWorld } from './overlays';
 import { SMALL_FIX } from '../../smallFixSwitch';
@@ -19,6 +20,7 @@ const siegeMapOf = (preset: string): SiegeMapId | null => {
 export function buildPresetWorld(preset: string | undefined, mode?: { world?: string; teams?: number }): PresetWorld | null {
   if (!preset) return null;
   if (preset === 'halloween') return buildHalloweenWorld() as unknown as PresetWorld;
+  if (preset === 'colosseum') return buildColosseumWorld() as unknown as PresetWorld;
   const siege = siegeMapOf(preset);
   if (siege) return buildSiegeWorld(siege);
   if (SMALL_FIX.G732 !== 0 && mode && mode.world) {
@@ -45,6 +47,7 @@ export function shippedFormOf(doc: MapEventsDoc | undefined, list: 'rules' | 'ty
 export function presetTitle(preset: string | undefined): string | undefined {
   if (!preset) return undefined;
   if (preset === 'halloween') return 'Halloween';
+  if (preset === 'colosseum') return 'Colosseum';
   const siege = siegeMapOf(preset);
   return siege ? `Siege ${SIEGE_MAPS[siege].title}` : undefined;
 }

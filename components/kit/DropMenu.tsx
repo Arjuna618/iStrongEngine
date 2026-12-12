@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFloatingPopup } from '../shared/useFloatingPopup';
+import { holdsMeasure, layoutWait } from './outOfLayout';
 import { useBackdropClose } from '../shared/useBackdropClose';
 import { wordTrigger } from '../shared/useFloatingPopup';
 import { useClassicUi } from '../shared/useClassicUi';
@@ -44,7 +45,9 @@ export const DropMenu: React.FC<DropMenuProps> = ({ menu, className, role = 'men
   useLayoutEffect(() => {
     const t = menu.triggerRef.current as HTMLElement | null, sz = sizerRef.current;
     if (!words || !t || !sz) return;
+    const wait = layoutWait();
     const fit = () => {
+      if (holdsMeasure(t)) { wait(t, fit); return; }
       const w = Math.ceil(sz.offsetWidth);
       if (!(w > 0)) { t.style.minWidth = ''; return; }
       t.style.minWidth = `${w}px`;
@@ -62,7 +65,7 @@ export const DropMenu: React.FC<DropMenuProps> = ({ menu, className, role = 'men
     const ro = new ResizeObserver(fit);
     ro.observe(sz);
     if (t.parentElement) ro.observe(t.parentElement);
-    return () => { ro.disconnect(); t.style.minWidth = ''; };
+    return () => { ro.disconnect(); wait.stop(); t.style.minWidth = ''; };
   }, [words, menu.triggerRef]);
   const sizer = words ? createPortal(
     <div ref={sizerRef} className={`${className} k-drop-words k-drop-sizer`} aria-hidden="true" inert>

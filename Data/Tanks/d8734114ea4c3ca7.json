@@ -16,7 +16,7 @@
     "tankMovementSpeed": 3,
     "tankShieldRegen": 3,
     "tankShieldCapacity": 65.5,
-    "fovMultiplier": 1.15,
+    "fovMultiplier": 1.3,
     "turrets": [
       {
         "id": "d8734114ea4c3ca7__g0",

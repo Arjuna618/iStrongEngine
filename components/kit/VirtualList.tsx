@@ -1,6 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FOLD_MS, FOLD_FADE_MS } from './Collapse';
 import { EASE, motionOff, isMoving, takeOver as takeOverProp, scrollGlide, stopScrollGlide, nearestScrollTop } from './presence';
+import { holdsMeasure, layoutWait, type LayoutWait } from './outOfLayout';
 
 const EMPTY_GHOST = '\u0000empty';
 const FRESH_KEEP_MS = 1500;
@@ -88,11 +89,16 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
   const lastEmpty = useRef<React.ReactNode>(null);
   const [, setTick] = useState(0);
   const timers = useRef<number[]>([]);
+  const wait = useRef<LayoutWait | null>(null);
+  const owedStick = useRef<number | null>(null);
+  const wake = useRef<() => void>(() => {});
+  const waitBack = (el: Element): void => { if (wait.current === null) wait.current = layoutWait(); wait.current(el, () => wake.current()); };
 
   const measure = useCallback(() => {
     raf.current = 0;
     const el = ref.current;
     if (!el) return;
+    if (holdsMeasure(el)) { waitBack(el); return; }
     const top = el.scrollTop, h = Math.max(el.clientHeight || 0, boxH);
     atEnd.current = top + el.clientHeight >= el.scrollHeight - 2;
     setView(prev => (prev.top === top && prev.h === h ? prev : { top, h }));
@@ -109,6 +115,17 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
   }, [measure]);
 
   const isEmpty = count === 0 && !!empty;
+  wake.current = () => {
+    const el = ref.current, frame = frameRef.current, d = drawn.current;
+    if (el && owedStick.current !== null) el.scrollTop = owedStick.current;
+    owedStick.current = null;
+    if (d && frame) {
+      const emptyEl = frame.querySelector<HTMLElement>(':scope > .k-vl-empty');
+      const firstRow = el ? el.querySelector<HTMLElement>(':scope > .k-vl-row') : null;
+      drawn.current = { ...d, frameH: d.empty ? (emptyEl ? emptyEl.offsetHeight : 0) : d.natural, frameW: frame.clientWidth, rowW: firstRow ? firstRow.offsetWidth : frame.clientWidth };
+    }
+    measure();
+  };
 
   useLayoutEffect(() => {
     const el = ref.current, frame = frameRef.current;
@@ -118,11 +135,16 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
     lastTotal.current = total;
     const stickTo = el && stickToEnd && grew && atEnd.current ? Math.max(0, total - natural) : null;
     const emptyEl = frame ? frame.querySelector<HTMLElement>(':scope > .k-vl-empty') : null;
+    const hidden = holdsMeasure(frame);
+    if (hidden && ghosts.current.some(g => !g.started)) {
+      ghosts.current = ghosts.current.filter(g => g.started);
+      setTick(t => t + 1);
+    }
     const later = (fn: () => void, ms: number) => {
       const id = window.setTimeout(() => { const at = timers.current.indexOf(id); if (at >= 0) timers.current.splice(at, 1); fn(); }, ms);
       timers.current.push(id);
     };
-    if (frame && before && !reducedMotion()) {
+    if (frame && before && !reducedMotion() && !hidden) {
       const now = performance.now();
       const leaving = ghosts.current.filter(g => !g.started);
       for (const g of leaving) {
@@ -196,14 +218,14 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
       for (const row of entering) row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FOLD_FADE_MS, delay: delayIn, easing: EASE, fill: 'backwards' });
       if (isEmpty && !before.empty && emptyEl) emptyEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FOLD_FADE_MS, delay: delayIn, easing: EASE, fill: 'backwards' });
     } else if (stickTo !== null && el) {
-      el.scrollTop = stickTo;
+      if (hidden) owedStick.current = stickTo; else el.scrollTop = stickTo;
     }
     const firstRow = el ? el.querySelector<HTMLElement>(':scope > .k-vl-row') : null;
     drawn.current = {
       empty: isEmpty, keys, tops, natural,
-      frameH: isEmpty ? (emptyEl ? emptyEl.offsetHeight : 0) : natural,
-      frameW: frame ? frame.clientWidth : 0,
-      rowW: firstRow ? firstRow.offsetWidth : (frame ? frame.clientWidth : 0),
+      frameH: isEmpty ? (hidden ? (before ? before.frameH : 0) : emptyEl ? emptyEl.offsetHeight : 0) : natural,
+      frameW: hidden ? (before ? before.frameW : 0) : frame ? frame.clientWidth : 0,
+      rowW: hidden ? (before ? before.rowW : 0) : firstRow ? firstRow.offsetWidth : (frame ? frame.clientWidth : 0),
       shown: building.current,
     };
     if (fresh.current.size > 0) {
@@ -214,7 +236,7 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
       const t = performance.now();
       unbuilt.current.forEach((at, k) => { if (t - at > FRESH_KEEP_MS || !seen.current?.has(k)) unbuilt.current.delete(k); });
     }
-    if (el && revealNew && fresh.current.size > 0) {
+    if (el && revealNew && !hidden && fresh.current.size > 0) {
       for (let i = 0; i < count; i++) {
         if (!fresh.current.has(keys[i])) continue;
         scrollVirtualRowIntoView(el, tops[i], tops[i + 1] - tops[i]);
@@ -228,6 +250,7 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
     window.clearTimeout(scrollingTimer.current);
     for (const t of timers.current) window.clearTimeout(t);
     if (ref.current) stopScrollGlide(ref.current);
+    wait.current?.stop();
   }, []);
 
   const keys: string[] = new Array(count);
@@ -242,10 +265,11 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
   }
   seen.current = nowSeen;
   keysNow.current = keys;
-  const scrollNow = ref.current ? ref.current.scrollTop : 0;
+  const hiddenNow = holdsMeasure(frameRef.current);
+  const scrollNow = ref.current ? (hiddenNow ? view.top : ref.current.scrollTop) : 0;
   scrollAtRender.current = scrollNow;
   const prev = drawn.current;
-  if (prev && !reducedMotion()) {
+  if (prev && !reducedMotion() && !hiddenNow) {
     prev.shown.forEach((d, k) => {
       if (!nowSeen.has(k) && !ghosts.current.some(g => g.key === k)) {
         ghosts.current.push({ id: ++ghostSeq, key: k, node: d.node, top: d.top - scrollNow, h: d.h, w: prev.rowW, started: false, fadeEnds: 0 });

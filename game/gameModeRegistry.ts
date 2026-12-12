@@ -1,5 +1,6 @@
 import { GameModeType, GameModeConfig, DEFAULT_GAME_MODE_CONFIG, isGroupsMode, groupSizeForMode, modeMapDefaults, MAX_ARENA_TANKS, TEAM_MODES, isTeamMode, isPortalMode, modeWearsTeamTwoGreen } from '../types';
-import type { ModeMapDefaults } from '../types';
+import type { ModeMapDefaults, TeamRules } from '../types';
+import { CM } from '../utils/colorMap';
 import type { HalloweenLookConfig } from '../types';
 import { HALLOWEEN_FULL, HALLOWEEN_PUMPKINS, HALLOWEEN_EYES } from '../utils/halloween';
 import { VAMP_STARTING_SCORE } from './vampirism';
@@ -11,6 +12,7 @@ import { MODE_WORLDS, WORLD_IDS, worldIdOf, worldPool, shownModeTitle, type Worl
 import { SERVER_DOMINATOR, clampTankDebuffs, type TankDebuffs } from './tankDebuffs';
 import { odGrowthRules, growthModeRules } from './growthRules';
 import { MODE_BLURBS } from './modeBlurbs';
+import { ISTRONG_EVOLUTION_TIERS } from './istrongModeWords';
 export { modeMapDefaults };
 export type { ModeMapDefaults };
 
@@ -19,7 +21,7 @@ import catNormal from '../components/ui/media/gamemodes/cat-normal.webp';
 import catGrowth from '../components/ui/media/gamemodes/cat-growth.webp';
 import catDreadnoughts from '../components/ui/media/gamemodes/cat-dreadnoughts.webp';
 import catSiege from '../components/ui/media/gamemodes/cat-siege.png';
-export function cardMapKeyOf(key: string): string { return key.replace(/^growth-/, '').replace(/^arms-/, ''); }
+export function cardMapKeyOf(key: string): string { return key.replace(/^istrong-(?=growth-|arms-)/, '').replace(/^growth-/, '').replace(/^arms-/, ''); }
 
 export interface GameModeInfo {
   id: GameModeType;
@@ -266,7 +268,7 @@ export function getModeDisplayStats(id: GameModeType): GameModeDisplayStats {
   return { teamsLabel: 'No Teams', playersLabel: `${cfg.teamEnemyConfig.ffa} Bots` };
 }
 
-export type PlayCategoryId = 'sandbox' | 'normal' | 'growth' | 'arms-race' | 'dreadnoughts' | 'siege' | 'others';
+export type PlayCategoryId = 'sandbox' | 'normal' | 'growth' | 'arms-race' | 'dreadnoughts' | 'siege' | 'others' | 'istrong';
 
 export interface PlayCategoryInfo {
   id: PlayCategoryId;
@@ -274,6 +276,7 @@ export interface PlayCategoryInfo {
   description: string;
   image: string | null;
   arras?: true;
+  istrong?: true;
 }
 
 export const PLAY_CATEGORIES: readonly PlayCategoryInfo[] = [
@@ -319,11 +322,20 @@ export const PLAY_CATEGORIES: readonly PlayCategoryInfo[] = [
     description: 'Event modes: the lights go out, the dead rise',
     image: catNormal,
   },
+  ...(ALL_MODES.ON !== 0 ? [{
+    id: 'istrong' as const, istrong: true as const,
+    title: 'iStrong',
+    description: 'Modes made for iStrong',
+    image: catNormal,
+  }] : []),
 ];
 
 export const PLAY_ALL = { id: 'all' as const, title: 'All', description: 'Every mode of every category, in one place' };
 export function isArrasCategory(id: string): boolean { return PLAY_CATEGORIES.some(c => c.id === id && c.arras === true); }
 export function inAllCategory(e: { category: string; alsoIn?: string }): boolean { return isArrasCategory(e.category) || (e.alsoIn !== undefined && isArrasCategory(e.alsoIn)); }
+export const PLAY_ISTRONG_ALL = { id: 'istrong-all' as const, title: 'iStrong', rowTitle: 'All', description: 'Every iStrong mode, in one place' };
+export function isIstrongCategory(id: string): boolean { return PLAY_CATEGORIES.some(c => c.id === id && c.istrong === true); }
+export function inIstrongAll(e: { category: string; alsoIn?: string }): boolean { return isIstrongCategory(e.category) || (e.alsoIn !== undefined && isIstrongCategory(e.alsoIn)); }
 
 export interface PlayModeEntry {
   key: string;
@@ -344,6 +356,24 @@ export interface PlayModeEntry {
   halloween?: Readonly<HalloweenLookConfig>;
   vampirism?: true;
   startingScore?: number;
+  roles?: readonly PlayRole[];
+  rolesHelp?: string;
+  teamRules?: Readonly<TeamRules>;
+  ageless?: true;
+  tankPack?: 'arras' | 'istrong';
+  tierLevels?: { readonly every: number; readonly grow: number };
+  bots?: { readonly def: number; readonly max: number; readonly room: number };
+}
+
+export interface PlayRole { readonly team: 1 | 2; readonly label: string; readonly bots: { readonly team1: number; readonly team2: number } }
+
+function copyTeamRules(t: Readonly<TeamRules>): TeamRules {
+  const rows: TeamRules['rows'] = {};
+  for (const k of Object.keys(t.rows) as (keyof TeamRules['rows'])[]) {
+    const r = t.rows[k];
+    if (r) rows[k] = { ...r, ...(r.allies ? { allies: [...r.allies] } : {}) };
+  }
+  return { rows };
 }
 
 const VARIANT_BASE_IDS: readonly GameModeType[] = ['ffa', 'rock-ffa', 'tdm', 'open-tdm', 'maze', 'duos', 'maze-duos', 'squads', 'maze-squads', 'manhunt', 'manhunt-maze', 'manhunt-rock',
@@ -490,6 +520,51 @@ function halloweenEntry(): PlayModeEntry {
 }
 const HALLOWEEN_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 ? [] : [halloweenEntry()];
 
+export const COLOSSEUM_ENTRY_KEY = 'growth-arms-colosseum';
+function colosseumEntry(): PlayModeEntry {
+  const title = 'Colosseum';
+  return {
+    key: COLOSSEUM_ENTRY_KEY, baseId: 'scripted', preset: 'colosseum', armsRace: true, growth: true, title, category: 'istrong',
+    tankPack: 'istrong',
+    sides: 'Master vs Gladiators',
+    ageless: true,
+    roles: [
+      { team: 1, label: 'Arena Master', bots: { team1: 0, team2: 8 } },
+      { team: 2, label: 'Gladiator', bots: { team1: 1, team2: 7 } },
+    ],
+    rolesHelp: 'Who you play: the Arena Master, who sends the gladiators into the arena and fights the last one standing, or one of the gladiators.',
+    teamRules: { rows: { t1: { name: 'Arena Master', colorMap: CM.BLUE, behavior: 'friendly' }, t2: { name: 'Gladiators', colorMap: CM.GREEN, behavior: 'everyone' } } },
+    info: {
+      ...getGameMode('scripted'), title,
+      short: 'Caged gladiators fight round by round',
+      description: 'Eight gladiators wait in their cells above the arena. The Arena Master opens two doors and the two fight until one falls; the winner stays to face the next. The last one standing fights the master himself.',
+      goal: 'Be the last gladiator standing, or as the master, beat the champion.',
+      tags: ['Teams', 'Rounds', 'Growth', 'Arms Race'],
+    },
+  };
+}
+const COLOSSEUM_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 ? [] : [colosseumEntry()];
+
+export const ISTRONG_KEY_HEAD = 'istrong-';
+const ISTRONG_TWIN_WORLDS: readonly (readonly [WorldId, string])[] = [
+  ['maze', 'Growth Arms Race Maze'], ['manhunt-maze', 'Growth Arms Race Manhunt Maze'], ['maze-2tdm', 'Growth Arms Race Maze 2TDM'], ['duos', 'Growth Arms Race Duos'],
+];
+function istrongTwinEntry(id: WorldId, title: string): PlayModeEntry {
+  const base = worldEntry(id, true, true);
+  return { ...base, key: ISTRONG_KEY_HEAD + base.key, title, category: 'istrong', alsoIn: undefined, tankPack: 'istrong', info: { ...base.info, title } };
+}
+export const ISTRONG_EVOLUTION_KEY = 'istrong-evolution';
+function istrongEvolutionEntry(): PlayModeEntry {
+  const base = worldEntry('istrong-evolution', true, true);
+  const title = MODE_WORLDS['istrong-evolution'].title;
+  return {
+    ...base, key: ISTRONG_EVOLUTION_KEY, title, category: 'istrong', alsoIn: undefined, tankPack: 'istrong', tierLevels: ISTRONG_EVOLUTION_TIERS,
+    bots: { def: 40, max: 70, room: 72 }, info: { ...base.info, title },
+  };
+}
+const ISTRONG_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 ? [] : [istrongEvolutionEntry(), ...ISTRONG_TWIN_WORLDS.map(([id, t]) => istrongTwinEntry(id, t))];
+const ISTRONG_KEYS: ReadonlySet<string> = new Set(ISTRONG_ENTRIES.map(e => e.key));
+
 export const SANDBOX_ENTRY_KEY: string = SANDBOX_WORLD;
 function sandboxEntry(): PlayModeEntry {
   const w = MODE_WORLDS[SANDBOX_WORLD];
@@ -504,7 +579,7 @@ function sandboxEntry(): PlayModeEntry {
 const SANDBOX_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 ? [] : [sandboxEntry()];
 export function isSandboxEntry(e: { key: string }): boolean { return e.key === SANDBOX_ENTRY_KEY; }
 
-const CARD_WORLD_IDS: readonly WorldId[] = WORLD_IDS.filter(id => !MODE_WORLDS[id].eventOnly && !MODE_WORLDS[id].noCard);
+const CARD_WORLD_IDS: readonly WorldId[] = WORLD_IDS.filter(id => !MODE_WORLDS[id].eventOnly && !MODE_WORLDS[id].noCard && !MODE_WORLDS[id].istrong);
 const VERSION_WORLD_IDS: readonly WorldId[] = CARD_WORLD_IDS.filter(id => !MODE_WORLDS[id].oneCard);
 const WORLD_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 ? [] : [
   ...CARD_WORLD_IDS.map(id => worldEntry(id, false, false)),
@@ -534,6 +609,8 @@ export const PLAY_MODE_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON !== 0 ? 
   ...EVENT_ENTRIES,
   ...HALLOWEEN_ENTRIES,
   ...SANDBOX_ENTRIES,
+  ...COLOSSEUM_ENTRIES,
+  ...ISTRONG_ENTRIES,
 ].map(withBlurb) : [
   ...VARIANT_BASE_IDS.map((id): PlayModeEntry => ({
     key: id,
@@ -573,6 +650,8 @@ export function getPlayEntry(key: string): PlayModeEntry | null {
 }
 export function entryDisplayStats(key: string, id: GameModeType): GameModeDisplayStats {
   const e = getPlayEntry(key);
+  if (e && e.bots) return { teamsLabel: getModeDisplayStats(id).teamsLabel, playersLabel: `${e.bots.def} Bots` };
+  if (e && e.roles && e.roles.length) return { teamsLabel: e.sides ?? `${e.roles.length} Sides`, playersLabel: `${e.roles[0].bots.team1 + e.roles[0].bots.team2} Bots` };
   if (e && (e.od || (e.world && MODE_WORLDS[e.world].teams !== undefined))) {
     const cfg = resolvePlayConfig(e); const t = cfg.teams;
     const per = [cfg.teamEnemyConfig.team1, cfg.teamEnemyConfig.team2, cfg.teamEnemyConfig.team3, cfg.teamEnemyConfig.team4];
@@ -587,7 +666,7 @@ export function entryInCategory(e: { category: string; alsoIn?: string }, c: str
 export function entryTeamCountFixed(e: PlayModeEntry): boolean {
   return !!e.od || (!!e.world && MODE_WORLDS[e.world].teams !== undefined);
 }
-export function entryBotsFixed(e: PlayModeEntry): boolean { return !!e.world && MODE_WORLDS[e.world].fixedBots === true; }
+export function entryBotsFixed(e: PlayModeEntry): boolean { return !!e.roles || (!!e.world && MODE_WORLDS[e.world].fixedBots === true); }
 export function entryTeams(e: PlayModeEntry): number {
   return e.od?.teams ?? (e.world ? MODE_WORLDS[e.world].teams : undefined) ?? resolveModeConfig(e.baseId).teams;
 }
@@ -617,6 +696,7 @@ export function teamCountForMode(id: GameModeType): number {
 }
 
 export function getPlaySettingSpec(entry: PlayModeEntry, teams?: number): PlayModeSettingSpec {
+  if (entry.bots) return { kind: 'botCount', label: 'Bots', min: 0, max: entry.bots.max, defaultValue: entry.bots.def };
   const preset = resolveModeConfig(entry.baseId);
   if (entry.world && MODE_WORLDS[entry.world].teams !== undefined) teams = MODE_WORLDS[entry.world].teams;
   if (entry.od) teams = entry.od.teams;
@@ -655,10 +735,21 @@ export function cardWearsTeamTwoGreen(entry: PlayModeEntry, teams?: number): boo
 export function resolvePlayConfig(entry: PlayModeEntry, settingValue?: number, teamChoice?: PlayTeamChoice): GameModeConfig {
   const cfg = resolveModeConfig(entry.baseId);
   if (entry.preset) { cfg.preset = entry.preset; cfg.armsRace = entry.armsRace; cfg.maxTanksAlive = SCRIPTED_ROOM; }
+  if (entry.teamRules) cfg.teamRules = copyTeamRules(entry.teamRules);
+  if (entry.roles && entry.roles.length) {
+    const want = teamChoice?.playerTeam !== undefined ? Math.round(Number(teamChoice.playerTeam)) : NaN;
+    const role = entry.roles.find(r => r.team === want) ?? entry.roles[0];
+    cfg.playerTeam = role.team;
+    cfg.teamEnemyConfig.team1 = role.bots.team1;
+    cfg.teamEnemyConfig.team2 = role.bots.team2;
+  }
   if (entry.tankDebuffs) cfg.tankDebuffs = clampTankDebuffs(entry.tankDebuffs);
   if (entry.halloween) cfg.halloween = { eyes: entry.halloween.eyes, pumpkins: entry.halloween.pumpkins };
   if (entry.vampirism) { cfg.vampirism = true; if (entry.startingScore !== undefined) cfg.startingScore = entry.startingScore; }
   if (entry.overlay) cfg.overlay = entry.overlay;
+  if (entry.tankPack) cfg.tankPack = entry.tankPack;
+  if (entry.tierLevels) cfg.tierLevels = { every: entry.tierLevels.every, grow: entry.tierLevels.grow };
+  if (entry.bots) { cfg.teamEnemyConfig.ffa = entry.bots.def; cfg.maxTanksAlive = entry.bots.room; }
   if (entry.od) { cfg.teams = entry.od.teams; cfg.enableSpawnZones = !entry.od.open; }
   if (entry.world) {
     cfg.world = entry.world;
@@ -741,6 +832,7 @@ const ENGINE_GROUP_TITLES: Record<PlayCategoryId, string> = {
   dreadnoughts: 'Dreadnoughts',
   siege: 'Siege',
   others: 'Others',
+  istrong: 'iStrong',
 };
 
 export const ENGINE_MODE_GROUPS: readonly EngineModeGroup[] = (() => {
@@ -757,17 +849,19 @@ export const ENGINE_MODE_GROUPS: readonly EngineModeGroup[] = (() => {
   return out;
 })();
 
-export function engineModeKey(mode: GameModeType, growth: boolean, preset?: string, armsRace?: boolean, world?: string, teams?: number, spawnZones?: boolean, overlay?: string): string {
+function istrongKeyOf(tankPack: string | undefined, key: string): string { return tankPack === 'istrong' && ISTRONG_KEYS.has(ISTRONG_KEY_HEAD + key) ? ISTRONG_KEY_HEAD + key : key; }
+export function engineModeKey(mode: GameModeType, growth: boolean, preset?: string, armsRace?: boolean, world?: string, teams?: number, spawnZones?: boolean, overlay?: string, tankPack?: string): string {
   if (preset) return `${growth ? 'growth-' : ''}${armsRace ? 'arms-' : ''}${preset}`;
   if (ALL_MODES.ON !== 0 && mode === 'old-dreadnoughts') return odVariantOf(teams ?? 2, spawnZones === false)?.key ?? mode;
   const _w = worldIdOf(mode, teams, world);
-  if (_w !== null) return `${growth ? 'growth-' : ''}${armsRace ? 'arms-' : ''}${overlay && overlay !== _w && overlay !== MODE_WORLDS[_w].overlay ? overlay + '-' : ''}${_w}`;
+  if (_w !== null && MODE_WORLDS[_w].istrong) return _w;
+  if (_w !== null) return istrongKeyOf(tankPack, `${growth ? 'growth-' : ''}${armsRace ? 'arms-' : ''}${overlay && overlay !== _w && overlay !== MODE_WORLDS[_w].overlay ? overlay + '-' : ''}${_w}`);
   if (growth && VARIANT_BASE_IDS.includes(mode)) return `growth-${mode}`;
   return mode;
 }
 
-export function isCurrentEngineModeKey(cfg: Pick<GameModeConfig, 'mode' | 'growth' | 'preset' | 'armsRace' | 'world' | 'teams'> & { enableSpawnZones?: boolean; overlay?: string }, key: string): boolean {
-  return engineModeKey(cfg.mode, cfg.growth, cfg.preset, cfg.armsRace, cfg.world, cfg.teams, cfg.enableSpawnZones, cfg.overlay) === key;
+export function isCurrentEngineModeKey(cfg: Pick<GameModeConfig, 'mode' | 'growth' | 'preset' | 'armsRace' | 'world' | 'teams'> & { enableSpawnZones?: boolean; overlay?: string; tankPack?: string }, key: string): boolean {
+  return engineModeKey(cfg.mode, cfg.growth, cfg.preset, cfg.armsRace, cfg.world, cfg.teams, cfg.enableSpawnZones, cfg.overlay, cfg.tankPack) === key;
 }
 
 export function resolveEngineModeConfig(key: string): GameModeConfig {

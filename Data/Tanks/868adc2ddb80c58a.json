@@ -491,7 +491,7 @@
         "shudder": 0.1,
         "bulletDamage": 1.53391,
         "bulletHealthBase": 1.33333,
-        "bulletPenetration": 2.19645,
+        "bulletPenetration": 2.15252,
         "bulletLifetime": 3,
         "shootResist": 2.415,
         "shootDensity": 2,

@@ -13,7 +13,7 @@
     "tankColor": "#3ca4cb",
     "tankHP": 220,
     "tankBodyDamage": 3,
-    "tankMovementSpeed": 2.884,
+    "tankMovementSpeed": 2.778,
     "tankShieldRegen": 3,
     "tankShieldCapacity": 65.5,
     "fovMultiplier": 1.1,

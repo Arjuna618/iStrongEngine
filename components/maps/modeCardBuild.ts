@@ -8,9 +8,10 @@ import { MAP_LIB_BUILD_SEED } from './mapCatalog';
 
 export function modeCardMapKeys(): string[] {
   const out: string[] = [];
-  for (const e of PLAY_MODE_ENTRIES) { const k = cardMapKeyOf(e.key); if (!out.includes(k) && getPlayEntry(k)) out.push(k); }
+  for (const e of PLAY_MODE_ENTRIES) { const k = cardMapKeyOf(e.key); if (!out.includes(k) && mapEntryOf(k)) out.push(k); }
   return out;
 }
+function mapEntryOf(k: string) { return getPlayEntry(k) ?? PLAY_MODE_ENTRIES.find(e => cardMapKeyOf(e.key) === k) ?? null; }
 
 const DESIGN_SKIP = new Set(['projectileType', 'projectileBehaviors', 'subTurretProjectile', 'description', 'statNames', 'skillCaps', 'preDefinedSkills']);
 function designOf(t: TankConfig): string { return JSON.stringify(t, (k, v) => (DESIGN_SKIP.has(k) ? undefined : v)); }
@@ -25,7 +26,7 @@ export function buildModeCardPictures(lib: readonly LibraryItem[], reseed: () =>
   const designs: unknown[] = [];
   const designAt = new Map<string, number>();
   for (const key of modeCardMapKeys()) {
-    const entry = getPlayEntry(key);
+    const entry = mapEntryOf(key);
     if (!entry) continue;
     reseed();
     const g = new GameLogic(JSON.parse(JSON.stringify(INITIAL_GAME_STATE)));

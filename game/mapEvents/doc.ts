@@ -86,6 +86,7 @@ export interface ZoneLike extends ZoneRect {
   team?: number;
   kind?: string;
   color?: string; colorMap?: number; colorFree?: string; opacity?: number;
+  colorFx?: 'shiny' | 'legendary' | 'shadow' | 'rainbow' | 'trans';
   bounce?: number; spare?: string[];
   uid?: Id;
   name?: string;
@@ -136,7 +137,10 @@ export function zoneShapeOf(z: ZoneLike): AreaShape | null {
 export type TankPick = string | { list: { word: string; weight: number }[]; when: 'eachTime' | 'oncePerPlace' | 'oncePerSite' };
 
 export interface SideSpec { team: TeamWord; camp?: 'none' | 'boss' | 'shape'; }
-export interface ColourSpec { use: 'file' | 'team' | 'slot'; slot?: number; }
+export interface ColourSpec {
+  use: 'file' | 'team' | 'slot' | 'fx'; slot?: number;
+  fx?: 'shiny' | 'legendary' | 'shadow' | 'rainbow' | 'trans';
+}
 
 export interface EvolveRow { id: Id; plan?: Ref; wave: number; tank: string; }
 
@@ -392,6 +396,9 @@ export interface MatchRules {
   travellers?: { min: number; max: number };
   peaceful?: boolean;
   startAged?: number;
+  botsNeverFlee?: boolean;
+  spectateAfterDeath?: boolean;
+  botsNoSmashers?: boolean;
 }
 
 export interface MapEventsDoc {

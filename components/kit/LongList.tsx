@@ -1,7 +1,8 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Collapse, EMPTY_KEY, mergeEntries, type ListEntry } from './Collapse';
 import { nearestScrollTop, scrollGlide } from './presence';
-
+import { blurFocusedField } from './motion';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 const OVERSCAN = 480;
 const MARGIN = 160;
 const FIRST_ROWS = 20;
@@ -37,6 +38,16 @@ export interface RowWindow {
 }
 
 export interface RowWindowOptions { estimateOf?: (i: number) => number; first?: number }
+
+function blurLeavingRow(host: HTMLElement | null, keys: string[], a: number, b: number): void {
+  const f = document.activeElement;
+  if (host === null || !(f instanceof HTMLElement) || !host.contains(f)) return;
+  let row: HTMLElement | null = f;
+  while (row !== null && row.parentElement !== host) row = row.parentElement;
+  const k = row === null ? undefined : row.dataset.ll;
+  const i = k === undefined ? -1 : keys.indexOf(k);
+  if (row !== null && i >= 0 && (i < a || i >= b)) blurFocusedField(row);
+}
 
 export function useRowWindow(count: number, rowKey: (i: number) => string, estimate: number, opts?: RowWindowOptions): RowWindow {
   const box = useRef<HTMLElement | null>(null);
@@ -81,7 +92,10 @@ export function useRowWindow(count: number, rowKey: (i: number) => string, estim
     if ((A === 0 || top - t[A] >= MARGIN) && (B >= n || t[B] - bot >= MARGIN)) return;
     const na = n === 0 ? 0 : rowAt(t, n, top - OVERSCAN);
     const nb = n === 0 ? 0 : Math.min(n, rowAt(t, n, bot + OVERSCAN) + 1);
-    if (na !== A || nb !== B) { const r = { a: na, b: nb }; rangeNow.current = r; setRange(r); }
+    if (na !== A || nb !== B) {
+      if (SMALL_FIX.R1195E !== 0) blurLeavingRow(rows.current, live.current.keys, na, nb);
+      const r = { a: na, b: nb }; rangeNow.current = r; setRange(r);
+    }
   }, []);
   const soon = useCallback(() => { if (!raf.current) raf.current = requestAnimationFrame(check); }, [check]);
 

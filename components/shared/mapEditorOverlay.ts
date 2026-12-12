@@ -59,7 +59,7 @@ export function mapEditorMuted(isDark: boolean): string { return isDark ? MUTED_
 const LATTICE_ALPHA = 0.10;
 const ZONE_FILL_ALPHA = 0.30;
 const NEW_AREA: PlacedZone = { id: -1, gx: 0, gy: 0, cw: 1, ch: 1, team: 0, kind: 'cosmetic' };
-const _ghostLook: CustomAreaLook = { color: '', colorMap: undefined, opacity: 0 };
+const _ghostLook: CustomAreaLook = { color: '', colorMap: undefined, opacity: 0, fx: 0 };
 
 const WALL_INSET = 1.5;
 

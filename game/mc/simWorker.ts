@@ -14,11 +14,14 @@ import { guardNoteFrame } from '../crashGuard';
 import { growNavScratchForWorld } from '../Navigation';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { setGameDarkMode } from '../../utils/gameColors';
+import { packRowFromWire, packRowUnbuilt, type PackEnv } from '../istrong/packStore';
+import { DataRegistry } from '../DataRegistry';
 
 const post = (m: unknown, transfer: Transferable[] = []): void => (self as unknown as Worker).postMessage(m, transfer);
 installTravel(GameLogic as unknown as { travelHooks: unknown });
 let library: LibraryItem[] | null = null;
 const parts: LibraryItem[] = [];
+const PACK_ENV: PackEnv = { lib: () => library ?? parts, validate: (j) => DataRegistry.validateFileType(j) };
 let g: GameLogic | null = null;
 let lib: LibIndex | null = null;
 let enc: MirrorEncoder | null = null;
@@ -39,6 +42,14 @@ const ch = new MessageChannel();
 ch.port1.onmessage = (): void => { runQueued = false; run(); };
 
 const errText = (e: unknown): string => String((e as { message?: unknown })?.message ?? e).slice(0, 300);
+const _told = new Set<string>();
+function firstTime(what: string, e: unknown): boolean {
+  if (SMALL_FIX.MC1187 === 0) return false;
+  const k = what + ': ' + errText(e);
+  if (_told.has(k) || _told.size >= 40) return false;
+  _told.add(k);
+  return true;
+}
 
 function decodeArg(x: unknown): unknown {
   if (x === null || typeof x !== 'object') return x;
@@ -58,7 +69,7 @@ function applyCalls(calls: unknown[]): void {
     i += 2 + n;
     const f = (g as any)[name];
     if (typeof f === 'function') {
-      try { f.apply(g, args); } catch (e) { post({ t: 'error', message: 'call ' + name + ': ' + errText(e), fatal: false }); }
+      try { f.apply(g, args); } catch (e) { if (firstTime('call ' + name, e)) console.error('[second core] call ' + name, e); post({ t: 'error', message: 'call ' + name + ': ' + errText(e), fatal: false }); }
     }
   }
 }
@@ -87,9 +98,10 @@ function run(): void {
   let fsOn = true;
   try {
     fsOn = g.tripBuilding() ? g.tripFrame(dt) : runFixedStepFrame(g as any, acc, dt);
-    errorsInARow = 0;
+    if (SMALL_FIX.MC1187 === 0 || acc.steps !== steps0) errorsInARow = 0;
   } catch (e) {
     errorsInARow++;
+    if (firstTime('frame', e)) console.error('[second core] frame', e);
     post({ t: 'error', message: 'frame: ' + errText(e), fatal: errorsInARow >= 3 });
   }
   const t2 = pageNow();
@@ -115,7 +127,7 @@ self.onmessage = (ev: MessageEvent): void => {
     if (m.t === 'libpart') {
       if (m.at !== parts.length) throw new Error('a slice of the library out of its place (' + m.at + ', ' + parts.length + ' rows here)');
       const rows = m.rows as LibraryItem[];
-      for (let i = 0; i < rows.length; i++) parts.push(rows[i]);
+      for (let i = 0; i < rows.length; i++) parts.push(packRowFromWire(rows[i], PACK_ENV) as LibraryItem);
       return;
     }
     if (m.t === 'warm') {
@@ -164,10 +176,19 @@ self.onmessage = (ev: MessageEvent): void => {
     }
     if (m.t === 'handback') {
       const tg = pageNow();
-      if (pend.length) { try { run(); } catch (e) { post({ t: 'error', message: 'the last run: ' + errText(e), fatal: false }); } }
+      if (pend.length) { try { run(); } catch (e) { if (firstTime('the last run', e)) console.error('[second core] the last run', e); post({ t: 'error', message: 'the last run: ' + errText(e), fatal: false }); } }
       if (g === null || lib === null) { post({ t: 'world', seq: m.seq, pack: null }); return; }
       const tr = pageNow();
-      const out = packWorld(g, WORLD_CLASSES, { lib, mods: WORLD_MODULES, keepOwn: new Set(PAGE_ONLY), hot: HOT_CLASSES });
+      let out: ReturnType<typeof packWorld>;
+      try { out = packWorld(g, WORLD_CLASSES, { lib, mods: WORLD_MODULES, keepOwn: new Set(PAGE_ONLY), hot: HOT_CLASSES, libSkip: packRowUnbuilt }); }
+      catch (e) {
+        if (SMALL_FIX.MC1187 === 0) throw e;
+        if (firstTime('the hand-back', e)) console.error('[second core] the hand-back', e);
+        post({ t: 'error', message: 'the hand-back: ' + errText(e), fatal: false });
+        post({ t: 'world', seq: m.seq, pack: null });
+        g = null; enc = null; pend.length = 0;
+        return;
+      }
       const tp = pageNow();
       post({ t: 'world', seq: m.seq, pack: out.pack, acc: [acc.acc, acc.lastDt, acc.steps], tm: [tg, tr - tg, tp - tr, pageNow()] });
       out.restore();
@@ -176,6 +197,7 @@ self.onmessage = (ev: MessageEvent): void => {
     }
     if (m.t === 'stop') { g = null; enc = null; pend.length = 0; return; }
   } catch (e) {
+    if (firstTime('message ' + String(m && m.t), e)) console.error('[second core] message ' + String(m && m.t), e);
     post({ t: 'error', message: errText(e), stack: String((e as { stack?: unknown })?.stack ?? '').slice(0, 1500), fatal: true });
   }
 };

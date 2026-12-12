@@ -296,7 +296,7 @@ class Compiler {
     p.num = this.store.freeze();
     p.textTokens = new Uint8Array(p.texts.length);
     for (let i = 0; i < p.texts.length; i++) p.textTokens[i] = p.texts[i].includes('{') ? 1 : 0;
-    p.hasContent = p.slots.some(s => s.placed) || p.plans.length > 0 || p.rules.length > 0 || p.spawners.length > 0 || p.behaviors.some(b => b.k === 'solid' || b.k === 'darkness' || b.k === 'food' || b.k === 'door') || p.timers.length > 0 || p.vars.length > 0 || p.spawnPlaceZones.length > 0;
+    p.hasContent = p.slots.some(s => s.placed) || p.plans.length > 0 || p.rules.length > 0 || p.spawners.length > 0 || p.behaviors.some(b => b.k === 'solid' || b.k === 'darkness' || b.k === 'food' || b.k === 'door' || b.k === 'wallType') || p.timers.length > 0 || p.vars.length > 0 || p.spawnPlaceZones.length > 0;
     return p;
   }
 
@@ -1033,6 +1033,12 @@ class Compiler {
       if (/^\d+$/.test(w)) {
         const e = this.ids.get(this.key(this.docIdx, Number(w)));
         if (!e || (e.kind !== 'var' && e.kind !== 'timer' && e.kind !== 'tag' && e.kind !== 'type' && e.kind !== 'param')) this.problem('unknown-token', `"${owner}": the words name a thing that is gone: {${w}}.`, id, true);
+        continue;
+      }
+      if (SMALL_FIX.R1179N !== 0 && w.startsWith('name:') && allowed.includes('name')) {
+        const d = w.slice(5);
+        const e = /^\d+$/.test(d) ? this.ids.get(this.key(this.docIdx, Number(d))) : undefined;
+        if (!e || e.kind !== 'tag') this.problem('unknown-token', `"${owner}": the words hold {${w}}, which names no tag of this map.`, id, true);
         continue;
       }
       if (!allowed.includes(w)) this.problem('unknown-token', `"${owner}": the words hold {${w}}, which this place does not know.`, id, true);

@@ -290,8 +290,7 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
 
   const onMenuTank = isMenuTank(logic.state.currentTankFileName ?? '');
   const canTakeOver = (e: EnemyTank) => e.active && !e.isDying && !e.spawnedByEntityId && !e.isSentryEnemy && !e.isSpawning
-    && !e.isBaseProtector && ((e._mevF ?? 0) & 1) === 0 && !onMenuTank;
-
+    && !e.isBaseProtector && ((e._mevF ?? 0) & 1) === 0 && !onMenuTank && !logic.isSpectator();
   const takeOverSelected = () => {
     if (selectedEnemyLive && canTakeOver(selectedEnemyLive) && logic.takeOverTank(selectedEnemyLive.id)) onClose();
   };
@@ -554,7 +553,7 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
                         onClick={takeOverSelected}
                         disabled={!canTakeOver(selectedEnemyLive)}
                       >
-                        {canTakeOver(selectedEnemyLive) ? 'Take Over This Tank' : onMenuTank ? 'Pick a real tank to take over' : 'This tank cannot be taken over'}
+                        {canTakeOver(selectedEnemyLive) ? 'Take Over This Tank' : onMenuTank ? 'Pick a real tank to take over' : logic.isSpectator() ? 'A spectator takes no tank' : 'This tank cannot be taken over'}
                       </Button>
                     )}
                     {selectedEnemyLive && (
@@ -656,7 +655,8 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
                             if (logic.state.gracePeriodActive) logic.updateState({ _preGraceGodMode: v }); else logic.updateState({ godMode: v });
                             setGhostTick(t => t + 1);
                           }} />
-                        <ToggleRow label="Ghost Mode" help="Invisible, no collision, 4x speed." checked={logic.state.ghostMode}
+                        <ToggleRow label="Ghost Mode" help={logic.isSpectator() ? 'On while you spectate: a spectator stays a ghost.' : 'Invisible, no collision, 4x speed.'} checked={logic.state.ghostMode}
+                          disabled={logic.isSpectator()}
                           onChange={v => { logic.updateState({ ghostMode: v }); setGhostTick(t => t + 1); }} />
                        </div>
                        <div className="k-eps-col">

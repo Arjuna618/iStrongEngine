@@ -184,6 +184,8 @@ export interface ProjectileTypeConfig {
   useTankColor: boolean;
 
   maxAlive: number;
+  ridePool?: string;
+  ridePoolMax?: number;
   lifetime: number;
   dieAtRange: boolean;
   motionType: MotionType;
@@ -511,6 +513,7 @@ export interface Turret {
   autoCircleColorMatch: boolean;
   autoCircleHidden: boolean;
   autoCircleFixed: boolean;
+  autoFollowBody?: boolean;
   autoCircleSpin: boolean;
   autoCircleSpinMode: 'fixed' | 'withBody';
   autoCircleSpinSpeed: number;
@@ -794,6 +797,8 @@ export interface GameModeConfig {
   vampirism?: boolean;
   startingScore?: number;
   armsRace?: boolean;
+  tankPack?: 'arras' | 'istrong';
+  tierLevels?: { every: number; grow: number };
   maxTanksAlive?: number;
   teamRules?: TeamRules;
   squads?: { on: boolean; size: number };
@@ -1516,6 +1521,19 @@ export interface ShapeSpawnPlan {
   scaledOneIn: number;
   relicOneIn: number;
   relicWeights: Record<string, number>;
+  scaledBirthOneIn?: number;
+  rooms?: ShapeSpawnRoom[];
+}
+
+export interface ShapeSpawnRoom {
+  name?: string;
+  ax: number; ay: number;
+  from: number;
+  half: number;
+  pace: number;
+  boost: number;
+  cap: number;
+  kinds?: Record<string, number>;
 }
 
 export interface SpawnStats {
@@ -1833,6 +1851,7 @@ export interface WallEntity {
   paintSlot?: number;
   paintHex?: string;
   paintAlpha?: number;
+  paintFx?: number;
   door?: number;
   lookDx?: number;
   lookDy?: number;
@@ -1972,6 +1991,7 @@ export interface RockEntity {
   paintSlot?: number;
   paintHex?: string;
   paintAlpha?: number;
+  paintFx?: number;
   pumpkin?: boolean;
 }
 
@@ -2000,7 +2020,7 @@ export interface BossGroupConfig {
 
 export const MAZE_TYPE_CUSTOM = -1;
 
-export interface MapPaint { slot?: number; hex?: string; opacity?: number }
+export interface MapPaint { slot?: number; hex?: string; opacity?: number; fx?: 'shiny' | 'legendary' | 'shadow' | 'rainbow' | 'trans' }
 
 export interface PlacedWall {
   id: number;
@@ -2037,6 +2057,7 @@ export interface PlacedZone {
   colorMap?: number;
   colorFree?: string;
   opacity?: number;
+  colorFx?: 'shiny' | 'legendary' | 'shadow' | 'rainbow' | 'trans';
   bounce?: number;
   spare?: string[];
   uid?: number;
@@ -2076,6 +2097,7 @@ export interface CustomAreaRect {
   color: string;
   colorMap: number | undefined;
   opacity: number;
+  fx?: number;
   bounce: number;
   spare: readonly string[];
   areaId: string;
@@ -2198,6 +2220,8 @@ export interface MapConfig {
   bossInitialDelay?: number;
   bossSpawnCooldown?: number;
   bossGroups?: BossGroupConfig[];
+  bossPack?: 'arras' | 'istrong';
+  bossCategories?: { id: string; weight: number }[];
   bossesCanGrow?: boolean;
   bossesUsePortals?: boolean;
   bossStrengthEveryWay?: boolean;
@@ -3172,6 +3196,7 @@ export interface EnemyTank {
   maxSkillPoints: number;
   maxPointsPerSkill: number;
   bonusSkillPoints: number;
+  mevSkillGift: number;
   skillCaps: Record<UpgradeStat, number>;
   preDefinedSkills: Record<UpgradeStat, number>;
   canEarnSkillPoints: boolean;
@@ -3287,6 +3312,7 @@ export interface EnemyTank {
   _intThrough: number;
   _senseAt: number; _senseCool: Float64Array;
   _mevColour: number;
+  _fxColour: number;
   _mevInvis: number;
   _mevSpeedK: number;
   _mevSightK: number;
@@ -3326,6 +3352,8 @@ export interface EnemyTank {
   _ftTake: number; _ftSpoil: number; _ftId: string; _ftLookAt: number; _ctKite: boolean;
   _ftGo: boolean; _ftX: number; _ftY: number; _ftBestD: number; _ftGiveUpAt: number; _ftBan: string; _ftBanUntil: number;
   _esTag: number; _esMax: number; _esRadius: number; _esId: string; _esLookAt: number;
+  _cfLead: string; _cfOut: number; _cfBack: boolean; _cfKite: number; _cfBX: number; _cfBY: number; _cfBUntil: number; _cfBId: number;
+  _cfSX: number; _cfSY: number; _cfSUntil: number;
   _wtView: number; _wtViewSet: number; _wkMask: number; _wkPad: number;
   _wqMask: number; _wqEvMin: number; _wqEvMax: number; _wqChance: number; _wqHoldMin: number; _wqHoldMax: number; _wqNext: number; _wqN: number;
   _mmDo: number; _mmWi: number; _mmWx: number; _mmWy: number; _mmGx: number; _mmGy: number; _mmUntil: number; _mmGiveUpAt: number; _mmBestD: number;

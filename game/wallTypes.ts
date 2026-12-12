@@ -16,6 +16,7 @@ export const WT_PLAIN = 0, WT_DEADLY = 1, WT_HEALING = 2, WT_BOUNCY = 3, WT_BREA
 export const WT_UP = 7, WT_DOWN = 8, WT_LEFT = 9, WT_RIGHT = 10, WT_STICKY = 11, WT_TRICK = 12, WT_PAINT = 13, WT_FILTER = 14;
 export const WT_TEAM = 15, WT_BASE = 16, WT_PORTAL = 17, WT_CHECKPOINT = 18;
 export const WT_COUNT = 19;
+export const WALL_STRENGTH_KINDS: readonly number[] = [WT_OPTICAL, WT_DEADLY, WT_HEALING, WT_BASE];
 
 export const BODY_SOLID = 0;
 export const BODY_PASS = 1;

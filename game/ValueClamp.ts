@@ -2,6 +2,7 @@ import type { ExportFile, GameModeConfig, MapConfig, MultiAreaMapConfig } from '
 import { PORTAL_THINGS_WORDS, playsAsOfFile } from '@/types';
 import { MAZE_TYPE_CUSTOM, INITIAL_GAME_STATE, PORTAL_TIMING_DEFAULTS, createDefaultMapConfig, DEFAULT_MAP_CONFIG, DEFAULT_SHAPE_SPAWN_CONFIG, SHAPE_SPAWN_CONFIG_OF_BEFORE, SNAP_COUNTS } from '@/types';
 import { SHAPES_ARRAS, SHAPE_SCORES, SHAPE_SPAWN_PLAN } from './shapesSwitch';
+import { PLAN_ROOMS_MAX } from './spawnPlan';
 import { SPAWN_ZONE_MIN_SCALE, SPAWN_ZONE_MAX_SCALE, MAP_GRID_MIN, MAP_GRID_MAX_SIDE, MAP_SCALE_MIN, MAP_SCALE_MAX, clampGridSize, areaGapOf , cleanMapPaint } from './MapSystem';
 import { rockTilesOf } from './portalModes';
 import { ALL_MODES } from './allModesSwitch';
@@ -16,11 +17,12 @@ import {
 } from './MapEditor';
 import { GRID_SPACING } from './constants';
 import { CM_USE, cmHex, cmMapOf, cmTurretColorSafe } from '@/utils/colorMap';
+import { colorFxOf } from '@/utils/colorFx';
 import { roundCanNest, autoSubCanNest } from './roundLayers';
 import { EXPLODE_MAX_COUNT, EXPLODE_MAX_RINGS } from './explode';
 import { SMALL_FIX } from './smallFixSwitch';
 import { LEVEL_LIMIT } from './levelLimit';
-import { clampBossGroups } from './BossSpawn';
+import { clampBossGroups, clampBossCategories } from './BossSpawn';
 import { MAX_TURRETS_PER_LIST, MAX_TURRET_GROUPS } from './turretLimits';
 import { AURA_RANGE } from '@/utils/aura';
 import { clampEventsDoc, keepZoneWords } from './mapEvents/clamp';
@@ -36,6 +38,7 @@ import { MODE_WORLDS, isWorldId } from './modeWorlds';
 import { cleanMagicMazeField } from './magicMaze';
 import { cleanMapPool } from './mapPool';
 import { clampBotFeel } from './humanFeel';
+import { cleanTankPack, cleanTierLevels } from './istrongModeWords';
 interface Range { min: number; max: number; fallback: number; below?: number }
 
 const CLAMP01_HARD_BOUNDS = 1;
@@ -617,6 +620,22 @@ function clampSpawnPlan(ssc: any): void {
       c.kinds = kinds;
     }
   }
+  if (p.scaledBirthOneIn !== undefined) p.scaledBirthOneIn = num(p.scaledBirthOneIn, 0, 1e12, 0);
+  if (p.rooms !== undefined) {
+    if (!Array.isArray(p.rooms)) delete p.rooms;
+    else {
+      const side = (v: any) => { const x = Number(v); return x < 0 ? -1 : x > 0 ? 1 : 0; };
+      p.rooms = p.rooms.filter((r: any) => r && typeof r === 'object' && !Array.isArray(r)).slice(0, PLAN_ROOMS_MAX).map((r: any) => {
+        const o: any = {
+          ax: side(r.ax), ay: side(r.ay), from: num(r.from, 0, 100, 0), half: num(r.half, 0, 50, 0),
+          pace: num(r.pace, 0, 1000, 0), boost: num(r.boost, 0, 1, 0), cap: num(r.cap, 0, 500, 0),
+        };
+        if (typeof r.name === 'string') o.name = r.name.slice(0, 40);
+        if (r.kinds !== undefined) o.kinds = weights(r.kinds, PLAN_BASE_KEYS);
+        return o;
+      });
+    }
+  }
 }
 
 function clampShapeSpawnConfig(ssc: any): void {
@@ -728,6 +747,7 @@ function keepZone(r: any): import('@/types').PlacedZone | null {
   if (typeof r.colorFree === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.colorFree)) z.colorFree = r.colorFree;
   if (typeof r.colorMap === 'number' && Number.isInteger(r.colorMap) && r.colorMap >= -1 && r.colorMap < 20) z.colorMap = r.colorMap;
   if (typeof r.opacity === 'number' && Number.isFinite(r.opacity)) z.opacity = Math.min(1, Math.max(0, r.opacity));
+  const _fx = colorFxOf(r.colorFx); if (_fx !== undefined) z.colorFx = _fx;
   if (typeof r.bounce === 'number' && Number.isFinite(r.bounce)) z.bounce = Math.min(10, Math.max(0, r.bounce));
   if (Array.isArray(r.spare)) z.spare = r.spare.filter((s: unknown) => typeof s === 'string' && s.length > 0 && s.length < 80).slice(0, 64);
   keepZoneWords(r, z as unknown as Record<string, unknown>);
@@ -957,6 +977,11 @@ function clampMapConfigRequiredFields(data: any): void {
   if (data.bossGroups !== undefined) {
     const groups = clampBossGroups(data.bossGroups);
     if (groups) data.bossGroups = groups; else delete data.bossGroups;
+  }
+  if (data.bossPack !== undefined && data.bossPack !== 'arras' && data.bossPack !== 'istrong') delete data.bossPack;
+  if (data.bossCategories !== undefined) {
+    const cats = clampBossCategories(data.bossCategories);
+    if (cats) data.bossCategories = cats; else delete data.bossCategories;
   }
 }
 
@@ -1461,6 +1486,8 @@ function clampModeOfFile(c: GameModeConfig): void {
   if (c.startingScore !== undefined) { const v = Math.round(Number(c.startingScore)); if (Number.isFinite(v) && v > 0) c.startingScore = Math.min(STARTING_SCORE_MAX, v); else delete c.startingScore; }
   if (c.growthModel !== undefined && c.growthModel !== 'simple' && c.growthModel !== 'rules') delete c.growthModel;
   if (c.growthRules !== undefined) { const r = clampGrowthRules(c.growthRules); if (r) c.growthRules = r; else delete c.growthRules; }
+  { const p = cleanTankPack(c.tankPack); if (p) c.tankPack = p; else delete c.tankPack; }
+  { const t = cleanTierLevels(c.tierLevels); if (t) c.tierLevels = t; else delete c.tierLevels; }
   if (!c.teamEnemyConfig || typeof c.teamEnemyConfig !== 'object') c.teamEnemyConfig = { team1: 0, team2: 0, team3: 0, team4: 0, ffa: 0 } as GameModeConfig['teamEnemyConfig'];
   for (const k of Object.keys(c.teamEnemyConfig) as (keyof GameModeConfig['teamEnemyConfig'])[]) c.teamEnemyConfig[k] = Math.max(0, Math.min(60, Math.round(Number(c.teamEnemyConfig[k])) || 0)) as never;
 }

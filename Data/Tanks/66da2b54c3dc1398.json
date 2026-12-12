@@ -665,7 +665,7 @@
         "gunStatScale": 1,
         "aura": true,
         "auraType": "damage",
-        "auraSize": 3.52,
+        "auraSize": 3.333333,
         "auraStrength": 1.931,
         "auraOpacity": 0.15,
         "color": "#726f6f",

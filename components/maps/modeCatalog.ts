@@ -1,4 +1,4 @@
-import { PLAY_MODE_ENTRIES, isSandboxEntry, type PlayModeEntry } from '../../game/gameModeRegistry';
+import { PLAY_MODE_ENTRIES, isSandboxEntry, cardMapKeyOf, type PlayModeEntry } from '../../game/gameModeRegistry';
 import { buildPresetWorld } from '../../game/mapEvents/presets/index';
 import { createDefaultMapConfig } from '../../types';
 import type { GameModeFile, LibraryItem, MapConfig } from '../../types';
@@ -8,7 +8,13 @@ import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { buildPortalWorld, type PortalModeId } from '../../game/portalModes';
 
 export function modeCardEntries(): readonly PlayModeEntry[] {
-  return PLAY_MODE_ENTRIES.filter(e => (e.preset || e.world) && !e.growth && !e.armsRace && !e.key.startsWith('arms-') && !isSandboxEntry(e));
+  const out = PLAY_MODE_ENTRIES.filter(e => (e.preset || e.world) && !e.growth && !e.armsRace && !e.key.startsWith('arms-') && !isSandboxEntry(e));
+  const have = new Set(out.map(e => cardMapKeyOf(e.key)));
+  for (const e of PLAY_MODE_ENTRIES) {
+    const k = cardMapKeyOf(e.key);
+    if ((e.preset || e.world) && !isSandboxEntry(e) && !have.has(k)) { have.add(k); out.push(e); }
+  }
+  return out;
 }
 
 const _kept = new Map<string, MapConfig | null>();
