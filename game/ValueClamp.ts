@@ -1,8 +1,8 @@
 import type { ExportFile, GameModeConfig, MapConfig, MultiAreaMapConfig } from '@/types';
-import { PORTAL_THINGS_WORDS, playsAsOfFile } from '@/types';
+import { PORTAL_THINGS_WORDS, playsAsOfFile, MAX_FFA_BOTS } from '@/types';
 import { MAZE_TYPE_CUSTOM, INITIAL_GAME_STATE, PORTAL_TIMING_DEFAULTS, createDefaultMapConfig, DEFAULT_MAP_CONFIG, DEFAULT_SHAPE_SPAWN_CONFIG, SHAPE_SPAWN_CONFIG_OF_BEFORE, SNAP_COUNTS } from '@/types';
 import { SHAPES_ARRAS, SHAPE_SCORES, SHAPE_SPAWN_PLAN } from './shapesSwitch';
-import { PLAN_ROOMS_MAX } from './spawnPlan';
+import { PLAN_ROOMS_MAX, FOOD_CAP_MAX } from './spawnPlan';
 import { SPAWN_ZONE_MIN_SCALE, SPAWN_ZONE_MAX_SCALE, MAP_GRID_MIN, MAP_GRID_MAX_SIDE, MAP_SCALE_MIN, MAP_SCALE_MAX, clampGridSize, areaGapOf , cleanMapPaint } from './MapSystem';
 import { rockTilesOf } from './portalModes';
 import { ALL_MODES } from './allModesSwitch';
@@ -21,7 +21,7 @@ import { colorFxOf } from '@/utils/colorFx';
 import { roundCanNest, autoSubCanNest } from './roundLayers';
 import { EXPLODE_MAX_COUNT, EXPLODE_MAX_RINGS } from './explode';
 import { SMALL_FIX } from './smallFixSwitch';
-import { LEVEL_LIMIT } from './levelLimit';
+import { LEVEL_LIMIT, XP_RATE_MIN, XP_RATE_MAX, LARGEST_SIZE_MIN, LARGEST_SIZE_MAX } from './levelLimit';
 import { clampBossGroups, clampBossCategories } from './BossSpawn';
 import { MAX_TURRETS_PER_LIST, MAX_TURRET_GROUPS } from './turretLimits';
 import { AURA_RANGE } from '@/utils/aura';
@@ -39,6 +39,7 @@ import { cleanMagicMazeField } from './magicMaze';
 import { cleanMapPool } from './mapPool';
 import { clampBotFeel } from './humanFeel';
 import { cleanTankPack, cleanTierLevels } from './istrongModeWords';
+import { portalWhoWord } from './dreadForgeWords';
 interface Range { min: number; max: number; fallback: number; below?: number }
 
 const CLAMP01_HARD_BOUNDS = 1;
@@ -206,7 +207,7 @@ const SHAPE_SPAWN_RANGES: Record<string, Range> = {
   groupSpawnChance:        { min: 0,       max: 100,         fallback: 20      },
   groupMaxSize:            { min: 1,       max: 10,          fallback: 3       },
   scaledVariantCenterZone: { min: 0,       max: 100,         fallback: 50      },
-  foodCap:                 { min: 0,       max: SHAPE_SPAWN_PLAN !== 0 ? 500 : 300, fallback: 80 },
+  foodCap:                 { min: 0,       max: FOOD_CAP_MAX, fallback: 80 },
   shinyChance:             { min: SHAPE_SPAWN_PLAN !== 0 ? 1 : 100, max: SHAPE_SPAWN_PLAN !== 0 ? 1e10 : 200000, fallback: 20000 },
   legendaryChance:         { min: SHAPE_SPAWN_PLAN !== 0 ? 1 : 1000, max: SHAPE_SPAWN_PLAN !== 0 ? 1e10 : 5000000, fallback: 200000 },
   shadowChance:            { min: SHAPE_SPAWN_PLAN !== 0 ? 1 : 10000, max: SHAPE_SPAWN_PLAN !== 0 ? 1e10 : 50000000, fallback: 2000000 },
@@ -219,7 +220,7 @@ const SHAPE_SPAWN_RANGES: Record<string, Range> = {
   rarityCap:               { min: 0,       max: 100,         fallback: 0       },
   labyCap:                 { min: 0,       max: 100,         fallback: 0       },
   specialShapeCap:         { min: 0,       max: 50,          fallback: 0       },
-  scaledVariantCap:        { min: 0,       max: SHAPE_SPAWN_PLAN !== 0 ? 500 : 50, fallback: 15 },
+  scaledVariantCap:        { min: 0,       max: SHAPE_SPAWN_PLAN !== 0 ? FOOD_CAP_MAX : 50, fallback: 15 },
   sentinelCap:             { min: 0,       max: 10,          fallback: 3       },
 
   baseShapeRateLevel:      { min: -10,     max: 10,          fallback: 0       },
@@ -621,6 +622,7 @@ function clampSpawnPlan(ssc: any): void {
     }
   }
   if (p.scaledBirthOneIn !== undefined) p.scaledBirthOneIn = num(p.scaledBirthOneIn, 0, 1e12, 0);
+  if (p.fillSeconds !== undefined) p.fillSeconds = num(p.fillSeconds, 0, 3600, 0);
   if (p.rooms !== undefined) {
     if (!Array.isArray(p.rooms)) delete p.rooms;
     else {
@@ -955,6 +957,7 @@ function clampMapConfigRequiredFields(data: any): void {
       for (const k of ['shapes', 'rounds'] as const) if (r[k] !== undefined && !PORTAL_THINGS_WORDS.includes(r[k])) delete r[k];
       if (r.toMode !== undefined && (typeof r.toMode !== 'string' || r.toMode.length > 64)) delete r.toMode;
       if (r.inArea !== undefined && !Number.isInteger(r.inArea)) delete r.inArea;
+      if (r.who !== undefined && portalWhoWord(r.who) === undefined) delete r.who;
       for (const k of ['theme', 'themeUseMap'] as const) if (r[k] !== undefined && typeof r[k] !== 'boolean') delete r[k];
       if (r.themeHex !== undefined && !(typeof r.themeHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.themeHex))) delete r.themeHex;
       if (r.themeMap !== undefined && !(Number.isInteger(r.themeMap) && r.themeMap >= 0 && r.themeMap < 20)) delete r.themeMap;
@@ -972,6 +975,7 @@ function clampMapConfigRequiredFields(data: any): void {
       if (!(Number.isFinite(t.appearDuration) && t.appearDuration > 0)) t.appearDuration = PORTAL_TIMING_DEFAULTS.appearDuration;
       if (!(Number.isFinite(t.disappearDuration) && t.disappearDuration > 0)) t.disappearDuration = PORTAL_TIMING_DEFAULTS.disappearDuration;
       if (!(Number.isFinite(t.initialDelay) && t.initialDelay >= 0)) t.initialDelay = PORTAL_TIMING_DEFAULTS.initialDelay;
+      if (t.smart !== undefined) { if (typeof t.smart === 'number' && Number.isFinite(t.smart)) t.smart = Math.max(0, Math.min(100, Math.round(t.smart))); else delete t.smart; }
     }
   }
   if (data.bossGroups !== undefined) {
@@ -1454,6 +1458,9 @@ function clampModeOfFile(c: GameModeConfig): void {
   c.playerTeam = Math.max(1, Math.min(4, Math.round(Number(c.playerTeam)) || 1));
   c.levelCap = Math.max(1, Math.min(SMALL_FIX.R994 !== 0 ? LEVEL_LIMIT : 1000, Math.round(Number(c.levelCap)) || 45));
   c.growth = c.growth === true;
+  if (c.xpRate !== undefined) { const x = Number(c.xpRate); if (x > 0 && Number.isFinite(x)) c.xpRate = Math.max(XP_RATE_MIN, Math.min(XP_RATE_MAX, x)); else delete c.xpRate; }
+  if (c.rareXpRate !== undefined) { const x = Number(c.rareXpRate); if (x > 0 && Number.isFinite(x)) c.rareXpRate = Math.max(XP_RATE_MIN, Math.min(XP_RATE_MAX, x)); else delete c.rareXpRate; }
+  if (c.largestSize !== undefined) { const x = Number(c.largestSize); if (x > 0 && Number.isFinite(x)) c.largestSize = Math.max(LARGEST_SIZE_MIN, Math.min(LARGEST_SIZE_MAX, Math.round(x))); else delete c.largestSize; }
   c.armsRace = c.armsRace === true ? true : undefined;
   if (c.maxTanksAlive !== undefined) c.maxTanksAlive = Math.max(1, Math.min(600, Math.round(Number(c.maxTanksAlive)) || 50));
   if (c.tankDebuffs !== undefined) { const d = clampTankDebuffs(c.tankDebuffs); if (d) c.tankDebuffs = d; else delete c.tankDebuffs; }
@@ -1489,7 +1496,7 @@ function clampModeOfFile(c: GameModeConfig): void {
   { const p = cleanTankPack(c.tankPack); if (p) c.tankPack = p; else delete c.tankPack; }
   { const t = cleanTierLevels(c.tierLevels); if (t) c.tierLevels = t; else delete c.tierLevels; }
   if (!c.teamEnemyConfig || typeof c.teamEnemyConfig !== 'object') c.teamEnemyConfig = { team1: 0, team2: 0, team3: 0, team4: 0, ffa: 0 } as GameModeConfig['teamEnemyConfig'];
-  for (const k of Object.keys(c.teamEnemyConfig) as (keyof GameModeConfig['teamEnemyConfig'])[]) c.teamEnemyConfig[k] = Math.max(0, Math.min(60, Math.round(Number(c.teamEnemyConfig[k])) || 0)) as never;
+  for (const k of Object.keys(c.teamEnemyConfig) as (keyof GameModeConfig['teamEnemyConfig'])[]) c.teamEnemyConfig[k] = Math.max(0, Math.min(k === 'ffa' ? MAX_FFA_BOTS : 60, Math.round(Number(c.teamEnemyConfig[k])) || 0)) as never;
 }
 export function sanitizeImport(file: ExportFile): ExportFile {
   const data = file.data;

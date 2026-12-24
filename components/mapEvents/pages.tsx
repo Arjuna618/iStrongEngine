@@ -27,6 +27,9 @@ import { shownNameOfWord } from '../../game/tankByName';
 import { EntityTypePage } from './typePage';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { keyForAnotherWindow } from '../shared/escapeStack';
+import { leadsToOptions } from '../shared/PortalSettings';
+import { BOSS_FAMILIES, BOSS_RETURN_LEVEL_MAX, BOSS_RETURN_MINUTES_MAX, BOSS_RETURN_OF_HIS, BOSS_SPEED_MAX, BOSS_SPEED_OF_HIS, BOSS_TIERS_START, BOSS_TIER_LEVELS_MAX, PLAYERS_FASTER_MAX, PLAYERS_FASTER_OF_HIS, type BossFamily, type BossPlayRules } from '../../game/bossPlayWords';
+import { BECOME_DREADS, DREAD_EVERY_MAX, DREAD_FIRST_MAX, DREAD_PLAY_OF_HIS } from '../../game/dreadForgeWords';
 import { BossSpawnSettings } from '../shared/BossSpawnSettings';
 import { WaveEditor } from './waveEditor';
 import { ChevronDown, Copy, MevAreas, MevEntities, MevEvents, MevProblems, MevSequences, MevStatuses, MevTimers, MevTypes, MevVars, MevWaves, MoreHorizontal, Pencil, Plus, Trash2, FolderPlus, Tag, Skull, MessageSquareWarning, SearchX } from '../ui/icons';
@@ -510,7 +513,7 @@ export const MessagesPage: React.FC<{ ctx: EvCtx; search: string; go: (page: str
             {m.rule !== undefined
               ? <button type="button" className="k-ev-msg-where k-ev-msg-go" onClick={() => go('events', m.rule)} title="Open this Map Event">{m.where}</button>
               : <span className="k-ev-msg-where">{m.where}</span>}
-            <TextField value={tokensToNames(m.text, names)} onChange={v => ctx.commit(d => setAt(d, [...m.path, m.field], tokensToIds(v, ctx.doc, m.text)))} />
+            <TextField value={tokensToNames(m.text, names)} maxLength={m.max} onChange={v => ctx.commit(d => setAt(d, [...m.path, m.field], tokensToIds(v, ctx.doc, m.text)))} />
           </div>
         );
       }} />
@@ -719,10 +722,14 @@ const MatchBossSpawns: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
   return (
     <div className="pt-1">
       <BossSpawnSettings config={cfg} placeKey={ctx.areaId} tankLibrary={ctx.logic.state.tankLibrary}
-        updateConfig={(p) => { if (ctx.logic.applyMapBossWords(ctx.areaId, p)) ctx.refresh?.(); }} logic={ctx.logic} historyOwnsUndo />
+        updateConfig={(p, c) => { if (ctx.logic.applyMapBossWords(ctx.areaId, p, c)) ctx.refresh?.(); }} logic={ctx.logic} historyOwnsUndo />
     </div>
   );
 };
+const BECOMES: { value: string; label: string }[] = [{ value: '', label: 'Nothing' }, ...BOSS_FAMILIES.map(f => ({ value: f.id as string, label: f.label })), ...(SMALL_FIX.R1331 !== 0 ? [{ value: BECOME_DREADS as string, label: 'iStrong Old Dreadnoughts' }] : [])];
+const BECOMES_TIP = 'Who arrives in this match, a player or a bot, is the card of this boss category and picks a boss from it. Where Boss Tiers Open By Level and No Legionary are off here, every card of the category stays open to the player in the next match too. Nothing: everyone keeps the tank they have.'
+  + (SMALL_FIX.R1331 !== 0 ? ' iStrong Old Dreadnoughts: the player picks two sets of guns; a bot below the first level, or one that is a boss, keeps its tank.' : '');
+const respawnOptions = (): { value: string; label: string }[] => [{ value: '', label: 'This Match' }, ...leadsToOptions().filter(o => o.value !== '' && o.value !== 'random').map(o => ({ value: String(o.value), label: String(o.label) }))];
 export const MatchPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
   const m = ctx.doc?.match ?? {};
   const put = (k: string, v: unknown) => ctx.commit(d => setAt(d, ['match', k], v));
@@ -730,6 +737,13 @@ export const MatchPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
   const swaps = m.treeSwaps ?? [], adds = m.treeAdds ?? [];
   const shareTeams = (() => { const t = ctx.logic.state.gameModeConfig.teams; return t >= 2 && t <= 4 ? t : 4; })();
   const putShare = (k: typeof TEAM_SHARE_KEYS[number], v: number) => { const n: Record<string, number | undefined> = { ...(m.teamShare ?? {}) }; if (v >= 100) delete n[k]; else n[k] = Math.max(10, Math.round(v)); put('teamShare', n); };
+  const boss: BossPlayRules = m.bossPlay ?? {};
+  const putBoss = (c: Partial<BossPlayRules>) => {
+    const n: BossPlayRules = { ...boss, ...c };
+    for (const k of Object.keys(n) as (keyof BossPlayRules)[]) if (n[k] === undefined) delete n[k];
+    put('bossPlay', Object.keys(n).length > 0 ? n : undefined);
+  };
+  const putBossOf = (k: 'speed' | 'tiers', f: BossFamily, v: number | undefined) => { const n = { ...(boss[k] ?? {}) }; if (!v) delete n[f]; else n[f] = v; putBoss({ [k]: n }); };
   return (
     <ScrollArea className="k-ev-scroll"><div className="k-ev-list-box k-ev-cols">
       <div className="k-ev-page">
@@ -742,6 +756,7 @@ export const MatchPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
           <ToggleRow label="Food Shapes" help="The shapes that appear by themselves. Off: none." checked={has('food')} onChange={v => put('food', v ? undefined : false)} />
           <Reveal when={has('food')}><FieldRow stacked label="Shapes Appear Only In" help="A Custom Area, the box round it. None: all over the map."><RefField of="area" optional value={m.foodIn} ctx={ctx} onChange={v => put('foodIn', v)} /></FieldRow></Reveal>
           <SelectRow label="Team Bots" help="As The Mode Says: the team bots this mode brings. None: no team bots." value={m.teamBots ?? 'mode'} options={[{ value: 'mode', label: 'As The Mode Says' }, { value: 'off', label: 'None' }]} onChange={v => put('teamBots', v === 'mode' ? undefined : v)} />
+          <ToggleRow label="Bots Wish Good Luck" help="On: when a match with sides begins, bots wish their side good luck. Off: nobody does, for a mode whose own Map Events say something there." checked={!m.noLuckWish} onChange={v => put('noLuckWish', v ? undefined : true)} />
           <ToggleRow label="Team Sizes" help="On: each team takes only a share of the bots this mode brings, as a hard limit. A team of 10 at 70 percent never holds more than 7. Off: every team is full." checked={!!m.teamShare} onChange={v => put('teamShare', v ? {} : undefined)} />
           <Reveal when={!!m.teamShare}>{() => <div>{TEAM_SHARE_KEYS.slice(0, shareTeams).map((k, i) => <div key={k}><SliderRow label={`${SIDE_WORDS[i].shown} Team`} tooltip="The share of this team's bots that may be in the match at once." value={m.teamShare![k] ?? 100} min={10} max={100} step={5} suffix="%" onChange={v => putShare(k, v)} /></div>)}</div>}</Reveal>
         </Group>
@@ -791,6 +806,38 @@ export const MatchPage: React.FC<{ ctx: EvCtx }> = ({ ctx }) => {
           <SelectRow label="Dreadnought Bots Upgrade" help="Every Tier At Once: a Dreadnought bot takes each tier as soon as its level opens it, picking at random. As Other Bots: as any bot. As The Mode Says: the V2 Dreadnoughts every tier at once, Old Dreadnoughts their own way." value={m.dreadsAlwaysUpgrade === undefined ? 'mode' : m.dreadsAlwaysUpgrade ? 'always' : 'bots'} options={[{ value: 'mode', label: 'As The Mode Says' }, { value: 'always', label: 'Every Tier At Once' }, { value: 'bots', label: 'As Other Bots' }]} onChange={v => put('dreadsAlwaysUpgrade', v === 'mode' ? undefined : v === 'always')} />
           <ToggleRow label="Same Team On Return" help="On: a player who comes back to this match through a black hole is on the team he had here. Off: on whichever team a new arrival gets." checked={m.sameTeamOnReturn !== false} onChange={v => put('sameTeamOnReturn', v ? undefined : false)} />
         </Group>
+        <Group title="A Place A Portal Leads To">
+          <ToggleRow label="Every Visit Is New" help="On: a player who leaves this match through a portal and comes back later finds it as it starts. Off: the match goes on without them, with its bots and its map." checked={!!m.newEachVisit} onChange={v => put('newEachVisit', v || undefined)} />
+          <ToggleRow label="Only Bots Of The Same Portal" help="On: the only bots on the player's side here are the ones that went through the portal while it stood open the one time the player did. A bot that follows the player goes on with them through the next portal, and one that dies here does not come back." checked={!!m.samePortalBots} onChange={v => put('samePortalBots', v || undefined)} />
+          <SelectRow label="A Respawn Leads To" help="Where a player who died here respawns. This Match: here, as always. Any other: that game mode. It works in a match started from the Play menu." value={m.respawnLeadsTo ?? ''} options={respawnOptions()} onChange={v => put('respawnLeadsTo', v || undefined)} />
+        </Group>
+        {SMALL_FIX.R1264F !== 0 && <Group title="Speed">
+          <ToggleRow label="Players Move Faster" help="On: the player and every bot that plays as one move faster, on top of everything else. A body of a wave or of the boss spawns keeps its own speed." checked={!!m.playersFaster} onChange={v => put('playersFaster', v ? PLAYERS_FASTER_OF_HIS : undefined)} />
+          <Reveal when={!!m.playersFaster}>{() => <SliderRow label="How Much Faster" tooltip="How much faster than usual they move." value={m.playersFaster ?? PLAYERS_FASTER_OF_HIS} min={1} max={PLAYERS_FASTER_MAX} step={5} suffix="%" onChange={v => put('playersFaster', v)} />}</Reveal>
+        </Group>}
+        <Group title="Becoming A Boss">
+          <SelectRow label="Every Tank Becomes" help={BECOMES_TIP} value={m.becomeBoss ?? ''} options={BECOMES} onChange={v => put('becomeBoss', v || undefined)} />
+          <ToggleRow label="Faster As A Boss" help="On: a player or a bot that became a boss moves faster than that boss usually does, by its category. A boss of the boss spawns or of a wave keeps its own speed." checked={!!boss.speed} onChange={v => putBoss({ speed: v ? { ...BOSS_SPEED_OF_HIS } : undefined })} />
+          <Reveal when={!!boss.speed}>{() => <div>{BOSS_FAMILIES.map(f => <div key={f.id}><SliderRow label={f.label} tooltip="How much faster a tank that became a boss of this category moves. 0: its own speed." value={boss.speed![f.id] ?? 0} min={0} max={BOSS_SPEED_MAX} step={5} suffix="%" onChange={v => putBossOf('speed', f.id, v)} /></div>)}</div>}</Reveal>
+          <ToggleRow label="Boss Tiers Open By Level" help="On: a player or a bot that became a boss gets the next tier of its category every few levels, counted by its whole level. Off: every tier at once." checked={!!boss.tiers} onChange={v => putBoss({ tiers: v ? { ...BOSS_TIERS_START } : undefined })} />
+          <Reveal when={!!boss.tiers}>{() => <div className="k-grid-2">{BOSS_FAMILIES.map(f => <div key={f.id}><FieldRow label={f.label} help="How many levels open one more tier of this category. Empty: every tier at once."><NumBox value={boss.tiers![f.id]} min={0} max={BOSS_TIER_LEVELS_MAX} placeholder="At Once" onChange={v => putBossOf('tiers', f.id, v)} /></FieldRow></div>)}</div>}</Reveal>
+          <ToggleRow label="No Legionary" help="On: no player and no bot can become a Legionary, and the class tree shows none. The developer menu still has it." checked={boss.noLegionary === true} onChange={v => putBoss({ noLegionary: v || undefined })} />
+          <ToggleRow label="Bosses Keep Their Size" help="On: a player or a bot that became a boss keeps that boss's own size, health and skill points, whatever its level. More levels only open its next tiers. Every other tank grows as the mode says." checked={boss.noGrowth === true} onChange={v => putBoss({ noGrowth: v || undefined })} />
+          <ToggleRow label="Bots Come Back As Bosses" help="On: a bot that goes through a portal into a hidden realm, such as Asgard, without the player may come back to this match as a boss. If it does not, it is gone. It works in a match started from the Play menu." checked={!!m.bossReturn} onChange={v => put('bossReturn', v ? { ...BOSS_RETURN_OF_HIS } : undefined)} />
+          <Reveal when={!!m.bossReturn}>{() => <div className="k-grid-2">
+            <FieldRow label="Comes Back After" help="About how long the bot is away."><NumBox value={m.bossReturn!.minutes} min={1} max={BOSS_RETURN_MINUTES_MAX} unit="min" onChange={v => put('bossReturn', { ...m.bossReturn!, minutes: v ?? BOSS_RETURN_OF_HIS.minutes })} /></FieldRow>
+            <FieldRow label="Chance Of A Weak Bot" help="The chance of a bot of level 0. The chance grows with the level up to a strong bot's."><NumBox value={m.bossReturn!.low} min={0} max={100} unit="%" onChange={v => put('bossReturn', { ...m.bossReturn!, low: v ?? 0 })} /></FieldRow>
+            <FieldRow label="Chance Of A Strong Bot" help="The chance of a bot of the level beside this, or higher."><NumBox value={m.bossReturn!.high} min={0} max={100} unit="%" onChange={v => put('bossReturn', { ...m.bossReturn!, high: v ?? 0 })} /></FieldRow>
+            <FieldRow label="A Strong Bot's Level" help="From this level on a bot has the full chance, and may come back as a boss of any category. A weaker one comes back as one of the first categories."><NumBox value={m.bossReturn!.level} min={1} max={BOSS_RETURN_LEVEL_MAX} onChange={v => put('bossReturn', { ...m.bossReturn!, level: v ?? BOSS_RETURN_OF_HIS.level })} /></FieldRow>
+          </div>}</Reveal>
+        </Group>
+        {SMALL_FIX.R1331 !== 0 && <Group title="iStrong Old Dreadnoughts">
+          <ToggleRow label="Upgrades Open By Level" help="On: a player or a bot that is an iStrong Old Dreadnought gets an upgrade every few levels, one set of guns at a time. Off: every upgrade at once." checked={!!m.dreadPlay} onChange={v => put('dreadPlay', v ? { ...DREAD_PLAY_OF_HIS } : undefined)} />
+          <Reveal when={!!m.dreadPlay}>{() => <div className="k-grid-2">
+            <FieldRow label="First Pair At Level" help="From this level on a bot that arrives where every tank becomes a dreadnought is one. The upgrades are counted from here."><NumBox value={m.dreadPlay!.first} min={0} max={DREAD_FIRST_MAX} onChange={v => put('dreadPlay', { ...m.dreadPlay!, first: v ?? DREAD_PLAY_OF_HIS.first })} /></FieldRow>
+            <FieldRow label="Levels For Each Upgrade" help="How many levels open the next upgrade."><NumBox value={m.dreadPlay!.every} min={0} max={DREAD_EVERY_MAX} onChange={v => put('dreadPlay', { ...m.dreadPlay!, every: v ?? DREAD_PLAY_OF_HIS.every })} /></FieldRow>
+          </div>}</Reveal>
+        </Group>}
         <Group title="This Match's Upgrade Tree">
           <LongList estimate={190} count={swaps.length + adds.length} rowKey={n => (n < swaps.length ? String(n) : `a${n - swaps.length}`)} renderRow={n => {
             if (n < swaps.length) { const s = swaps[n], i = n; return (

@@ -884,8 +884,9 @@ export function getEnemyDerivedRst(enemy: EnemyTank): number {
 }
 
 export function getEnemyMoveSpeed(enemy: EnemyTank): number {
-  if (ARRAS_PARITY.BODY_DRIVE !== 0) return enemy.movementSpeed * enemyDriveMult(enemy) * enemy._mevSpeedK;
-  return enemy.movementSpeed * getEnemyStatMultiplier(enemy, 'movementSpeed') * enemy._mevSpeedK;
+  const bp = enemy._bpSpeedK > 1 ? enemy._bpSpeedK : 1;
+  if (ARRAS_PARITY.BODY_DRIVE !== 0) return enemy.movementSpeed * enemyDriveMult(enemy) * enemy._mevSpeedK * bp;
+  return enemy.movementSpeed * getEnemyStatMultiplier(enemy, 'movementSpeed') * enemy._mevSpeedK * bp;
 }
 
 export function enemyEngineMult(enemy: EnemyTank): number {
@@ -1175,7 +1176,7 @@ export function findBestEnemyTankTarget(
       gap = tTier - myTier;
       const _ownSide = gap > 0 && SMALL_FIX.CC053 !== 0 &&
         (shouldSkipTeamCollision(enemy.team, enemy.aiBehavior, enemy.groupId, target.team, target.aiBehavior, target.groupId, enemy.camp, target.camp, enemy.isBaseProtector === true, target.isBaseProtector === true) ||
-         tapFamilyIdOf(target) === tapFamilyIdOf(enemy));
+         tapFamilyIdOf(target) === tapFamilyIdOf(enemy) || (isPal(enemy) && isPal(target)));
       if (gap > 0 && !_ownSide && (gap > _knownScan.threatGap ||
           (gap === _knownScan.threatGap && distSq < _knownScan.threatDistSq))) {
         _knownScan.threatId = target.id;
@@ -1420,6 +1421,7 @@ function _findCorneredTargets(
     }
     if (_crPrevId !== '' && t.id === _crPrevId) continue;
     if (enemy.groupId !== 0 && t.groupId === enemy.groupId) continue;
+    if (isPal(enemy) && isPal(t)) continue;
     const dx = t.position.x - enemy.position.x;
     const dy = t.position.y - enemy.position.y;
     const dSq = dx * dx + dy * dy;
@@ -1467,7 +1469,7 @@ function _findCorneredTargets(
 
   const _plSrcAdmit = playerPos !== null && (fleeSourceId !== playerId ||
     (_deTrapped && _srcTowardExit(enemy, playerPos.x, playerPos.y, _deTrapX, _deTrapY)));
-  if (playerPos && _plSrcAdmit && _crPrevId !== playerId && !playerSafeFromMe &&
+  if (playerPos && _plSrcAdmit && _crPrevId !== playerId && !playerSafeFromMe && !isPal(enemy) &&
       !(enemy.groupId !== 0 && enemy.groupId === playerGroupId)) {
     const pdx = playerPos.x - enemy.position.x;
     const pdy = playerPos.y - enemy.position.y;
@@ -1714,7 +1716,10 @@ export function isTankMate(enemy: EnemyTank, target: EnemyTank, isTeamBehavior: 
     bossCampMates(enemy.camp, target.camp);
 }
 
+export function isPal(e: EnemyTank): boolean { return e.hf !== undefined && e.hf.bcPal !== 0; }
+
 export function mayAttackTank(enemy: EnemyTank, target: EnemyTank, isTeamBehavior: boolean): boolean {
+  if (isPal(enemy) && isPal(target)) return false;
   if (campsClash(enemy.camp, target.camp)) return false;
   if (bossCampMates(enemy.camp, target.camp)) return false;
   const _tm = teamTableMay(enemy, sideOf(target.team, target.aiBehavior, target.camp), target.id, false);
@@ -1736,6 +1741,7 @@ export function mayAttackTank(enemy: EnemyTank, target: EnemyTank, isTeamBehavio
 export function mayAttackPlayer(
   enemy: EnemyTank, playerId: string, playerTeam: string, playerGroupId: number
 ): boolean {
+  if (isPal(enemy)) return false;
   if (enemy.groupId !== 0 && enemy.groupId === playerGroupId) return false;
   if (enemy.camp === CAMP_ROGUE) return false;
   if (playerNeutralHolds(enemy)) return false;
@@ -1818,7 +1824,7 @@ export function determineAIStateInto(
   }
 
   const playerInFOV = playerPos ? isInFOV(enemy.position, playerPos, enemy.fovRadius, isPlayerCurrentTarget, enemy.hf.sightBox) : false;
-  const isPlayerTeammate = enemy.groupId !== 0 && enemy.groupId === playerGroupId;
+  const isPlayerTeammate = (enemy.groupId !== 0 && enemy.groupId === playerGroupId) || isPal(enemy);
   let _frRefusedPlayer = false;
 
   if (enemy.fear.isFleeing) {
@@ -3331,6 +3337,7 @@ export function segBodyClearAt(
 }
 
 const _EPDX4 = [1, -1, 0, 0];
+function _stepBit(dx: number, dy: number): number { return dx > 0 ? 1 : dx < 0 ? 2 : dy > 0 ? 4 : 8; }
 const _EPDY4 = [0, 0, 1, -1];
 
 const _nodeClampOut = { ok: false, x: 0, y: 0 };
@@ -3453,6 +3460,7 @@ export function extractFollowPath(
   }
   n++;
   let d = dist[gx * gcY + gy];
+  let noFit = 0;
   while (d > 0 && n < maxCells) {
     let found = false, bdx = 0, bdy = 0;
     let bestDg = Infinity;
@@ -3461,6 +3469,7 @@ export function extractFollowPath(
     const _dgCells = AI_CONSTANTS.FLEE_LOOKAHEAD_CELLS;
     for (let k = 0; k < 4; k++) {
       const ddx = _EPDX4[k], ddy = _EPDY4[k];
+      if (noFit !== 0 && (noFit & _stepBit(ddx, ddy)) !== 0) continue;
       const nx2 = gx + ddx, ny2 = gy + ddy;
       if (nx2 < 0 || nx2 >= gc || ny2 < 0 || ny2 >= gcY) continue;
       if (dist[nx2 * gcY + ny2] !== d - 1) continue;
@@ -3487,34 +3496,36 @@ export function extractFollowPath(
       else if (ddx === prevDx && ddy === prevDy) { bdx = ddx; bdy = ddy; }
     }
     if (!found) break;
+    const retry = n === 1 && SMALL_FIX.R1231 !== 0;
     const nc = clampNodeForBody(ms, gx + bdx, gy + bdy, offX, offY, R);
-    if (!nc.ok) break;
+    if (!nc.ok) { if (retry) { noFit |= _stepBit(bdx, bdy); continue; } break; }
     let ax = nc.x, ay = nc.y;
     if (bdx !== 0) {
       const lo = _clampBand.yLo > pYLo ? _clampBand.yLo : pYLo;
       const hi = _clampBand.yHi < pYHi ? _clampBand.yHi : pYHi;
-      if (lo > hi) break;
+      if (lo > hi) { if (retry) { noFit |= _stepBit(bdx, bdy); continue; } break; }
       ay = ay < lo ? lo : ay > hi ? hi : ay;
     } else {
       const lo = _clampBand.xLo > pXLo ? _clampBand.xLo : pXLo;
       const hi = _clampBand.xHi < pXHi ? _clampBand.xHi : pXHi;
-      if (lo > hi) break;
+      if (lo > hi) { if (retry) { noFit |= _stepBit(bdx, bdy); continue; } break; }
       ax = ax < lo ? lo : ax > hi ? hi : ax;
     }
-    if (!bodyFitsAt(ms, ax, ay, offX, offY, R)) break;
+    if (!bodyFitsAt(ms, ax, ay, offX, offY, R)) { if (retry) { noFit |= _stepBit(bdx, bdy); continue; } break; }
     if (bdx !== 0 && ay !== pAy) {
       if (n + 2 > maxCells) break;
       const doorX = -mh + (gx + (bdx > 0 ? 1 : 0)) * cs;
-      if (!bodyFitsAt(ms, doorX, ay, offX, offY, R)) break;
+      if (!bodyFitsAt(ms, doorX, ay, offX, offY, R)) { if (retry) { noFit |= _stepBit(bdx, bdy); continue; } break; }
       outPts[n * 2] = doorX; outPts[n * 2 + 1] = ay; n++;
     } else if (bdy !== 0 && ax !== pAx) {
       if (n + 2 > maxCells) break;
       const doorY = -mhY + (gy + (bdy > 0 ? 1 : 0)) * cs;
-      if (!bodyFitsAt(ms, ax, doorY, offX, offY, R)) break;
+      if (!bodyFitsAt(ms, ax, doorY, offX, offY, R)) { if (retry) { noFit |= _stepBit(bdx, bdy); continue; } break; }
       outPts[n * 2] = ax; outPts[n * 2 + 1] = doorY; n++;
     }
     gx += bdx; gy += bdy;
     prevDx = bdx; prevDy = bdy;
+    noFit = 0;
     d = dist[gx * gcY + gy];
     outPts[n * 2] = ax;
     outPts[n * 2 + 1] = ay;

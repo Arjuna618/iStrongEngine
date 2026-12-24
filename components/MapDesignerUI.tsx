@@ -39,8 +39,8 @@ import { PortalLinkRow, PortalTimingRow, PortalLevelRow, PortalBotOddsRow, Porta
 import { CustomEditorSection } from './CustomEditorSection';
 import { askChoice } from './project/dialogs';
 import { sanitizeImport } from '../game/ValueClamp';
-import { resolveEngineModeConfig, engineModeLabel } from '../game/gameModeRegistry';
-import type { GameModeFile } from '../types';
+import { resolveEngineModeConfig, engineModeLabel, hiddenEntry, resolvePlayConfig } from '../game/gameModeRegistry';
+import type { GameModeFile, GameModeConfig } from '../types';
 import { MapObjectsCard } from './mapEvents/MapObjectsCard';
 import { MAP_KINDS } from '../game/MapEditorInput';
 import { MAP_EVENTS } from '../game/mapEventsSwitch';
@@ -73,6 +73,7 @@ interface Props {
   logic: GameLogic | null;
   dataRegistry: DataRegistry | null;
   className?: string;
+  onPlayMode?: (config: GameModeConfig) => void;
 }
 
 function botShare(mac: MultiAreaMapConfig, areaIndex: number, teamId: string): number {
@@ -163,7 +164,7 @@ function BotSpawnAreasSection({ logic, multiArea, forceRender }: {
   );
 }
 
-export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className }) => {
+export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className, onPlayMode }) => {
   if (!logic) return null;
 
   const [, forceRender] = useState(0);
@@ -1347,6 +1348,7 @@ count={multiArea.areas.length > 0 ? multiArea.areas.length : undefined}>
           updateConfig(patch);
           fireTip('customEditorOpened');
         }}
+        onPlayMode={onPlayMode && !logic.state.isTestMode ? key => { const e = hiddenEntry(key); if (e) onPlayMode(resolvePlayConfig(e)); } : undefined}
         onLoadMode={(key, item) => {
           const go = () => {
             if (item) logic.applyGameModeFile(item.fileData.data as unknown as GameModeFile);

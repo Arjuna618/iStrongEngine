@@ -10,7 +10,7 @@ import { GRID_BOXES, gridBoxesOf } from '../utils/gridBoxes';
 import { StepAccumulator, runFixedStepFrame, holdWhileGraphicsLost } from '../game/fixedStep';
 import { mcSession, mcAsked } from '../game/mc/mcHook';
 import { useHudScale, getHudScale } from '../utils/useGuiScale';
-import { GameLogic, GRID_SPACING, tankSizeFromSlider, AUTO_FOV_BASE_RANGE, WIFI_RANGE_MAX, snapAngleToGrid, snapAngleToFaceMidpoint, snapAngleToSides, snapPointsOf, XP_LEVEL_OFFSET, XP_CURVE_COEFF, XP_SCORE_BASE, hudLevelCapOf } from '../game/GameLogic';
+import { GameLogic, GRID_SPACING, tankSizeFromSlider, AUTO_FOV_BASE_RANGE, WIFI_RANGE_MAX, snapAngleToGrid, snapAngleToFaceMidpoint, snapAngleToSides, XP_LEVEL_OFFSET, XP_CURVE_COEFF, XP_SCORE_BASE, hudLevelCapOf } from '../game/GameLogic';
 import { AT_ALL_TEAM_MINIMAP, DOT_R as ADMIN_DOT_R, type WallLook } from '../game/adminPanel';
 import { WALL_TYPES_4S, WALL_TEAM, wallLookAlpha, WALL_RULES } from '../game/wallTypes';
 import { HudEaseRecord, HudXpView, hudXpAdvance, hudXpView, hudScoreOfXp, roundHalfAway } from '../utils/hudEase';
@@ -77,7 +77,7 @@ import { behaviorsOf, zoneShapeOf } from '../game/mapEvents/doc';
 import { tracePoly, shapeCellPoints } from '../game/areaShape';
 import { kindOf } from '../game/mapEvents/registry';
 import { gameModeTitleOf } from '../game/gameModeTitles';
-import { presetTitle } from '../game/mapEvents/presets/index';
+import { presetTitle, presetWholeName } from '../game/mapEvents/presets/index';
 import { mapEditorClickMoved, mapEditorPointerDown, mapEditorPointerMove, mapEditorPointerUp, mapEditorRightPointerDown, mapEditorRightPointerUp, refreshMapEditorVisuals, dragHideInfo, selectionOutline, effectiveMapEditorTool, toolRockKind, noteMapEditorMods } from '../game/MapEditorInput';
 import { drawMapEditorOverlay, drawMapEditorHint, setMapEditorOverlayGpu, mapEditorHoverColor, mapEditorInk, mapEditorMuted, GHOST_ALPHA, mapRockAt, mapRockTurnAt, mapObjectLabels, ghostPaintOf, GHOST_PAINT } from './shared/mapEditorOverlay';
 import { drawCanvasGesture, canvasGestureCursor, drawMatchHitAreas } from './shared/canvasGestureOverlay';
@@ -111,8 +111,8 @@ import { roundBodyTurnGL, roundPoly2DStart, roundTankBodyStart, roundEvenTurn } 
 import { autoBaseDepth, autoBaseTurn } from '../utils/autoBaseShape';
 import { foodBirthOpacity, foodBirthGrowth, MOTION_ARRAS, blinkCombine, kickPull, tankDeathFadeMs, tankDeathAlpha, tankDeathScale, deathSpreadGain, deathC, deathScale } from '../utils/motionArras';
 import { SEE_THROUGH, shapePassExactAlpha, plainRoundAlpha } from '../utils/seeThrough';
-import TankEvolutionMenu from './TankEvolutionMenu';
-import ClassTreeView from './ClassTreeView';
+import TankEvolutionMenu, { upKeyWaits } from './TankEvolutionMenu';
+import ClassTreeView, { ClassTreeAhead } from './ClassTreeView';
 import type { WebGLBulletRenderer } from '../game/WebGLRenderer';
 import { POLY_BATCH_KEY, POLY_BATCH_MAX_SIDES, AURA_BATCH, GEOM_INSTANCE_STRIDE, STROKE_HALF_WIDTH, makeKeptGeom, type KeptGeom, FOG_BATCH } from '../game/WebGLRenderer';
 import { FogField, FOG_STRIDE } from '../utils/fogPuffs';
@@ -1095,6 +1095,29 @@ function _geoEmitAutoTurretOne(
     _r1149OwnR = -1;
 }
 
+let _nestN = 0;
+let _nestDisc = 'circle';
+function _nestOff(): void { _nestN = 0; _nestDisc = 'circle'; }
+function _foodColorOn(b: Bullet): void {
+    if (b._foodLook !== 0 && SMALL_FIX.C155 !== 0) { _rd.color = _roundFill(b); _rd.colorMap = CM_FREE; }
+}
+function _nestOn(webgl: { solidLayerBatchKey(s: ArrasSolid): string }, b: Bullet): void {
+    if (SMALL_FIX.C155 === 0) return;
+    _nestN = b.labyLevel;
+    if (b._foodSolid !== '') _nestDisc = _roundDiscKey(webgl, b);
+    _foodColorOn(b);
+    if (!b.healer) _rd.baseBodyAngle = b._picTurn;
+}
+function _geoEmitNest(webgl: import('../game/WebGLRenderer').WebGLBulletRenderer, n: number, x: number, y: number, angle: number, sizePx: number, sides: number,
+    r: number, g: number, b: number, dmg: number): void {
+    const poly = sides >= 3, ds = labyDownscale(sides), key = poly && sides <= 16 ? POLY_BATCH_KEY[sides] : 'circle';
+    const outer = (sizePx / 2) * (poly ? getRealSizeFactor(sides) : 1), rot = angle + (sides >= 4 && sides % 2 === 0 ? -Math.PI / sides : 0);
+    for (let li = 1; li <= n; li++) {
+        const half = outer * Math.pow(ds, li);
+        _geoEmit(webgl, key, x, y, poly && li % 2 !== 0 ? rot + Math.PI / sides : rot, half, half, r, g, b, dmg, 1.0, _entityAlpha);
+    }
+}
+
 function _addTankGeometry(
     webgl: import('../game/WebGLRenderer').WebGLBulletRenderer,
     entityIdx: number
@@ -1145,7 +1168,7 @@ function _addTankGeometry(
         _geoHl = _edTankGL !== null && _rd.pickedBody === 'main';
         if (intSides < 3) {
             const half = sizePx / 2;
-            _geoEmit(webgl, 'circle', entityX, entityY, bodyAngle + baseSpin, half, half, bodyR, bodyG, bodyB, dmg, 1.0, _entityAlpha);
+            _geoEmit(webgl, _nestDisc, entityX, entityY, bodyAngle + baseSpin, half, half, bodyR, bodyG, bodyB, dmg, 1.0, _entityAlpha);
         } else {
             const visualHalf = (sizePx / 2) * getRealSizeFactor(intSides);
             const evenOff = (intSides >= 4 && intSides % 2 === 0) ? -Math.PI / intSides : 0;
@@ -1156,7 +1179,7 @@ function _addTankGeometry(
             _geoEmit(webgl, batchKey, entityX, entityY, polyRot, visualHalf, visualHalf, bodyR, bodyG, bodyB, dmg, 1.0, _entityAlpha);
         }
         _geoHl = false;
-
+        if (_nestN > 0) _geoEmitNest(webgl, _nestN, entityX, entityY, bodyAngle + fracRotation + baseSpin, sizePx, intSides, bodyR, bodyG, bodyB, dmg);
         if (_rd.isHealer) {
             const crossR = _HEALER_CROSS_SCALE * sizePx;
             _hexToRGB(healerCrossFill(), _gColor, 0);
@@ -1357,7 +1380,9 @@ function _emitTurrettedBulletGeometry(
 
     _lastSortedTurretsRef = null;
 
+    _nestOn(webgl, b);
     _addTankGeometry(webgl, _geoEntityIdx);
+    _nestOff();
 
     _geoUseBulletDepth = false;
     _rd.posX = sPosX; _rd.posY = sPosY;
@@ -1434,6 +1459,7 @@ function _emitTurrettedBulletBelow(
     _geoSubSlot = 0;
     _lastSortedTurretsRef = null;
 
+    _foodColorOn(b);
     _entityAlpha = _rd.alpha;
     const sizePx = _rd.sizePx;
     const turrets = _rd.turrets!;
@@ -1540,6 +1566,7 @@ function _emitTurrettedBulletBody(
     _geoSubSlot = 0;
     _lastSortedTurretsRef = null;
 
+    _nestOn(webgl, b);
     _entityAlpha = _rd.alpha;
     const sizePx = _rd.sizePx;
     const bodyColor = bodyFill(_rd.color, _rd.colorMap);
@@ -1556,7 +1583,7 @@ function _emitTurrettedBulletBody(
 
         if (intSides < 3) {
             const half = sizePx / 2;
-            _geoEmit(webgl, 'circle', entityX, entityY, bodyAngle + baseSpin, half, half, bodyR, bodyG, bodyB, dmg, 1.0, _entityAlpha);
+            _geoEmit(webgl, _nestDisc, entityX, entityY, bodyAngle + baseSpin, half, half, bodyR, bodyG, bodyB, dmg, 1.0, _entityAlpha);
         } else {
             const visualHalf = (sizePx / 2) * getRealSizeFactor(intSides);
             const evenOff = (intSides >= 4 && intSides % 2 === 0) ? -Math.PI / intSides : 0;
@@ -1566,6 +1593,8 @@ function _emitTurrettedBulletBody(
                 : (intSides <= 16 ? POLY_BATCH_KEY[intSides] : 'circle');
             _geoEmit(webgl, batchKey, entityX, entityY, polyRot, visualHalf, visualHalf, bodyR, bodyG, bodyB, dmg, 1.0, _entityAlpha);
         }
+        if (_nestN > 0) _geoEmitNest(webgl, _nestN, entityX, entityY, bodyAngle + fracRotation + baseSpin, sizePx, intSides, bodyR, bodyG, bodyB, dmg);
+        _nestOff();
 
         if (_rd.isHealer) {
             const crossR = _HEALER_CROSS_SCALE * sizePx;
@@ -1651,6 +1680,7 @@ function _emitTurrettedBulletAbove(
     _geoSubSlot = 0;
     _lastSortedTurretsRef = null;
 
+    _foodColorOn(b);
     _entityAlpha = _rd.alpha;
     const sizePx = _rd.sizePx;
     const turrets = _rd.turrets!;
@@ -2094,6 +2124,7 @@ function _roundSolidPath2D(c: CanvasRenderingContext2D, b: Bullet, r: number): b
     return true;
 }
 function _roundBodyFill(b: Bullet): string {
+    if (b._foodLook !== 0 && SMALL_FIX.C155 !== 0) return _roundFill(b);
     return b._bulletBodyColor ? bodyFill(b._bulletBodyColor, b._bulletBodyColorMap) : bodyFill(b.color, b.colorMap);
 }
 function _roundLayerFill(b: Bullet, l: BodyLayer): string {
@@ -2238,6 +2269,28 @@ let _bodyRangePerEntity = _BODY_RANGE_PER_ENTITY;
 const _BULLET_DEPTH_STEP = 0.0002;
 let _geoBulletGlobalSlot = 0;
 let _bulletDepthMap = new Float32Array(0);
+let _hpLateOn = false;
+let _hpDone = new Uint8Array(0);
+let _hpLateIdx = new Int32Array(0);
+function _hpNoteShared(bulletsArr: Bullet[]): void {
+    const n = bulletsArr.length;
+    if (_hpDone.length < n) { _hpDone = new Uint8Array(n + 256); _hpLateIdx = new Int32Array(n + 256); }
+    for (let i = 0; i < n; i++) _hpDone[i] = i < _bulletDepthMap.length && _bulletDepthMap[i] > 0 ? 1 : 0;
+    for (let k = 0; k < _dyingBulletDeferCount; k++) {
+        const r = _dyingBulletDeferRef[k], j = r ? bulletsArr.indexOf(r) : -1;
+        if (j >= 0) _hpDone[j] = 0;
+    }
+}
+function _hpLateNumbers(webgl: WebGLBulletRenderer, bulletsArr: Bullet[], zoom: number, viewportBounds: ViewportBounds): boolean {
+    let n = 0;
+    for (let i = 0; i < bulletsArr.length && i < _bulletDepthMap.length && i < _hpDone.length; i++) if (_bulletDepthMap[i] > 0 && _hpDone[i] === 0) _hpLateIdx[n++] = i;
+    if (n === 0) return false;
+    webgl.beginFrame();
+    _emitBulletHPText(webgl, bulletsArr, zoom, viewportBounds, _hpLateIdx, n);
+    if (!webgl.hasContent()) return false;
+    webgl.flush();
+    return true;
+}
 
 function _bodyDepth(entityIdx: number, slot: number): number {
     return _BODY_DEPTH_START + entityIdx * _BODY_RANGE_PER_ENTITY + slot * 0.0001;
@@ -2643,8 +2696,11 @@ function _drainDyingBulletUnits(
         }
         _lookOneDrew = false;
         if (!(_dbSubs && _dbSubs.length > 0) && (_db._bulletBodyLayers === null || _db._bulletBodyLayers.length === 0)) _emitPlainRoundUnit(webgl, _db, 0, false);
-        else
-        _addTankGeometry(webgl, 0);
+        else {
+            _nestOn(webgl, _db);
+            _addTankGeometry(webgl, 0);
+            _nestOff();
+        }
         if (SMALL_FIX.G1417H !== 0) _spClose(webgl);
         const _hasBulletGeom = webgl.hasGeomContent() || _lookOneDrew;
         webgl.flushGeom();
@@ -2752,6 +2808,7 @@ function _emitBulletGeometry(
         const b = bulletsArr[indices[i]];
         const sz = b.size * b.growth;
         if (!isInViewport(b.position.x, b.position.y, sz, viewportBounds)) continue;
+        if (_hpLateOn && indices[i] < _bulletDepthMap.length && !(b.inExitPhase && !_exitBulletToWebGL(b))) _bulletDepthMap[indices[i]] = _BULLET_DEPTH_START;
         if (b.subTurrets && b.subTurrets.length > 0) continue;
         if (b._bulletBodyLayers !== null && b._bulletBodyLayers.length > 0) continue;
         if (b.inExitPhase && !_exitSubBulletToWebGL(b)) continue;
@@ -3999,6 +4056,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
         if (currentLogic.chatOpen(performance.now())) { e.preventDefault(); chatInputOpenNow(); return; }
       }
       if (e.code === 'Tab' && currentLogic.state.isTestMode && !(SMALL_FIX.R1165G !== 0 && keyForAnotherWindow(e.target, null))) e.preventDefault();
+      if (upKeyWaits(e.code) && !_typedInField(e.target) && !currentLogic.admin.keyTaken(e.code, e.repeat, false)) return;
       if (currentLogic.handleInput('keydown', e.code, e.repeat, _typedInField(e.target))) e.preventDefault();
       else if (!BROWSER_KEYS_OLD && currentLogic.state.isTestMode && browserActsOnKey(e.code, e.ctrlKey || e.metaKey) && !_typedInField(e.target)) e.preventDefault();
     };
@@ -4589,6 +4647,8 @@ const InGameHUD: React.FC<{ logic: GameLogic }> = ({ logic }) => {
 
             <TankEvolutionMenu logic={logic} dark={dark} />
 
+            <ClassTreeAhead tank={s.currentTankFileName || ''} cards={s.availableEvolutions}
+              ahead={s.isTestMode && !s.classTreeOpen && (mcSession()?.phase ?? 'off') !== 'off'} />
             {s.classTreeOpen && <ClassTreeView logic={logic} />}
 
         </div>
@@ -5436,10 +5496,12 @@ export const __dbgTestHooks = {
     roundLayerFill: _roundLayerFill,
     addTankGeometry: _addTankGeometry,
     emitTurrettedBulletGeometry: _emitTurrettedBulletGeometry,
+    emitPlainRoundUnit: _emitPlainRoundUnit,
+    drawTurrettedBulletWithScratch,
     renderMultiLayerEntity: _renderMultiLayerEntity,
     emit3PhaseTurrettedBullets: _emit3PhaseTurrettedBullets,
     drawTankAndTurrets: (c: CanvasRenderingContext2D) => drawTankAndTurrets(c),
-    drawPreviewTurret: (c: CanvasRenderingContext2D, logic: GameLogic, pass: 'below' | 'above' = 'below') => drawPreviewTurret(c, logic, pass),
+    drawPreviewTurret: (c: CanvasRenderingContext2D, logic: GameLogic, pass: 'below' | 'above' = 'below', tankLocal = false) => drawPreviewTurret(c, logic, pass, tankLocal),
     drawPresetPreview: (c: CanvasRenderingContext2D, logic: GameLogic, pass: 'below' | 'above' = 'below') => drawPresetPreview(c, logic, pass),
     previewPassRL: (logic: GameLogic, pass: 'below' | 'above') => _getPreviewRenderLayerForPass(logic, pass),
     drawTankAndTurretsEd: (c: CanvasRenderingContext2D, logic: GameLogic) => {
@@ -6948,6 +7010,7 @@ function _renderBulletBatch(
             if (_ghostly3) alpha *= 0.3;
 
             if ((_hasST || _hasBL) && !b.inExitPhase) {
+                if (SMALL_FIX.C155 !== 0) alpha *= b._lookAlpha;
                 if (b.isFading && alpha <= 0) continue;
                 if ((b.isFading || (alpha > 0 && _roundIsUnit(b, _ghostly3))) && _wglUnifiedPassActive && webgl && _dyingBulletDeferCount < _MAX_DYING_BULLET_DEFER) {
                     _dyingBulletDeferRef[_dyingBulletDeferCount] = b;
@@ -8402,6 +8465,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     _dyingBulletDeferCount = 0;
     _geoUnitDepthOn = 0;
     _geoUnitSub = 0;
+    _nestOff();
     _wantAboveRoundSlot = false; _aboveRoundDepth = -1; _aboveNeed = 0;
     _dyingShapeDeferCount = 0;
 
@@ -8410,7 +8474,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         if (_bulletDepthMap.length < _bLen) _bulletDepthMap = new Float32Array(_bLen);
         else _bulletDepthMap.fill(0, 0, _bLen);
     }
-
+    _hpLateOn = SMALL_FIX.G1422L !== 0 && logic.state.debugMode && logic.state.isTestMode && logic.state.debugShowProjectileHP;
     const CACHE_SCALE_HYST = 0.25;
     let newCacheScale = _currentCacheScale;
     if (logic.zoom > _currentCacheScale) {
@@ -9519,6 +9583,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         if (_peN > 0) _peDrain(webgl);
         if (logic.state.debugMode && logic.state.isTestMode && logic.state.debugShowProjectileHP) {
             _emitBulletHPText(webgl, logic.bullets, logic.zoom, viewportBounds);
+            if (_hpLateOn) _hpNoteShared(logic.bullets);
         }
         const _hasAtlas1 = webgl.hasContent();
         webgl.flush();
@@ -9586,6 +9651,13 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
             if (_wk1317) _wkEnd(webgl, ctx, logic, width, height, _camOffX, _camOffY);
             webgl.setDepthFunc(false);
             webgl.setDepthMask(true);
+        }
+        if (_hpLateOn && _hpLateNumbers(webgl, logic.bullets, logic.zoom, viewportBounds)) {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            _compositeWorld(ctx, webgl);
+            ctx.restore();
+            _restoreCameraTransform(ctx, logic, width, height);
         }
 
         if (_invisDeferCount > 0) {
@@ -11148,7 +11220,7 @@ function _getGameModeName(gm: { mode: string; teams: number; preset?: string; wo
     if (_hudWorld !== null) { _gameModeName = worldHudName(_hudWorld, !!gm.growth, !!gm.armsRace, gm.overlay); return _gameModeName; }
     if (ALL_MODES.ON !== 0 && gm.mode === 'old-dreadnoughts') { const _odv = odVariantOf(gm.teams, gm.enableSpawnZones === false); if (_odv !== null) { _gameModeName = _odv.title; return _gameModeName; } }
     switch (gm.mode) {
-      case 'scripted': _gameModeName = `${gm.preset && gm.growth ? 'Growth ' : ''}${gm.preset && gm.armsRace ? 'Arms Race ' : ''}${presetTitle(gm.preset) ?? (gameModeTitleOf(gm.mode) ?? gm.mode)}`; break;
+      case 'scripted': _gameModeName = presetWholeName(gm.preset) || `${gm.preset && gm.growth ? 'Growth ' : ''}${gm.preset && gm.armsRace ? 'Arms Race ' : ''}${presetTitle(gm.preset) ?? (gameModeTitleOf(gm.mode) ?? gm.mode)}`; break;
       case 'sandbox': _gameModeName = 'Sandbox'; break;
       case 'ffa': _gameModeName = 'FFA'; break;
       case 'rock-ffa': _gameModeName = 'Rock FFA'; break;
@@ -11910,6 +11982,7 @@ function _tankMountRatio(layers: BodyLayer[] | null, turretId: string): number {
 }
 
 function drawTurrettedBulletWithScratch(targetCtx: CanvasRenderingContext2D, logic: GameLogic, b: Bullet, alpha: number) {
+    if (b._lookAlpha < 1 && SMALL_FIX.C155 !== 0) alpha *= b._lookAlpha;
     const sz = b.size * b.growth;
     const sizePx = sz;
     const strokeWidth = Math.max(MIN_STROKE_SCREEN_PX / logic.zoom, FIXED_STROKE_WIDTH);
@@ -11991,6 +12064,7 @@ function drawTurrettedBulletWithScratch(targetCtx: CanvasRenderingContext2D, log
     _rd.damageOverlay = b.damageOverlay; _rd.kickSpeed = roundKickSpeed(b);
     _rd.isTestMode = true;
     _rd.color = b.color; _rd.colorMap = b.colorMap;
+    _foodColorOn(b);
     const bodyRotation = b.motionType === 'minion' ? b.visualAimAngle : b.facingAngle;
     _rd.bodyAngle = bodyRotation;
     _rd.aimAngle = bodyRotation;
@@ -12083,6 +12157,7 @@ function drawTurrettedBulletWithScratch(targetCtx: CanvasRenderingContext2D, log
     } else {
         _bulletBodyInitAngle = roundPoly2DStart(_bDrawSides, ARRAS_PARITY.ROUND_HEADING !== 0);
     }
+    if (SMALL_FIX.C155 !== 0 && !b.healer) _bulletBodyInitAngle += b._picTurn;
 
     sCtx.beginPath();
     if (_bDrawSides >= 3 && b.trapDepth > 0) {
@@ -12092,6 +12167,10 @@ function drawTurrettedBulletWithScratch(targetCtx: CanvasRenderingContext2D, log
     } else if (_bDrawSides > 0) {
         const visualR = (sz / 2) * getRealSizeFactor(_bDrawSides);
         roundedPolygonPath(sCtx, _bDrawSides, visualR, _bulletBodyInitAngle);
+    } else if (SMALL_FIX.C155 !== 0 && b._foodSolid !== '') {
+        sCtx.rotate(-b.facingAngle);
+        if (!_roundSolidPath2D(sCtx as unknown as CanvasRenderingContext2D, b, sz / 2)) sCtx.arc(0, 0, sz / 2, 0, Math.PI * 2);
+        sCtx.rotate(b.facingAngle);
     } else {
         sCtx.arc(0, 0, sz / 2, 0, Math.PI * 2);
     }
@@ -13487,6 +13566,7 @@ function drawPreviewTurret(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
 
     if (!logic.isTurretPlacementEnabled) return;
     if (!logic.turretPlacing) return;
+    if (logic.aimArrowOver()) return;
     if (logic.state.selectMode || logic.state.isTestMode) return;
     if (logic.state.presetPreviewTurrets.length > 0) return;
 
@@ -13765,8 +13845,7 @@ function drawPreviewTurret(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
         const isCombo = logic.state.snapPlacement && activeSides >= 3;
 
         if (isCombo) {
-            const count = Math.min(logic.state.autoPlacementCount, snapPointsOf(activeSides, logic.state.snapTarget));
-            const faceAngles = logic.getSnapAngles(count, activeSides, logic.getActiveFaceOffset(activeSides), logic.state.snapTarget);
+            const faceAngles = logic.comboSnapAngles(activeSides, Math.atan2(my, mx) - logic.tankAngle);
             const _px996 = SMALL_FIX.G996 !== 0 ? prevEffX : t.xOffset;
             const presetMag = Math.sqrt(_px996 * _px996 + prevEffY * prevEffY);
 
@@ -13880,7 +13959,7 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
     if (logic.state.isTestMode) return;
     if (logic.state.canvasEntityKind === 'shape') return;
     if (logic.state.autoSubTurretEditMode) return;
-
+    if (logic.aimArrowOver()) return;
     const { angles, isCombo } = logic.computePlacementAngles();
     const activeSides = logic.getActiveLayerSides();
 

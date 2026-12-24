@@ -2,7 +2,7 @@ import { BOOK_TREES } from '../evolutionTrees.generated';
 import type { IstrongTreeData } from './istrongTrees.generated';
 import { bossRealmFamilies } from './realmBosses';
 import { REALM_TABLE } from './realmTable.generated';
-
+import { SMALL_FIX } from '../smallFixSwitch';
 export const REALM_PAGE_HEAD = 'is-';
 export const REALM_TANK_HEAD = 'ir~';
 
@@ -46,4 +46,11 @@ function bossPage(): IstrongTreeData | null {
   return { page: 'istrong-bosses', root: 0, menu: 'menu_istrong', label: 'Bosses', own: keys.length, keys, files: [], lists: [list] };
 }
 
-export const REALM_TREES: readonly IstrongTreeData[] = (() => { const out: IstrongTreeData[] = []; const a = arPage(); if (a) out.push(a); const b = bossPage(); if (b) out.push(b); return out; })();
+export const REALM_DREADS_ROOT = 'menu_istrongDreads';
+export const REALM_OLD_DREADS = 'menu_istrongOldDreads';
+function dreadPage(): IstrongTreeData | null {
+  if (SMALL_FIX.R1331 === 0) return null;
+  return { page: 'istrong-dreads', root: 0, menu: 'menu_istrong', label: 'Dreadnoughts', own: 2, keys: [REALM_DREADS_ROOT, REALM_OLD_DREADS], files: [], lists: [[0, 1, 1]] };
+}
+
+export const REALM_TREES: readonly IstrongTreeData[] = (() => { const out: IstrongTreeData[] = []; const a = arPage(); if (a) out.push(a); const b = bossPage(); if (b) out.push(b); const d = dreadPage(); if (d) out.push(d); return out; })();

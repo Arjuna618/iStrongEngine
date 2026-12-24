@@ -1,12 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type { GameLogic } from '../../game/GameLogic';
-import { kindOf, kindsOf, SPARE_WORD_SHOWN, darkStepHides, type Family, type Field, type KindDef, type RefOf } from '../../game/mapEvents/registry';
+import { kindOf, kindsOf, SPARE_WORD_SHOWN, darkStepHides, botsSayHides, type Family, type Field, type KindDef, type RefOf } from '../../game/mapEvents/registry';
 import { SIDE_WORDS } from '../../game/mapEvents/doc';
 import type { BodyTest, MapEventsDoc, Num, PlaceRule, Ref, Row, SpawnCard, Target, WaveTest, ZoneLike } from '../../game/mapEvents/doc';
-import { addCard, addRowAt, changeRowKind, factsOf, getAt, insertAt, makeRow, removeAt, setAt, tokensToIds, tokensToNames, withIds, wordOfTarget, namesOf, type Fact, type Path } from '../../game/mapEvents/docOps';
+import { addCard, addRowAt, changeRowKind, factsOf, getAt, insertAt, makeRow, removeAt, setAt, tokensToIds, tokensToNames, withIds, wordOfTarget, namesOf, leaderWord, NEWER_WORD, type Fact, type Path } from '../../game/mapEvents/docOps';
 import { SHAPE_DEFINITIONS } from '../../game/ShapeRegistry';
 import { Button, Chip, FieldRow, Group, IconButton, RowLabel, RowUnit, Segmented, SelectRow, SliderRow as KitSliderRow, Switch, TextField, ToggleRow } from '../kit/kit';
 import { FarmableShapesWindow } from '../FarmableShapesWindow';
+import { FOOD_CAP_MAX } from '../../game/spawnPlan';
 import type { ShapeSpawnConfig } from '../../types';
 import { Collapse, Reveal, SwapBox } from '../kit/Collapse';
 import { LongList } from '../kit/LongList';
@@ -17,12 +18,13 @@ import { DropMenu, menuOpen, useDropMenu } from '../kit/DropMenu';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { NumberBox } from '../kit/NumberBox';
 import { EvSelect } from './EvSelect';
-import type { SelectGroup } from '../shared/CustomSelect';
+import type { SelectGroup, SelectOption } from '../shared/CustomSelect';
 import { ContentLibrary } from '../library/ContentLibrary';
 import type { LibMode } from '../library/libraryModes';
 import type { LibEntry, LibKind } from '../library/catalog';
 import { OTHER_HEAD, PROJECTILE_HEAD, SHAPE_HEAD, TURRET_HEAD, MAP_TANK_HEAD } from '../../game/mapEvents/thingWord';
 import { WALL_RULES } from '../../game/wallTypes';
+import { BOSS_FAMILIES, BOSS_KINDS } from '../../game/bossPlayWords';
 import { CM_NAMES } from '../../utils/colorMap';
 import { colourWordShown, hexWordOf, colourCodeOf } from '../../game/mapEvents/colourWord';
 import { pickWordOf, shownNameOfWord, fileKeyOf } from '../../game/tankByName';
@@ -234,8 +236,11 @@ export const ThingField: React.FC<{ value: string | undefined; onChange: (word: 
   );
 };
 
-const TARGET_WORDS: [Target['w'], string][] = [['subject', 'It'], ['other', 'What Hit It'], ['killer', 'Its Killer'], ['self', 'This One'], ['lastSpawned', 'What This Spawned'], ['player', 'The Player'], ['allPlayers', 'Every Player'], ['allTanks', 'Every Tank'], ['leader', 'The Top Score'], ['followers', 'Its Followers'], ['homeMates', 'Everything Of Its Home']];
-const TARGET_GROUP_SHOWN: Record<string, string> = { entity: 'A Map Entity', type: 'All Of An Entity Type', tag: 'All With A Tag', inArea: 'All In A Custom Area', team: 'A Whole Side', colour: 'A Whole Colour' };
+const TARGET_WORDS: [Target['w'], string][] = [['subject', 'It'], ['other', 'What Hit It'], ['killer', 'Its Killer'], ['self', 'This One'], ['lastSpawned', 'What This Spawned'], ['player', 'The Player'], ['allPlayers', 'Every Player'], ['allTanks', 'Every Tank'], ['mates', 'All Of Its Side'], ['foes', 'All Of The Other Sides'], ['leader', 'The Top Score'], ['followers', 'Its Followers'], ['homeMates', 'Everything Of Its Home'], ['nobody', 'Nobody']];
+const TARGET_GROUP_SHOWN: Record<string, string> = { entity: 'A Map Entity', type: 'All Of An Entity Type', tag: 'All With A Tag', inArea: 'All In A Custom Area', team: 'A Whole Side', colour: 'A Whole Colour', sideLeader: 'The Leader Of A Side', tank: 'All Who Play One Tank', pick: 'Only Some Of Them' };
+const PICK_HOWS: [Extract<Target, { w: 'pick' }>['how'], string][] = [['random', 'Some Of Them By Chance'], ['nearest', 'The Nearest Of Them'], ['lowestHealth', 'The Weakest Of Them']];
+const MANY_WORDS: ReadonlySet<string> = new Set(['allTanks', 'mates', 'foes', 'followers', 'homeMates', 'type', 'tag', 'inArea', 'team', 'colour', 'tank']);
+const LEADER_SIDES = ['', 'player', 'team1', 'team2', 'team3', 'team4'] as const;
 function targetTip(label: string, t: Target | undefined): string | undefined {
   const w = t?.w;
   if (!w) return helpOfLabel(label);
@@ -244,7 +249,7 @@ function targetTip(label: string, t: Target | undefined): string | undefined {
 const TargetField: React.FC<{ value: Target | undefined; only?: readonly string[]; onChange: (t: Target) => void; ctx: EvCtx }> = ({ value, only, onChange, ctx }) => {
   const allowed = (w: string) => !only || only.includes(w);
   const names = namesOf(ctx.doc, ctx.zones);
-  const keyOf = (t: Target | undefined): string => { if (!t) return ''; const q = t as { w: string; team?: string; ref?: Ref; colour?: unknown }; return q.w === 'team' ? `team:${q.team}` : q.w === 'colour' ? `colour:${String(q.colour)}` : q.ref ? `${q.w}:${q.ref.id}` : q.w; };
+  const keyOf = (t: Target | undefined): string => { if (!t) return ''; const q = t as { w: string; team?: string; ref?: Ref; colour?: unknown }; return q.w === 'team' ? `team:${q.team}` : q.w === 'sideLeader' ? `sideLeader:${q.team ?? ''}` : q.w === 'pick' ? `pick:${(t as { how?: string }).how}` : q.w === 'colour' ? `colour:${String(q.colour)}` : q.ref ? `${q.w}:${q.ref.id}` : q.w; };
   const groups: SelectGroup[] = [{ label: 'Who', options: TARGET_WORDS.filter(([w]) => allowed(w)).map(([w, label]) => ({ value: w, label })) }];
   const SUBS: ['entity' | 'type' | 'tag' | 'inArea', RefOf, string][] = [['entity', 'entity', 'A Map Entity'], ['type', 'type', 'All Of An Entity Type'], ['tag', 'tag', 'All With A Tag'], ['inArea', 'area', 'All In A Custom Area']];
   for (const [w, of, head] of SUBS) {
@@ -253,6 +258,9 @@ const TargetField: React.FC<{ value: Target | undefined; only?: readonly string[
     if (list.length > 0) groups.push({ label: head, options: list.map(x => ({ value: `${w}:${x.id}`, label: wordOfTarget({ w, ref: { id: x.id, n: x.name } }, names) })) });
   }
   if (allowed('team')) groups.push({ label: 'A Whole Side', options: SIDE_WORDS.map(q => ({ value: `team:${q.word}`, label: q.shown })) });
+  if (allowed('sideLeader')) groups.push({ label: 'The Leader Of A Side', options: LEADER_SIDES.map(t => ({ value: `sideLeader:${t}`, label: leaderWord(t) })) });
+  if (allowed('tank')) groups.push({ label: 'One Tank', options: [{ value: 'tank', label: 'All Who Play One Tank' }] });
+  if (allowed('pick')) groups.push({ label: 'Only Some Of Them', options: PICK_HOWS.map(([h, label]) => ({ value: `pick:${h}`, label })) });
   const _hex1025 = SMALL_FIX.G1025 !== 0 && value?.w === 'colour' && typeof (value as { colour?: unknown }).colour === 'string' && colourCodeOf((value as { colour?: unknown }).colour) >= 0 ? String((value as { colour?: unknown }).colour) : null;
   if (allowed('colour')) groups.push({ label: 'A Whole Colour', options: [...CM_NAMES.map((n, i) => ({ value: `colour:${i}`, label: `Coloured ${n}` })), ...(_hex1025 !== null ? [{ value: `colour:${_hex1025}`, label: `Coloured ${colourWordShown(_hex1025)}` }] : [])] });
   const key = keyOf(value);
@@ -260,14 +268,29 @@ const TargetField: React.FC<{ value: Target | undefined; only?: readonly string[
   const pick = (k: string) => {
     const [w, rest] = k.split(':');
     if (w === 'team') { onChange({ w: 'team', team: rest }); return; }
+    if (w === 'sideLeader') { onChange(rest ? { w, team: rest } : { w }); return; }
+    if (w === 'tank') { onChange({ w, word: '' }); return; }
+    if (w === 'pick') { const was = value?.w === 'pick' ? value : null; onChange({ w, of: was?.of ?? (value && MANY_WORDS.has(value.w) ? value : { w: 'allTanks' }), n: was?.n ?? 1, how: PICK_HOWS.find(h => h[0] === rest)?.[0] ?? 'random' }); return; }
     if (w === 'colour') { const n = Number(rest); onChange({ w: 'colour', colour: Number.isInteger(n) && String(n) === rest ? n : rest }); return; }
     if (rest === undefined) { onChange({ w } as Target); return; }
     const sub = SUBS.find(x => x[0] === w);
     const hit = sub ? choicesOf(sub[1], ctx).find(x => String(x.id) === rest) : undefined;
     if (hit) onChange({ w, ref: { id: hit.id, n: hit.name } } as Target);
   };
-  return <EvSelect value={key} groups={groups} onChange={pick} />;
+  return (
+    <div className="k-ev-stack">
+      <EvSelect value={key} groups={groups} onChange={pick} />
+      <Reveal when={value?.w === 'tank'}>{() => <TankField value={(value as { word?: string }).word || undefined} ctx={ctx} onChange={word => onChange({ w: 'tank', word })} />}</Reveal>
+      <Reveal when={value?.w === 'pick'}>{() => { const v = value as Extract<Target, { w: 'pick' }>; return (
+        <div className="k-ev-form">
+          <FieldRow label="How Many Of Them" help="At most so many. With fewer there, all of them."><NumField value={v.n ?? 1} min={1} onChange={n => onChange({ ...v, n })} /></FieldRow>
+          <FieldRow stacked label="Of Which Tanks" help={targetTip('Of Which Tanks', v.of)}><TargetField value={v.of} only={(only ?? PICK_FROM).filter(w => w !== 'pick' && w !== 'nobody')} ctx={ctx} onChange={of => onChange({ ...v, of })} /></FieldRow>
+        </div>
+      ); }}</Reveal>
+    </div>
+  );
 };
+const PICK_FROM: readonly string[] = [...TARGET_WORDS.map(t => t[0]), ...Object.keys(TARGET_GROUP_SHOWN)];
 
 const TeamSelect: React.FC<{ value: string | undefined; onChange: (v: string | undefined) => void; none?: string }> = ({ value, onChange, none = 'None' }) => (
   <EvSelect value={value ?? ''} onChange={v => onChange(v || undefined)} options={[{ value: '', label: none }, ...SIDE_WORDS.map(s => ({ value: s.word, label: s.shown }))]} />
@@ -393,6 +416,8 @@ const HexColourAdd: React.FC<{ onAdd: (hex: string) => void }> = ({ onAdd }) => 
   );
 };
 
+const BOSS_OPTIONS = BOSS_FAMILIES.map(f => ({ value: f.id as string, label: `Random ${f.label}` }));
+const BOSS_KIND_OPTIONS = BOSS_KINDS.map(k => ({ value: k.id as string, label: k.label }));
 export const CardsField: React.FC<{ value: SpawnCard[]; path: Path; ctx: EvCtx }> = ({ value, path, ctx }) => {
   const total = value.reduce((s, c) => s + (c.weight > 0 ? c.weight : 0), 0);
   const shapes = useMemo(() => [...SHAPE_DEFINITIONS.entries()].map(([id, s]) => ({ value: id, label: (s as { name?: string }).name ?? id })), []);
@@ -404,7 +429,9 @@ export const CardsField: React.FC<{ value: SpawnCard[]; path: Path; ctx: EvCtx }
           <div className="k-ev-card-row">
             <div className="k-ev-card-head">
               <div className="k-ev-card-pick">
-                {c.shape !== undefined
+                {c.boss
+                  ? <EvSelect value={c.boss.category} options={BOSS_OPTIONS} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'boss', 'category'], v))} />
+                  : c.shape !== undefined
                   ? <EvSelect value={c.shape} options={shapes} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'shape'], v))} />
                   : c.type
                     ? <EvSelect value={String(c.type.id)} options={types.map(x => ({ value: String(x.id), label: x.name }))} onChange={v => { const hit = types.find(x => String(x.id) === v); if (hit) ctx.commit(d => setAt(d, [...path, i, 'type'], { id: hit.id, n: hit.name })); }} />
@@ -413,6 +440,14 @@ export const CardsField: React.FC<{ value: SpawnCard[]; path: Path; ctx: EvCtx }
               <span className="k-count">{total > 0 ? `${Math.round((c.weight > 0 ? c.weight : 0) / total * 100)}%` : '0%'}</span>
               <IconButton size="sm" label="Take it off" onClick={() => ctx.commit(d => removeAt(d, path, i))}><Trash2 size={13} /></IconButton>
             </div>
+            <Reveal when={c.boss}>{() => { const b = c.boss; if (!b) return null; return (
+              <div className="k-ev-form">
+                <Reveal when={b.category === 'elites'}><SelectRow label="Which Of Them" help="The Elites category holds four kinds. Legionaries are the strongest." value={b.kind ?? 'elite'} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'boss', 'kind'], v))} options={BOSS_KIND_OPTIONS} /></Reveal>
+                <FieldRow label="Tier" help="How far up its category it comes: 1 is its first bosses, 99 its last. It can grow with the wave. Two of them in one wave come 2 tiers lower each."><NumField value={b.tier ?? 1} min={1} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'boss', 'tier'], v))} /></FieldRow>
+                <FieldRow label="Strength" help="How strong they are together, counted from their guns and their health: an elite is about 300, a nester 400, a terrestrial 700, an eternal 1500. Two at once are each a little over half as strong. The nearest one is picked. 0: as it comes."><NumField value={b.power ?? 0} min={0} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'boss', 'power'], v))} /></FieldRow>
+                <ToggleRow label="Every Type Takes A Turn" help="On: each type of the category comes before one comes again. Off: any of them, each time." checked={b.everyType === true} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'boss', 'everyType'], v || undefined))} />
+              </div>
+            ); }}</Reveal>
             <div className="k-grid-2">
               <SmallNum label="Share" help="How likely this one is beside the others. The tag above says it in percent." value={c.weight} step={0.1} min={0} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'weight'], v ?? 0))} />
               <Reveal when={budgetOn}><SmallNum label="Cost" help="The points of the wave one of these takes." value={c.cost ?? 1} step={0.5} min={0} onChange={v => ctx.commit(d => setAt(d, [...path, i, 'cost'], v))} /></Reveal>
@@ -426,6 +461,7 @@ export const CardsField: React.FC<{ value: SpawnCard[]; path: Path; ctx: EvCtx }
         <TankField value={undefined} ctx={ctx} add title="Add A Tank" onChange={w => ctx.commit(d => addCard(d!, path, { tank: w, weight: 1 }))} />
         <Reveal when={types.length > 0}>{() => <EvSelect add="Add An Entity Type" options={types.map(x => ({ value: String(x.id), label: x.name }))} onChange={v => { const hit = types.find(x => String(x.id) === v); if (hit) ctx.commit(d => addCard(d!, path, { type: { id: hit.id, n: hit.name }, weight: 1 })); }} />}</Reveal>
         <EvSelect add="Add A Shape" options={shapes} onChange={v => ctx.commit(d => addCard(d!, path, { shape: v, weight: 1 }))} />
+        <EvSelect add="Add A Random Boss" options={BOSS_OPTIONS} onChange={v => ctx.commit(d => addCard(d!, path, { boss: { category: v as (typeof BOSS_FAMILIES)[number]['id'] }, weight: 1 }))} />
       </div>
     </div>
   );
@@ -499,12 +535,18 @@ export const TextWords: React.FC<{ value: string; tokens: readonly string[]; onC
   );
 };
 
+function choicesOfEnum(f: Extract<Field, { t: 'enum' }>, now: string): { options?: SelectOption[]; groups?: SelectGroup[] } {
+  const said = (w: string): SelectOption => ({ value: w, label: f.shown?.[f.of.indexOf(w)] ?? w });
+  const newer: SelectOption[] = f.strict && !f.of.includes(now) ? [{ value: now, label: NEWER_WORD }] : [];
+  if (!f.groups) return { options: [...f.of.map(said), ...newer] };
+  return { groups: [...f.groups.map(g => ({ label: g.label, options: g.of.map(said) })), ...(newer.length > 0 ? [{ label: 'It Is Gone', options: newer }] : [])] };
+}
 export const FieldControl: React.FC<{ field: Field; value: unknown; path: Path; ctx: EvCtx; onChange: (v: unknown) => void }> = ({ field, value, path, ctx, onChange }) => {
   switch (field.t) {
     case 'num': return <NumField value={value as Num | undefined ?? field.def} unit={field.unit} min={field.min} max={field.max} onChange={onChange} />;
     case 'int': return <NumberBox keepText className="k-field k-ev-num" value={typeof value === 'number' ? value : field.def} min={field.min} max={field.max} step={1} onChange={e => { const n = num(e.target.value); if (n !== null) onChange(Math.max(field.min, Math.min(field.max, Math.round(n)))); }} />;
     case 'bool': return <Switch checked={value === undefined ? field.def : !!value} onChange={onChange} />;
-    case 'enum': return <EvSelect value={typeof value === 'string' ? value : field.def} onChange={onChange} options={field.of.map((w, i) => ({ value: w, label: field.shown?.[i] ?? w }))} />;
+    case 'enum': { const now = typeof value === 'string' ? value : field.def; return <EvSelect value={now} onChange={onChange} {...choicesOfEnum(field, now)} />; }
     case 'text': return <TextWords value={typeof value === 'string' ? value : field.def} tokens={field.tokens} max={field.max} ctx={ctx} onChange={onChange} />;
     case 'target': return <TargetField value={(value as Target | undefined) ?? field.def} only={field.only} ctx={ctx} onChange={onChange} />;
     case 'ref': return <RefField of={field.of} optional={field.optional} value={value as Ref | undefined} ctx={ctx} onChange={onChange} />;
@@ -602,7 +644,7 @@ export const FoodFields: React.FC<{ row: Row; path: Path; ctx: EvCtx }> = ({ row
     <div className="k-ev-spawn">
       <Group title="How Many" foldKey="food-how">
         <KitSliderRow label="Shape Spawn Multiplier" help="How fast its shapes come back. 0: none come." value={rate} onChange={v => put('rate', Math.round(v))} min={0} max={100} deferred minLabel="None" maxLabel="Max (x3)" />
-        <KitSliderRow label="Food Cap" help="The most of its own shapes inside it at once. The map's shapes never count here, and its shapes never count against the map's cap." value={cfg.foodCap} onChange={v => update({ foodCap: Math.round(v) })} min={0} max={300} deferred minLabel="None" maxLabel="Chaos" />
+        <KitSliderRow label="Food Cap" help="The most of its own shapes inside it at once. The map's shapes never count here, and its shapes never count against the map's cap." value={cfg.foodCap} onChange={v => update({ foodCap: Math.round(v) })} min={0} max={FOOD_CAP_MAX} deferred minLabel="None" maxLabel="Chaos" />
         <KitSliderRow label="Group Spawn Chance" help="How often its shapes come as a little cluster instead of one, in percent." value={cfg.groupSpawnChance} onChange={v => update({ groupSpawnChance: Math.round(v) })} min={0} max={100} deferred display={`${Math.round(cfg.groupSpawnChance)}%`} minLabel="Never" maxLabel="Always" />
         <KitSliderRow label="Group Max Size" help="The most shapes in one cluster." value={cfg.groupMaxSize} onChange={v => update({ groupMaxSize: Math.round(v) })} min={1} max={10} deferred minLabel="Solo" maxLabel="Cluster" />
       </Group>
@@ -616,7 +658,7 @@ export const FoodFields: React.FC<{ row: Row; path: Path; ctx: EvCtx }> = ({ row
       <Group title="The Map's Shapes" foldKey="food-keep">
         <ToggleRow label="Keeps The Map's Shapes Out" help="On: the map's own shapes never appear inside it, so only its own do. Off: both do." checked={row.a.keepOut !== false} onChange={v => put('keepOut', v ? undefined : false)} />
       </Group>
-      {open ? <FarmableShapesWindow cfg={cfg} updateSpawnCfg={update} areaName={ctx.zones.find(z => (z.behaviors ?? []).some(b => b.id === row.id))?.name ?? 'This Area'} onClose={() => setOpen(false)} /> : null}
+      {open ? <FarmableShapesWindow cfg={cfg} updateSpawnCfg={update} rareXp={ctx.logic.state.gameModeConfig.rareXpRate} areaName={ctx.zones.find(z => (z.behaviors ?? []).some(b => b.id === row.id))?.name ?? 'This Area'} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 };
@@ -669,15 +711,15 @@ const StayStages: React.FC<{ value: { at: Num; steps: Row[] }[]; path: Path; ctx
   return <div className="k-ev-list">{SMALL_FIX.R878 !== 0 ? steadyList(value.length, sk.keys, i => row(value[i], i), add) : <>{value.map(row)}{add}</>}</div>;
 };
 
-const LinesField: React.FC<{ value: string[]; onChange: (v: string[]) => void }> = ({ value, onChange }) => {
+const LinesField: React.FC<{ value: string[]; onChange: (v: string[]) => void; bound?: { n: number; len: number }; more?: string }> = ({ value, onChange, bound, more = 'Add A Line' }) => {
   const sk = useSteadyKeys(value.length);
   const row = (l: string, i: number) => (
       <div key={SMALL_FIX.R878 !== 0 ? sk.keys[i] : i} className="k-ev-b-row">
-        <TextField value={l} onChange={v => onChange(value.map((x, k) => (k === i ? v : x)))} />
+        <TextField value={l} maxLength={bound?.len} onChange={v => onChange(value.map((x, k) => (k === i ? v : x)))} />
         <IconButton size="sm" label="Remove" onClick={() => { sk.drop(i); onChange(value.filter((_, k) => k !== i)); }}><Trash2 size={13} /></IconButton>
       </div>
     );
-  const add = <Button key="add" size="sm" variant="secondary" block icon={<Plus size={13} />} onClick={() => { sk.add(); onChange([...value, '']); }}>Add A Line</Button>;
+  const add = <Button key="add" size="sm" variant="secondary" block icon={<Plus size={13} />} disabled={bound !== undefined && value.length >= bound.n} onClick={() => { sk.add(); onChange([...value, '']); }}>{more}</Button>;
   return <div className="k-ev-list">{SMALL_FIX.R878 !== 0 ? steadyList(value.length, sk.keys, i => row(value[i], i), add) : <>{value.map(row)}{add}</>}</div>;
 };
 
@@ -697,25 +739,26 @@ export const RowFields: React.FC<{ family: Family; row: Row; path: Path; ctx: Ev
   if (family === 'behavior' && row.k === 'spawn') return <SpawnFields row={row} path={path} ctx={ctx} />;
   if (family === 'behavior' && row.k === 'food') return <FoodFields row={row} path={path} ctx={ctx} />;
   const names = Object.keys(def.fields).filter(k => !hide?.includes(k));
-  const shown = family === 'step' && row.k === 'darkness' ? names.filter(k => !darkStepHides(row.a, k)) : family === 'step' && row.k === 'bot.interest' ? names.filter(k => !interestHides(row.a, k)) : family === 'behavior' && row.k === 'kill' ? names.filter(k => (k !== 'dps' || row.a.does !== 'pct' && row.a.does !== 'instant') && (k !== 'pct' || row.a.does === 'pct') && (k !== 'foodPct' || (row.a.food !== undefined && row.a.food !== 'none'))) : names;
+  const shown = family === 'step' && row.k === 'darkness' ? names.filter(k => !darkStepHides(row.a, k)) : family === 'step' && row.k === 'bot.interest' ? names.filter(k => !interestHides(row.a, k)) : family === 'step' && row.k === 'bots.say' ? names.filter(k => !botsSayHides(row.a, k)) : family === 'behavior' && row.k === 'kill' ? names.filter(k => (k !== 'dps' || row.a.does !== 'pct' && row.a.does !== 'instant') && (k !== 'pct' || row.a.does === 'pct') && (k !== 'foodPct' || (row.a.food !== undefined && row.a.food !== 'none'))) : names;
   return (
     <div className="k-ev-fields">
       {shown.map(k => {
         const f = def.fields[k];
         const label = f.label ?? k;
         const enumShown = f.t === 'enum' ? (f.shown?.[f.of.indexOf(typeof row.a[k] === 'string' ? (row.a[k] as string) : f.def)] ?? (typeof row.a[k] === 'string' ? (row.a[k] as string) : f.def)) : undefined;
-        const help = f.t === 'enum' ? helpWithPick(label, enumShown, enumShown ? OPTION_HELP[enumShown] : undefined)
+        const enumNow = f.t === 'enum' ? (typeof row.a[k] === 'string' ? (row.a[k] as string) : f.def) : '';
+        const help = f.t === 'enum' ? helpWithPick(label, enumShown, f.tips?.[f.of.indexOf(enumNow)] ?? (enumShown ? OPTION_HELP[enumShown] : undefined))
           : f.t === 'target' ? targetTip(label, (row.a[k] as Target | undefined) ?? f.def)
           : helpOfLabel(label);
         const write = (v: unknown) => ctx.commit(d => setAt(d, [...path, 'a', k], v));
         if (f.t === 'bool') return <ToggleRow key={k} label={label} help={help} checked={row.a[k] === undefined ? f.def : !!row.a[k]} onChange={write} />;
-        if (f.t === 'enum') return <SelectRow key={k} label={label} help={help} value={typeof row.a[k] === 'string' ? (row.a[k] as string) : f.def} onChange={write} options={f.of.map((w, i) => ({ value: w, label: f.shown?.[i] ?? w }))} />;
+        if (f.t === 'enum') return <SelectRow key={k} label={label} help={help} value={enumNow} onChange={write} {...choicesOfEnum(f, enumNow)} />;
         if (f.t === 'num' || f.t === 'int') return <FieldRow key={k} label={label} help={help}><FieldControl field={f} value={row.a[k]} path={[...path, 'a', k]} ctx={ctx} onChange={write} /></FieldRow>;
         return (
           <FieldRow key={k} stacked label={label} help={help}>
             {f.t === 'json' && k === 'options' ? <PickOptions value={(row.a[k] as { weight: number; do: Row[] }[] | undefined) ?? []} path={[...path, 'a', k]} ctx={ctx} />
               : f.t === 'json' && k === 'stages' ? <StayStages value={(row.a[k] as { at: Num; steps: Row[] }[] | undefined) ?? []} path={[...path, 'a', k]} ctx={ctx} />
-              : f.t === 'json' && k === 'lines' ? <LinesField value={(row.a[k] as string[] | undefined) ?? []} onChange={write} />
+              : f.t === 'json' && (k === 'lines' || f.lines !== undefined) ? <LinesField value={(row.a[k] as string[] | undefined) ?? []} bound={f.lines} more={k === 'lines' ? undefined : 'Add A Word Or A Phrase'} onChange={write} />
               : <FieldControl field={f} value={row.a[k]} path={[...path, 'a', k]} ctx={ctx} onChange={write} />}
           </FieldRow>
         );

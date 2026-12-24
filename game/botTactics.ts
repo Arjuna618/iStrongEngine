@@ -150,6 +150,19 @@ export function btEndGoal(e: EnemyTank, banId: string, banUntil: number): void {
   if (banId !== '') { e._tfBanId = banId; e._tfBanUntil = banUntil; }
 }
 
+export const BT_PLACES = BT_HEAL | BT_DUTY | BT_FIGHT | BT_WTOUCH | BT_GUARD | BT_ATTACK | BT_TAKE | BT_SPOIL | BT_ESCORT;
+export function btRest(e: EnemyTank): void {
+  if ((e._btBits & BT_PLACES) === 0) return;
+  e._btBits &= ~BT_PLACES;
+  btEndTrip(e, 0); btEndGoal(e, '', 0); btEndWaits(e, true, true);
+  e._hdMateId = ''; if (e._mmDo >= 2) e._mmDo = 0;
+  e._ogId = ''; e._ogHelpId = ''; e._ogUnitT = ''; e._ogPendId = ''; e._ogBlockUntil = 0; e._ogBlockSpotUntil = 0; e._ogGo = 0; e._ogKite = 0;
+  e._ftId = ''; e._ftGo = false; e._esId = '';
+}
+export function btAwake(e: EnemyTank): void {
+  for (let i = 0; i < BT_KINDS.length; i++) if (e._btN[i] > 0) e._btBits |= btBitOf(BT_KINDS[i]);
+}
+
 export function btResetLife(e: EnemyTank): void {
   e._btBits = 0; e._btN.fill(0);
   btEndTrip(e, 0); e._hsCoolUntil = 0; e._hsBestD = 0;

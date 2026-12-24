@@ -1,4 +1,4 @@
-import { GameModeType, GameModeConfig, DEFAULT_GAME_MODE_CONFIG, isGroupsMode, groupSizeForMode, modeMapDefaults, MAX_ARENA_TANKS, TEAM_MODES, isTeamMode, isPortalMode, modeWearsTeamTwoGreen } from '../types';
+import { GameModeType, GameModeConfig, DEFAULT_GAME_MODE_CONFIG, isGroupsMode, groupSizeForMode, modeMapDefaults, MAX_ARENA_TANKS, MAX_FFA_BOTS, TEAM_MODES, isTeamMode, isPortalMode, modeWearsTeamTwoGreen } from '../types';
 import type { ModeMapDefaults, TeamRules } from '../types';
 import { CM } from '../utils/colorMap';
 import type { HalloweenLookConfig } from '../types';
@@ -12,6 +12,8 @@ import { MODE_WORLDS, WORLD_IDS, worldIdOf, worldPool, shownModeTitle, type Worl
 import { SERVER_DOMINATOR, clampTankDebuffs, type TankDebuffs } from './tankDebuffs';
 import { odGrowthRules, growthModeRules } from './growthRules';
 import { MODE_BLURBS } from './modeBlurbs';
+import { ASGARD_KEY, ASGARD_PRESET, ASGARD_FORGE_HEAD, ASGARD_REGIONS, ASGARD_LARGEST, asgardForgeKey } from './asgardWords';
+import { DREAD_FORGE_KEY, DREAD_FORGE_NAME, DREAD_FORGE_PRESET } from './dreadForgeWords';
 import { ISTRONG_EVOLUTION_TIERS } from './istrongModeWords';
 export { modeMapDefaults };
 export type { ModeMapDefaults };
@@ -362,6 +364,10 @@ export interface PlayModeEntry {
   ageless?: true;
   tankPack?: 'arras' | 'istrong';
   tierLevels?: { readonly every: number; readonly grow: number };
+  xpRate?: number;
+  rareXpRate?: number;
+  largestSize?: number;
+  hidden?: true;
   bots?: { readonly def: number; readonly max: number; readonly room: number };
 }
 
@@ -554,14 +560,34 @@ function istrongTwinEntry(id: WorldId, title: string): PlayModeEntry {
   return { ...base, key: ISTRONG_KEY_HEAD + base.key, title, category: 'istrong', alsoIn: undefined, tankPack: 'istrong', info: { ...base.info, title } };
 }
 export const ISTRONG_EVOLUTION_KEY = 'istrong-evolution';
+export const ISTRONG_EVO_BOTS = { def: 70, max: MAX_FFA_BOTS, room: 72 } as const;
+export const cardBotsRoom = (bots: { readonly def: number; readonly room: number }, n: number): number => bots.room + Math.max(0, Math.round(n) - bots.def);
 function istrongEvolutionEntry(): PlayModeEntry {
   const base = worldEntry('istrong-evolution', true, true);
   const title = MODE_WORLDS['istrong-evolution'].title;
   return {
     ...base, key: ISTRONG_EVOLUTION_KEY, title, category: 'istrong', alsoIn: undefined, tankPack: 'istrong', tierLevels: ISTRONG_EVOLUTION_TIERS,
-    bots: { def: 40, max: 70, room: 72 }, info: { ...base.info, title },
+    bots: ISTRONG_EVO_BOTS, info: { ...base.info, title },
+    xpRate: 0.15, rareXpRate: 0.2,
   };
 }
+function asgardEntry(key: string, preset: string, title: string, goal: string, tags: string[] = ['Growth', 'Bosses']): PlayModeEntry {
+  const evo = istrongEvolutionEntry();
+  return {
+    key, baseId: 'scripted', title, category: 'istrong', growth: true, armsRace: true, preset, hidden: true, sides: 'One Team',
+    tankPack: 'istrong', tierLevels: evo.tierLevels, xpRate: evo.xpRate, rareXpRate: evo.rareXpRate, largestSize: ASGARD_LARGEST,
+    roles: [{ team: 1, label: 'Blue', bots: { team1: 0, team2: 0 } }],
+    info: { ...getGameMode('scripted'), title, short: goal, description: goal, goal, tags },
+  };
+}
+const HIDDEN_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 || SMALL_FIX.R1264V === 0 ? [] : [
+  asgardEntry(ASGARD_KEY, ASGARD_PRESET, SMALL_FIX.R1264J !== 0 ? 'iStrong Asgard' : 'Asgard', 'Beat the bosses, room after room, and become one yourself.'),
+  ...ASGARD_REGIONS.map(r => asgardEntry(asgardForgeKey(r.id), ASGARD_FORGE_HEAD + r.id, r.forge, 'Choose the boss you become, then go home as one.')),
+  ...(SMALL_FIX.R1331 !== 0 ? [asgardEntry(DREAD_FORGE_KEY, DREAD_FORGE_PRESET, DREAD_FORGE_NAME, 'Choose the two guns of your dreadnought, then go home as one.', ['Growth', 'Dreadnoughts'])] : []),
+];
+export function hiddenEntry(key: string): PlayModeEntry | null { return HIDDEN_ENTRIES.find(e => e.key === key) ?? null; }
+export function hiddenEntries(): readonly PlayModeEntry[] { return HIDDEN_ENTRIES; }
+export function engineEntry(key: string): PlayModeEntry | null { return getPlayEntry(key) ?? hiddenEntry(key); }
 const ISTRONG_ENTRIES: readonly PlayModeEntry[] = ALL_MODES.ON === 0 ? [] : [istrongEvolutionEntry(), ...ISTRONG_TWIN_WORLDS.map(([id, t]) => istrongTwinEntry(id, t))];
 const ISTRONG_KEYS: ReadonlySet<string> = new Set(ISTRONG_ENTRIES.map(e => e.key));
 
@@ -749,6 +775,9 @@ export function resolvePlayConfig(entry: PlayModeEntry, settingValue?: number, t
   if (entry.overlay) cfg.overlay = entry.overlay;
   if (entry.tankPack) cfg.tankPack = entry.tankPack;
   if (entry.tierLevels) cfg.tierLevels = { every: entry.tierLevels.every, grow: entry.tierLevels.grow };
+  if (entry.xpRate !== undefined) cfg.xpRate = entry.xpRate;
+  if (entry.rareXpRate !== undefined) cfg.rareXpRate = entry.rareXpRate;
+  if (entry.largestSize !== undefined) cfg.largestSize = entry.largestSize;
   if (entry.bots) { cfg.teamEnemyConfig.ffa = entry.bots.def; cfg.maxTanksAlive = entry.bots.room; }
   if (entry.od) { cfg.teams = entry.od.teams; cfg.enableSpawnZones = !entry.od.open; }
   if (entry.world) {
@@ -797,6 +826,7 @@ export function resolvePlayConfig(entry: PlayModeEntry, settingValue?: number, t
       cfg.teamEnemyConfig.team1 = v;
     } else {
       cfg.teamEnemyConfig.ffa = v;
+      if (entry.bots) cfg.maxTanksAlive = cardBotsRoom(entry.bots, v);
     }
   }
   return cfg;
@@ -865,22 +895,22 @@ export function isCurrentEngineModeKey(cfg: Pick<GameModeConfig, 'mode' | 'growt
 }
 
 export function resolveEngineModeConfig(key: string): GameModeConfig {
-  const entry = getPlayEntry(key);
+  const entry = engineEntry(key);
   if (entry) return resolvePlayConfig(entry);
   return resolveModeConfig(key as GameModeType);
 }
 
 export function engineModeIdForKey(key: string): GameModeType {
-  return getPlayEntry(key)?.baseId ?? (key as GameModeType);
+  return engineEntry(key)?.baseId ?? (key as GameModeType);
 }
 
 export function engineModeLabel(key: string): string {
-  const entry = getPlayEntry(key);
+  const entry = engineEntry(key);
   if (entry) return shownModeTitle(entry.title);
   return MODE_OPTIONS[key] ?? key;
 }
 
 export function engineModeDescription(key: string): string {
-  const entry = getPlayEntry(key);
+  const entry = engineEntry(key);
   return entry?.preset || entry?.world ? entry.info.description : getGameMode(engineModeIdForKey(key)).description;
 }

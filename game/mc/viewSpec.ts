@@ -46,7 +46,7 @@ export const CALLS_VIEW: ReadonlySet<string> = new Set([
   'chatCanOpen', 'projectCaptureBlocked', 'playerShownName', 'areSkillsMaxed', 'isCustomMapActive', 'mmPictureOf', 'debugAccess',
   'tripBuilding', 'fixedStepSetAhead', 'getMouseWorldX', 'getMouseWorldY', 'getEffectiveMouseWorldX', 'getEffectiveMouseWorldY',
   'pointerWorldX', 'pointerWorldY', 'getTankLibraryMap', 'getLayerForTurret', 'respawnCooldownRemainingMs', 'respawnRefusedWhy',
-  'respawnShownLevelNow',
+  'respawnShownLevelNow', 'respawnLeadsAway', 'tripRuns',
   'deathKillerName', 'getTankExportData', 'mapEventsRunning', 'matchClosedForGood', 'matchEndTitle', 'mevWaveReached',
   'playerLayerTeamIndex', 'shownLevelOf',
   'canBecomeSpectator', 'isSpectator', 'spectateAfterDeathOn', 'spectatorWasOut',
@@ -64,10 +64,12 @@ export const CALLS_BOTH: ReadonlySet<string> = new Set([
 ]);
 if (SMALL_FIX.R1159 !== 0) (CALLS_BOTH as Set<string>).add('_adminRankTo');
 if (SMALL_FIX.R1184 !== 0) (CALLS_BOTH as Set<string>).add('stopSpectating');
+if (SMALL_FIX.G1462 !== 0) (CALLS_BOTH as Set<string>).add('closeClassTree');
 
 export const CALLS_WORKER: ReadonlySet<string> = new Set([
   'respawnPlayer',
   'becomeSpectator',
+  'matchSeen',
   'upgradeStat', 'evolveToTank', 'dismissEvolutionMenu',
   'spawnerClick', 'spawnerCancelHeld', 'spawnerTurn',
   'handleMouseDown', 'handleMouseUp', 'handleMouseRightDown', 'handleMouseRightUp',

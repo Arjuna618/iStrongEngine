@@ -1,7 +1,7 @@
 import type { BodyTest, EntityType, Id, MapEventsDoc, Named, PlacedEntity, Ref, Row, Rule, ZoneLike } from '../doc';
 import type { MapConfig } from '../../../types';
 import { drawingOf, drawingSites } from '../../modeDrawings';
-import { teamSlot, teamCaps, roleRules } from './objectives';
+import { teamSlot, teamCaps, roleRules, botsSay } from './objectives';
 import { BASE_AREAS } from '../../baseAreasSwitch';
 import { SMALL_FIX } from '../../smallFixSwitch';
 import { AI_CONSTANTS } from '../../../types';
@@ -78,6 +78,8 @@ function mothershipWorld(drawingKey: string | undefined, teams: number): Missing
   }
   const roles = roleRules(M, folderBots, shipTag, shipTag, { guardShare: 35 });
   rules.push(...roles.rules);
+  rules.push(M.rule(folderBots, 'Bots Talk: A Flagship Falls', [M.row('body.died', { who: { types: types.map(t => M.ref(t)) } satisfies BodyTest })], [], [
+    botsSay(M.row, { w: 'mates' }, 'ship.ours', 2, 75, [0.4, 2]), botsSay(M.row, { w: 'foes' }, 'ship.theirs', 2, 75, [0.4, 2])]));
   return M.done({ v: 1, nextId: 1, meta: { title: 'Mothership', seed: 'match', shipped: 'mothership' }, tags: [...tags, shipTag], folders: [folderShips, folderWin, folderBots], types, placed, rules, statuses: roles.statuses } as MapEventsDoc);
 }
 
@@ -93,11 +95,15 @@ function tagWorld(world: string | undefined, teams: number): MissingWorld {
     rules.push(M.rule(folderWin, `${cap} Wins`, [M.row('body.died', {}), M.row('player.died', {})], [M.row('cmp', { a: { f: `side${t}` }, op: 'ge', b: 1 }), ...others],
       [M.say(`${cap} HAS WON THE GAME!`), M.row('match.end', { result: 'win', team: `team${t}`, then: 'closeArena' })], { once: true }));
   }
+  const board = M.rule(folderWin, 'The Teams On The Leaderboard', [M.row('match.started', {})], [], [M.row('lb.teams', { on: true, title: 'TEAMS', goal: 0, unit: 'Players', unitOne: 'Player', count: 'tanks' })]);
+  const folderBots = M.named('Bots');
+  rules.push(M.rule(folderBots, 'Bots Talk: A Tank Is On A New Side', [M.row('side.changed', { who: { boss: false } satisfies BodyTest })], [], [
+    M.row('wait', { seconds: { r: [0.8, 2.2] } }), botsSay(M.row, { w: 'subject' }, 'tag', 1, 75, [0, 0.5])]));
   return M.done({
     v: 1, nextId: 1, meta: { title: 'Tag', seed: 'match', shipped: 'tag' },
     match: { killsTurnSides: true, ...(maze ? {} : { shrink: { after: MISSING.TAG_SHRINK_AFTER, minutes: MISSING.TAG_SHRINK_MINUTES, to: MISSING.TAG_SHRINK_TO } }) },
-    rules: [M.rule(folderWin, 'The Teams On The Leaderboard', [M.row('match.started', {})], [], [M.row('lb.teams', { on: true, title: 'TEAMS', goal: 0, unit: 'Players', unitOne: 'Player', count: 'tanks' })]), ...rules],
-    folders: [folderWin],
+    rules: [board, ...rules],
+    folders: [folderWin, folderBots],
   } as unknown as MapEventsDoc);
 }
 
@@ -196,6 +202,15 @@ function ctfWorld(drawingKey: string | undefined): MissingWorld {
     statuses.push(plays);
     rules.push(M.rule(folderBots, 'Every Bot Plays For The Flags', [M.row('bot.joined', { who: { boss: false } satisfies BodyTest })], [], [M.row('status.add', { who: { w: 'subject' }, status: M.ref(plays) })]));
   }
+  for (let t = 1; t <= 2; t++) {
+    const side = t === 1 ? 'Blue' : 'Green', us = { w: 'team', team: `team${t}` } as const, them = { w: 'team', team: `team${3 - t}` } as const, theirs: BodyTest = { types: [M.ref(flags[2 - t])] };
+    rules.push(M.rule(folderBots, `Bots Talk: ${side} Takes A Flag`, [M.row('carry.changed', { what: 'taken', which: theirs, by: { teams: [`team${t}`] } satisfies BodyTest })], [], [
+      botsSay(M.row, { w: 'other' }, 'flag.took#me', 1, 80, [0.4, 1.6], { w: 'nobody' }),
+      botsSay(M.row, us, 'flag.took#mate', 1, 70, [0.8, 2.5], { w: 'other' }),
+      botsSay(M.row, them, 'flag.gone', 2, 70, [0.6, 2.4], { w: 'other' })]));
+    if (bases[t - 1]) rules.push(M.rule(folderBots, `Bots Talk: ${side} Brings A Flag Home`, [M.row('area.entered', { area: M.zref(bases[t - 1]), who: theirs })], [], [
+      botsSay(M.row, us, 'flag.home', 2, 75, [0.4, 2]), botsSay(M.row, them, 'flag.scored', 1, 70, [0.8, 2.5])], { outlives: true }));
+  }
   return M.done({ v: 1, nextId: 1, meta: { title: 'Capture the Flag', seed: 'match', shipped: 'ctf' }, tags, folders: [folderPosts, folderFlags, folderWin, folderBots], types: [...types, ...flags], placed, rules, statuses } as MapEventsDoc);
 }
 
@@ -238,8 +253,10 @@ function nexusWorld(): MissingWorld {
   const kinds = rooms.map((z, i) => point(i, z, 'random'));
   kinds.push(point(9, laby, 'labyrinth'), point(10, forge, 'forge'));
   const timings = kinds.map((_, i) => timing(i, i < 9 ? (i % 3) * 20000 + Math.floor(i / 3) * 3000 : 0));
-  return M.done({ v: 1, nextId: 1, meta: { title: 'Nexus', seed: 'match', shipped: 'nexus' }, types: [gunType], placed,
-    match: { food: false, ambientCrashers: false, ambientBosses: false, ambientSentries: false, ambientSentinels: false, travellers: { min: 5, max: 15 }, startAged: MISSING.NEXUS_AGE_MIN } } as unknown as MapEventsDoc,
+  const folderBots = M.named('Bots');
+  const rules: Rule[] = [M.rule(folderBots, 'Bots Talk: Small Talk', [M.row('time.every', { every: { r: [70, 140] }, first: { r: [6, 15] }, times: 0 })], [], [botsSay(M.row, { w: 'allTanks' }, 'nexus', 1, 70, [0, 2])])];
+  return M.done({ v: 1, nextId: 1, meta: { title: 'Nexus', seed: 'match', shipped: 'nexus' }, types: [gunType], placed, folders: [folderBots], rules,
+    match: { food: false, ambientCrashers: false, ambientBosses: false, ambientSentries: false, ambientSentinels: false, travellers: { min: 5, max: 15 }, startAged: MISSING.NEXUS_AGE_MIN, noLuckWish: true } } as unknown as MapEventsDoc,
     { enablePortals: true, portalCount: kinds.length, portalKinds: kinds, portalTimings: timings,
       portalLevels: [{ portalId: 10, requireLevel: MISSING.FORGE_LEVEL }],
       portalBotOdds: [{ portalId: 10, odds: MISSING.SEEK_ODDS, known: true, dreadShare: 0 }] } as Partial<MapConfig>);

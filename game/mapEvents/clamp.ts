@@ -7,6 +7,8 @@ export const ZONE_MORE_MAX = 31;
 import type { Family, Field } from './registry';
 import { cutName } from '../project/hubNaming';
 import { SMALL_FIX } from '../smallFixSwitch';
+import { bossFamilyWord, bossKindWord, cleanBossPlay, cleanBossReturn, PLAYERS_FASTER_MAX } from '../bossPlayWords';
+import { BECOME_DREADS, cleanDreadPlay } from '../dreadForgeWords';
 
 const LIST_MAX = 4096;
 const ROWS_MAX = 2048;
@@ -17,6 +19,17 @@ const ID_MAX = 0x3fffffff;
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function finiteInt(v: unknown): number | null { return typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : null; }
 
+function cleanCard(c: Record<string, unknown>): Record<string, unknown> {
+  if (c.boss === undefined) return c;
+  const b = isObj(c.boss) ? c.boss : {}, f = bossFamilyWord(b.category), out: Record<string, unknown> = { ...c };
+  if (f === undefined) { delete out.boss; return out; }
+  const n: Record<string, unknown> = { category: f };
+  if (f === 'elites' && b.kind !== undefined) n.kind = bossKindWord(f, b.kind);
+  for (const k of ['tier', 'power']) if (b[k] !== undefined) { const v = cleanNum(b[k], { min: 0 }); if (v !== undefined) n[k] = v; }
+  if (b.everyType === true) n.everyType = true;
+  out.boss = n;
+  return out;
+}
 function cleanNum(v: unknown, fd?: { min?: number; max?: number }): unknown {
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) return undefined;
@@ -39,6 +52,7 @@ function cleanNum(v: unknown, fd?: { min?: number; max?: number }): unknown {
 function cleanField(fd: Field, v: unknown, depth: number, walkRows: (rows: unknown, family: Family, depth: number) => Row[]): unknown {
   switch (fd.t) {
     case 'num': return cleanNum(v, fd);
+    case 'cards': return Array.isArray(v) && v.some(c => isObj(c) && c.boss !== undefined) ? v.map(c => (isObj(c) ? cleanCard(c) : c)) : v;
     case 'int': { const n = finiteInt(v); return n === null ? undefined : Math.max(fd.min, Math.min(fd.max, n)); }
     case 'bool': return typeof v === 'boolean' ? v : undefined;
     case 'enum': return typeof v === 'string' ? v : undefined;
@@ -48,6 +62,7 @@ function cleanField(fd: Field, v: unknown, depth: number, walkRows: (rows: unkno
     case 'walls': return Array.isArray(v) ? v.filter((t, i, l) => typeof t === 'number' && Number.isInteger(t) && t >= 0 && t < 19 && l.indexOf(t) === i) : undefined;
     case 'steps': return Array.isArray(v) ? walkRows(v, 'step', depth + 1) : undefined;
     case 'conds': return Array.isArray(v) ? walkRows(v, 'cond', depth + 1) : undefined;
+    case 'json': return fd.lines === undefined ? v : Array.isArray(v) ? v.filter((w): w is string => typeof w === 'string').slice(0, fd.lines.n).map(w => cutName(w, fd.lines!.len)) : undefined;
     default: return v;
   }
 }
@@ -149,7 +164,7 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
     if (!isObj(t.place)) t.place = { how: 'random', onFull: 'wait' };
     if (!isObj(t.side)) t.side = { team: 'againstPlayer' };
     if (t.stream === undefined) t.stream = 0;
-    const cleanGroups = (gs: unknown) => (namedList(gs, g => { if (!Array.isArray(g.cards)) g.cards = []; g.cards = (g.cards as unknown[]).filter(isObj).slice(0, 256); if (g.at !== 'plan' && !Array.isArray(g.at)) g.at = 'plan'; if (cleanNum(g.count) === undefined) g.count = 0; }) ?? []);
+    const cleanGroups = (gs: unknown) => (namedList(gs, g => { if (!Array.isArray(g.cards)) g.cards = []; g.cards = (g.cards as unknown[]).filter(isObj).slice(0, 256).map(cleanCard); if (g.at !== 'plan' && !Array.isArray(g.at)) g.at = 'plan'; if (cleanNum(g.count) === undefined) g.count = 0; }) ?? []);
     t.groups = cleanGroups(t.groups);
     if (t.specials !== undefined) t.specials = namedList(t.specials, s => { s.groups = cleanGroups(s.groups); if (typeof s.weight !== 'number' || !Number.isFinite(s.weight)) s.weight = 0; }) ?? [];
     if (t.overrides !== undefined) t.overrides = Array.isArray(t.overrides) ? (t.overrides as unknown[]).filter(isObj).slice(0, 1024).map(o => ({ ...o, groups: cleanGroups(o.groups) })) : [];
@@ -179,6 +194,22 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
         return o;
       });
     }
+  }
+  if (isObj(raw.match) && (raw.match as Record<string, unknown>).bossPlay !== undefined) {
+    const mr = raw.match as Record<string, unknown>, c = cleanBossPlay(mr.bossPlay);
+    if (c) mr.bossPlay = c; else delete mr.bossPlay;
+  }
+  if (isObj(raw.match) && (raw.match as Record<string, unknown>).playersFaster !== undefined) {
+    const mr = raw.match as Record<string, unknown>, n = mr.playersFaster;
+    if (typeof n === 'number' && Number.isFinite(n) && Math.round(n) >= 1) mr.playersFaster = Math.min(PLAYERS_FASTER_MAX, Math.round(n)); else delete mr.playersFaster;
+  }
+  if (isObj(raw.match)) {
+    const mr = raw.match as Record<string, unknown>;
+    for (const k of ['newEachVisit', 'samePortalBots', 'noLuckWish']) if (mr[k] !== undefined && mr[k] !== true) delete mr[k];
+    if (mr.bossReturn !== undefined) { const c = cleanBossReturn(mr.bossReturn); if (c) mr.bossReturn = c; else delete mr.bossReturn; }
+    if (mr.respawnLeadsTo !== undefined && !(typeof mr.respawnLeadsTo === 'string' && mr.respawnLeadsTo.length > 0 && mr.respawnLeadsTo.length <= 64)) delete mr.respawnLeadsTo;
+    if (mr.becomeBoss !== undefined && mr.becomeBoss !== BECOME_DREADS && bossFamilyWord(mr.becomeBoss) === undefined) delete mr.becomeBoss;
+    if (mr.dreadPlay !== undefined) { const c = cleanDreadPlay(mr.dreadPlay); if (c) mr.dreadPlay = c; else delete mr.dreadPlay; }
   }
   repairNextId(d, zones);
   return d;

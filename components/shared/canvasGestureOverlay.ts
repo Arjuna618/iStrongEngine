@@ -17,6 +17,7 @@ const _noDash: number[] = [];
 export function drawCanvasGesture(ctx: CanvasRenderingContext2D, logic: GameLogic, width: number, height: number, dark: boolean): void {
   if (logic.state.isTestMode || (!logic.ceActive() && !logic.ceSubActive())) return;
   drawShapeEdit(ctx, logic, width, height, dark);
+  drawAimArrow(ctx, logic, width, height, dark);
   if (logic.showHitAreas) drawHitAreas(ctx, logic, width, height, dark);
   const b = logic.ceBox();
   const ce = logic.ce;
@@ -78,6 +79,29 @@ export function drawCanvasGesture(ctx: CanvasRenderingContext2D, logic: GameLogi
     const visibleRight = width - 320 * dpr * logic.chromeScale, visibleLeft = 64 * dpr * logic.chromeScale;
     drawCanvasTooltip(ctx, ce.label, logic.mouseX, logic.mouseY - 18 * dpr, visibleRight, logic.chromeScale, dark, visibleLeft);
   }
+}
+
+function drawAimArrow(ctx: CanvasRenderingContext2D, logic: GameLogic, width: number, height: number, dark: boolean): void {
+  const o = logic.aimArrowNow();
+  if (!o.ok) return;
+  const dpr = logic.dpr || 1, z = logic.zoom, c = Math.cos(o.a), s = Math.sin(o.a), ink = mapEditorInk(dark);
+  const ox = width / 2 + (logic.tankPos.x - logic.cameraX) * z, oy = height / 2 + (logic.tankPos.y - logic.cameraY) * z;
+  const tip = o.r1 + 13 * dpr, back = o.r1 - 10 * dpr, notch = o.r1 - 4 * dpr, hw = 8 * dpr;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = Math.max(1, 1.5 * dpr);
+  ctx.globalAlpha = 0.55;
+  ctx.beginPath(); ctx.moveTo(ox + c * o.r0, oy + s * o.r0); ctx.lineTo(ox + c * notch, oy + s * notch); ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = logic.aimArrowOver() ? ink : dark ? PAPER_DARK : PAPER_LIGHT;
+  ctx.beginPath();
+  ctx.moveTo(ox + c * tip, oy + s * tip);
+  ctx.lineTo(ox + c * back - s * hw, oy + s * back + c * hw);
+  ctx.lineTo(ox + c * notch, oy + s * notch);
+  ctx.lineTo(ox + c * back + s * hw, oy + s * back - c * hw);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
 }
 
 const _sf = { frameA: 0, frameS: 1, frameX: 0, frameY: 0 };
@@ -250,6 +274,7 @@ let _cx = NaN, _cy = NaN, _cz = NaN, _cT: string | null = null, _cS: string | nu
 let _cbx = NaN, _cby = NaN, _cba = NaN, _cbw = NaN, _cbh = NaN;
 export function canvasGestureCursor(logic: GameLogic): string {
   const sub = logic.ceSubActive();
+  if (!logic.state.isTestMode && logic.aimArrowOver() && (logic.ce.phase !== 0 || logic.ceHandleAt() < 0)) return 'var(--cur-rotate)';
   if (logic.state.isTestMode || (!sub && (!logic.ceActive() || logic.cePlacing()))) return '';
   if (logic.pen.on) return 'var(--cur-crosshair)';
   if (logic.ce.phase === 2) return logic.ce.mode === 'move' ? 'var(--cur-grabbing)' : _cWas !== '' && _cWas !== 'var(--cur-move)' ? _cWas : 'var(--cur-crosshair)';

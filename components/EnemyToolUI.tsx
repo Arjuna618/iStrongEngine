@@ -13,6 +13,7 @@ const ENEMY_ROW_H = 86;
 const ENEMY_ROWS = 6;
 import { useToast } from './ui/Toast';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import { ISTRONG_EVO_BOTS } from '../game/gameModeRegistry';
 import { pickWordOf } from '../game/tankByName';
 import { sameProjectUndo } from './shared/sameProjectUndo';
 import { LibraryItem, EnemyConfig, TEAM_COLORS_LIGHT, TEAM_COLORS_DARK, TEAM_NAMES, TeamEnemyConfig, TeamBotKey, isFfaStyleMode, MAX_ARENA_TANKS, kindMode } from '../types';
@@ -55,7 +56,7 @@ const TeamBotsSection: React.FC<{ logic: GameLogic }> = ({ logic }) => {
   const isFFA = isFfaStyleMode(kindMode(gm));
   const rows: { key: keyof TeamEnemyConfig; label: string; color: string; max: number }[] = [];
   if (isFFA) {
-    rows.push({ key: 'ffa', label: 'FFA Bots', color: 'var(--accent)', max: Math.min(60, MAX_ARENA_TANKS) });
+    rows.push({ key: 'ffa', label: 'FFA Bots', color: 'var(--accent)', max: Math.max(Math.min(60, MAX_ARENA_TANKS), SMALL_FIX.G1529 !== 0 && gm.maxTanksAlive !== undefined && (gm.maxTanksAlive === ISTRONG_EVO_BOTS.room || (gm.world === 'istrong-evolution' && gm.maxTanksAlive > ISTRONG_EVO_BOTS.room)) ? Math.min(ISTRONG_EVO_BOTS.max, ISTRONG_EVO_BOTS.def + gm.maxTanksAlive - ISTRONG_EVO_BOTS.room) : 0) });
   } else {
     for (let i = 0; i < gm.teams; i++) {
       const teamKey = `team${i + 1}` as keyof TeamEnemyConfig;

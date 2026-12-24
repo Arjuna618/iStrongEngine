@@ -1,5 +1,6 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FOLD_MS, FOLD_FADE_MS } from './Collapse';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { EASE, motionOff, isMoving, takeOver as takeOverProp, scrollGlide, stopScrollGlide, nearestScrollTop } from './presence';
 import { holdsMeasure, layoutWait, type LayoutWait } from './outOfLayout';
 
@@ -165,7 +166,8 @@ export const VirtualList: React.FC<VirtualListProps> = ({ count, rowHeight, maxH
         const from = takeOver(frame, 'height') ?? before.frameH;
         const to = isEmpty ? (emptyEl ? emptyEl.offsetHeight : 0) : natural;
         if (Math.abs(from - to) > 0.5) {
-          frame.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }],
+          const cut = SMALL_FIX.R1263 !== 0 ? 'visible clip' : 'hidden';
+          frame.animate([{ height: `${from}px`, overflow: cut }, { height: `${to}px`, overflow: cut }],
             { duration: FOLD_MS, delay: delayMove, easing: EASE, fill: 'backwards' });
           moved = true;
         }

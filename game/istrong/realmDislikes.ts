@@ -10,7 +10,7 @@ export interface RealmDislikes {
 export const REALM_DISLIKES: RealmDislikes = {
   names: [],
   baseNames: [],
-  donors: [],
+  donors: ['cassowary'],
   steps: [],
   pairs: [],
   roundSegs: [],

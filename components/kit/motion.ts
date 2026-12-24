@@ -1,5 +1,5 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { whenFoldsSettle, glide as glideProp, takeOver, isMoving, motionOff, noteMotion } from './presence';
+import { whenFoldsSettle, cutWhile, cutDone, glide as glideProp, takeOver, isMoving, motionOff, noteMotion } from './presence';
 import { uiThemeId } from '../../utils/uiTheme';
 import { getVisualScale } from '../../utils/zoomCompensation';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
@@ -282,14 +282,14 @@ export function useGlideSize(ref: { readonly current: HTMLElement | null }, key:
     }
     const settle = () => {
       if (isMoving(el, 'height') || isMoving(el, 'width')) return;
-      el.style.overflow = '';
+      cutDone(el);
       lastH.current = el.offsetHeight; lastW.current = el.offsetWidth;
     };
     for (const ax of axes) {
       const f = from[ax];
       const to = ax === 'height' ? el.offsetHeight : el.offsetWidth;
       if (f == null || !Number.isFinite(f) || Math.abs(to - f) < 1) continue;
-      el.style.overflow = 'hidden';
+      cutWhile(el, true, width);
       glideProp(el, ax, `${to}px`, GLIDE_MS, { from: `${f}px`, done: () => { el.style[ax] = ''; settle(); } });
     }
   });  return capture;

@@ -6,6 +6,7 @@ import { HelpTooltip } from './shared/HelpTooltip';
 import { Group, SliderRow as KitSliderRow, ToggleRow, SelectRow, Button } from './kit/kit';
 import { Reveal } from './kit/Collapse';
 import { FarmableShapesWindow } from './FarmableShapesWindow';
+import { FOOD_CAP_MAX } from '../game/spawnPlan';
 
 interface Props {
   logic: GameLogic;
@@ -128,7 +129,7 @@ export const SandboxSettingsSection: React.FC<Props> = ({ logic, onUpdate }) => 
         />
         <SliderRow
           label="Food Cap" value={cfg.foodCap}
-          onChange={v => updateSpawnCfg({ foodCap: Math.round(v) })} min={0} max={300}
+          onChange={v => updateSpawnCfg({ foodCap: Math.round(v) })} min={0} max={FOOD_CAP_MAX}
           leftLabel="None" rightLabel="Chaos"
           tooltip="Maximum shapes on the map at once."
         />
@@ -146,7 +147,7 @@ export const SandboxSettingsSection: React.FC<Props> = ({ logic, onUpdate }) => 
         <Button block icon={<Shapes size={16} />} onClick={() => setShapesOpen(true)}>Open Farmable Shapes</Button>
       </Group>
       {shapesOpen && (
-        <FarmableShapesWindow cfg={cfg} updateSpawnCfg={updateSpawnCfg} areaName={activeAreaName} onClose={() => setShapesOpen(false)} />
+        <FarmableShapesWindow cfg={cfg} updateSpawnCfg={updateSpawnCfg} areaName={activeAreaName} rareXp={logic.state.gameModeConfig.rareXpRate} onClose={() => setShapesOpen(false)} />
       )}
 
       <Group title="Global Spawn Settings" level={3} collapsible defaultOpen={false}>

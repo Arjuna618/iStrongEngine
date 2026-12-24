@@ -17,6 +17,7 @@ G.performance = {
 };
 if (typeof seed.oldFix === 'string' && seed.oldFix !== '') G.__ISTRONG_OLD_FIX = seed.oldFix;
 G.__istrongMatchWorker = true;
+G.__istrongOwnAddress = String(G.location?.href ?? '');
 try {
   const search = typeof seed.search === 'string' ? seed.search : '';
   const href = 'http://worker.local/' + search;

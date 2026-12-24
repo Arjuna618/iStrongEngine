@@ -2,6 +2,9 @@ import type { MapEventsDoc, ZoneLike } from '../doc';
 import { buildSiegeWorld, SIEGE_MAPS } from './siege';
 import { buildHalloweenWorld } from './halloween';
 import { buildColosseumWorld } from './colosseum';
+import { buildAsgardForgeWorld, buildAsgardWorld, buildDreadForgeWorld } from './asgard';
+import { ASGARD_PRESET, forgeRegionOf } from '../../asgardWords';
+import { DREAD_FORGE_NAME, DREAD_FORGE_PRESET } from '../../dreadForgeWords';
 import type { SiegeMapId } from './siege';
 import { shippedOverlayWorld } from './overlays';
 import { SMALL_FIX } from '../../smallFixSwitch';
@@ -21,6 +24,10 @@ export function buildPresetWorld(preset: string | undefined, mode?: { world?: st
   if (!preset) return null;
   if (preset === 'halloween') return buildHalloweenWorld() as unknown as PresetWorld;
   if (preset === 'colosseum') return buildColosseumWorld() as unknown as PresetWorld;
+  if (preset === ASGARD_PRESET) return buildAsgardWorld() as unknown as PresetWorld;
+  const forge = forgeRegionOf(preset);
+  if (forge) return buildAsgardForgeWorld(forge) as unknown as PresetWorld;
+  if (preset === DREAD_FORGE_PRESET && SMALL_FIX.R1331 !== 0) return buildDreadForgeWorld() as unknown as PresetWorld;
   const siege = siegeMapOf(preset);
   if (siege) return buildSiegeWorld(siege);
   if (SMALL_FIX.G732 !== 0 && mode && mode.world) {
@@ -48,6 +55,17 @@ export function presetTitle(preset: string | undefined): string | undefined {
   if (!preset) return undefined;
   if (preset === 'halloween') return 'Halloween';
   if (preset === 'colosseum') return 'Colosseum';
+  if (preset === ASGARD_PRESET) return 'Asgard';
+  const forge = forgeRegionOf(preset);
+  if (forge) return forge.forge;
+  if (preset === DREAD_FORGE_PRESET) return DREAD_FORGE_NAME;
   const siege = siegeMapOf(preset);
   return siege ? `Siege ${SIEGE_MAPS[siege].title}` : undefined;
+}
+export function presetWholeName(preset: string | undefined): string {
+  if (SMALL_FIX.R1264J === 0 || !preset) return '';
+  if (preset === ASGARD_PRESET) return 'iStrong Asgard';
+  if (preset === DREAD_FORGE_PRESET) return DREAD_FORGE_NAME;
+  const forge = forgeRegionOf(preset);
+  return forge ? forge.forge : '';
 }

@@ -2,12 +2,13 @@ import { MISSING_MODES } from '../missingModesSwitch';
 import { Sfc32, hash32, runNum, NumStore, emitNum } from './num';
 import { polyHas, polyAlong, polyAx, polyAy } from '../areaShape';
 import type { NumCtx } from './num';
-import { AREA_BEHAVIOR_WORDS, KINDS, NEXT, WAIT, END, OP_END, OP_JUMP, OP_IF, OP_PICK, OP_REPEAT_INIT, OP_REPEAT_TEST, OP_FOREACH, OP_FORK, OP_WAITUNTIL, OP_CALL, OP_PLAY, OP_CLIST } from './registry';
+import { AREA_BEHAVIOR_WORDS, SAY_CHOICES, WISH_WORDS, KINDS, NEXT, WAIT, END, OP_END, OP_JUMP, OP_IF, OP_PICK, OP_REPEAT_INIT, OP_REPEAT_TEST, OP_FOREACH, OP_FORK, OP_WAITUNTIL, OP_CALL, OP_PLAY, OP_CLIST } from './registry';
 import type { Program, CPlan, CCard, CGroup, CPlace, CSeq, CSpawner, CStay } from './compile';
 import { refStride } from './compile';
 import type { MapEventsHost, MevBody, SpawnReq } from './host';
 import { CAUSE_AREA, CAUSE_BECOME, CAUSE_HIT, CAUSE_OTHER, CAUSE_RULE, CAUSE_SELF, ORDER_STAND } from './host';
-import { rollWave, waveTestHolds, breakSeconds, PURPOSE_CARD, PURPOSE_PLACE } from './waves';
+import { rollWave, waveTestHolds, breakSeconds, cardNum, PURPOSE_CARD, PURPOSE_PLACE } from './waves';
+import type { BossAsk } from '../istrong/bossWave';
 import type { RollCtx } from './waves';
 import type { SideSpec, SpawnCard } from './doc';
 import { compileTouch } from './thingBody';
@@ -16,6 +17,7 @@ import { SMALL_FIX } from '../smallFixSwitch';
 import { COLOR_FX, colorFxOf } from '../../utils/colorFx';
 import { statKOf, STAT_SHARES } from '../statShares';
 import { TEAM_COLOUR } from '../teamColourSwitch';
+const fileWordOf = (w: string): string => (SMALL_FIX.R1258 !== 0 && w.startsWith('is-') ? w.slice(3) : w);
 
 const CHAIN_MAX = 16, SIG_PER_STEP = 512, OPS_PER_STEP = 8192, RUNS_MAX = 2048, FLIPS_MAX = 20, STALL_MS = 10000;
 const HUD_LIVE_MS = 250;
@@ -38,6 +40,10 @@ const PH_IDLE = 0, PH_DELAY = 1, PH_RUNNING = 2, PH_BREAK = 3, PH_DONE = 4, PH_S
 const OWN_PLAN = 1, OWN_TIMER = 2, OWN_SPAWNER = 3, OWN_STATUS = 4, OWN_SLOT = 5, OWN_TYPE = 6, OWN_SPAWN_PLACE = 7, OWN_ORDER = 8;
 
 const BIRTH_OK = 0, BIRTH_WAIT = 1, BIRTH_GONE = 2;
+const BIRTH_MAKING = 3;
+const BOSS_SHARE_TIERS = 2;
+const bossShareOf = (n: number): number => 1 / Math.sqrt(n * (n + 1) / 2);
+const BOSS_AHEAD_MS = 500;
 const GONE_PER_PUMP = 1024;
 
 const enum HowChange { Become = 0, Morph = 1 }
@@ -63,9 +69,10 @@ class Stream {
   run = 0;
   srcRule = -1; srcIp = -1;
   spread = 0; spreadN = 0; spreadA0 = 0;
+  all = 1; unit = 0; zi = 0; bossCard: CCard | null = null; bossId = ''; bossAsk: BossAsk | null = null; bossSeq = -1;
 }
 
-interface StatusRow { status: number; body: MevBody; id: string; until: number; row: number; aUntil: number; oUntil: number; }
+interface StatusRow { status: number; body: MevBody; id: string; until: number; row: number; aUntil: number; oUntil: number; w: (Record<string, unknown> | null)[] | null; }
 interface StayClock { stay: number; body: MevBody; id: string; ms: number; fired: boolean; repeats: number; inside: boolean; }
 interface QueuedStart { rule: number; subject: MevBody | null; subjectId: string; other: MevBody | null; otherId: string; otherSide: string; x: number; y: number; depth: number; wave: number; num: number; key: number; row: number;
   parent?: number; parentGen?: number; args?: number[] | null; skip?: number; scene?: Scene | null;
@@ -76,6 +83,10 @@ export const LOG_RING = 2048;
 export const LOG_FIRED = 1, LOG_REFUSED = 2, LOG_RAN = 3, LOG_GUARD = 4, LOG_COND_FAILED = 5, LOG_WAVE = 6, LOG_BIRTH = 7, LOG_DEATH = 8, LOG_STEP = 9;
 
 function _unLink(s: string): string { return s.indexOf('\uE000') < 0 && s.indexOf('\uE001') < 0 ? s : s.replace(/\uE000/g, '{').replace(/\uE001/g, '}'); }
+
+const plainWords = (s: string): string => ` ${s.toLowerCase().replace(/['\u2019]/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()} `;
+const SAY_WAIT_MAX = 10;
+const CROWD: ReadonlySet<string> = new Set(['allTanks', 'inArea', 'team', 'colour', 'mates', 'foes']);
 
 export class MapEventsVM implements NumCtx {
   wave = 0; seconds = 0; tier = 1;
@@ -221,6 +232,7 @@ export class MapEventsVM implements NumCtx {
     this.hudTimerSec = new Int32Array(this.hudTimers.length).fill(-1);
     this.hudTimerText = this.hudTimers.map(() => '');
     this.clockNext = new Float64Array(p.clocks.length).fill(Infinity); this.clockLeft = new Float64Array(p.clocks.length);
+    for (const g of p.groups) if (g.plan >= 0 && p.cardLists[g.cards].some(c => c.boss !== null) && !this.bossPlans.includes(g.plan)) this.bossPlans.push(g.plan);
     const np = p.plans.length;
     this.pPhase = new Uint8Array(np); this.pWave = new Int32Array(np); this.pNextAt = new Float64Array(np); this.pLive = new Int32Array(np); this.pToBorn = new Int32Array(np); this.pStreams = new Int32Array(np); this.pHadHolder = new Uint8Array(np); this.pAllBorn = new Uint8Array(np); this.pPausedAt = new Float64Array(np).fill(-1); this.pWaveAt = new Float64Array(np); this.pSpecial = new Array(np).fill(''); this.pNoStream = new Uint8Array(np); this.pSpecialPast = new Array(np * SPECIAL_PAST).fill(''); this.pSpecialPastWave = new Int32Array(np * SPECIAL_PAST).fill(-1); this.pSpecialPastN = new Int32Array(np); this.pStallFor = new Float64Array(np); this.pPick = new Int32Array(np); this.pRun = new Int32Array(np);
     this.pTotal = new Int32Array(np); this.pEmptyNoted = new Uint8Array(np);
@@ -267,8 +279,8 @@ export class MapEventsVM implements NumCtx {
 
   private blankReq(): SpawnReq {
     return { typeIdx: -1, formIdx: 0, tank: '', x: 0, y: 0, angle: 0, team: '', camp: 'none', bossTier: false, colourUse: 'file', colourSlot: 0, size: 0, sizeFactor: 1, name: '', showName: null,
-      stands: false, canDie: true, seenByBots: true, onLeaderboard: true, onMinimap: true, minimapAll: false, countsAsKill: true, inWalls: false, score: 0, worthNothing: false, killLine: '', brain: 'full', orderIdx: -1, sight: 0,
-      birthLook: 'none', crashersIgnore: false, canBeHealed: true, contact: 'tank', pushable: null, solid: null, health: 0, level: 0, skills: null, statK: null, classWord: '', graceMs: 0, refill: 'none', placed: false, home: -1, areaIdx: -1, shape: null, touch: null, fromWave: false, noGrowth: false, extraTags: null };
+      stands: false, canDie: true, seenByBots: true, onLeaderboard: true, onMinimap: true, minimapAll: false, countsAsKill: true, inWalls: false, neverFlees: false, presses: false, score: 0, worthNothing: false, killLine: '', brain: 'full', orderIdx: -1, sight: 0,
+      birthLook: 'none', crashersIgnore: false, aiOff: false, canBeHealed: true, contact: 'tank', pushable: null, solid: null, health: 0, level: 0, skills: null, statK: null, classWord: '', graceMs: 0, refill: 'none', placed: false, home: -1, areaIdx: -1, shape: null, touch: null, fromWave: false, noGrowth: false, extraTags: null };
   }
 
   readRef(id: number): number {
@@ -582,7 +594,7 @@ export class MapEventsVM implements NumCtx {
     if (!b) return c.tanks.length === 0 && c.teams.length === 0 && c.colours.length === 0 && c.boss < 0 && c.player < 0;
     if (c.player >= 0 && ((this.host.isPlayer(b) || (c.viewer === 1 && this.host.isViewer !== undefined && this.host.isViewer(b))) ? 1 : 0) !== c.player) return false;
     if (c.boss >= 0 && (this.host.isBoss(b) ? 1 : 0) !== c.boss) return false;
-    if (c.tanks.length > 0 && !c.tanks.includes(this.host.tankWordOf(b))) return false;
+    if (c.tanks.length > 0) { const w = this.host.tankWordOf(b); if (!c.tanks.includes(w) && !c.tanks.includes(fileWordOf(w))) return false; }
     if (c.teams.length > 0 && !c.teams.includes(this.host.sideOf(b))) return false;
     if (c.colours.length > 0 && !(TEAM_COLOUR.ON !== 0 && this.host.wearsColour !== undefined && this.host.wearsColour(b, c.colours, c.colours.length))) return false;
     return true;
@@ -1146,6 +1158,17 @@ export class MapEventsVM implements NumCtx {
     if (this.tn === 0) return false;
     return this.host.isDark(this.host.posX(this.t[0]), this.host.posY(this.t[0]));
   }
+  friendIsTest(f: number, ip: number): boolean {
+    this.eachFactTarget(f, this.code[ip + 1]);
+    return this.tn > 0 && this.host.isPal !== undefined && this.host.isPal(this.t[0]);
+  }
+  hurtLatelyTest(f: number, ip: number): boolean {
+    const s = this.numOf(f, this.code[ip + 2]);
+    if (this.host.hurtWithin === undefined || !Number.isFinite(s)) return false;
+    if (SMALL_FIX.R1306B !== 0) this.eachFactTarget(f, this.code[ip + 1]); else this.eachTarget(f, this.code[ip + 1]);
+    for (let i = 0; i < this.tn; i++) if (this.host.hurtWithin(this.t[i], s * 1000)) return true;
+    return false;
+  }
   timerRunning(t: number): boolean { return t >= 0 && this.tState[t] === 1; }
   behaviorIsOn(b: number): boolean { return b >= 0 && this.behaviorOn[b] === 1; }
 
@@ -1233,10 +1256,11 @@ export class MapEventsVM implements NumCtx {
         return;
       }
       case 'tank': {
+        if (word === '') return;
         const b = host.playerBody();
-        if (b && host.tankWordOf(b) === word) this.add(b, b.id);
+        if (b && (host.tankWordOf(b) === word || fileWordOf(host.tankWordOf(b)) === word)) this.add(b, b.id);
         const list = host.tanks();
-        for (let i = 0; i < list.length; i++) { const e = list[i]; if (host.isLive(e, e.id) && host.tankWordOf(e) === word) this.add(e, e.id); }
+        for (let i = 0; i < list.length; i++) { const e = list[i]; if (host.isLive(e, e.id) && (host.tankWordOf(e) === word || fileWordOf(host.tankWordOf(e)) === word)) this.add(e, e.id); }
         return;
       }
       case 'colour': {
@@ -1255,6 +1279,23 @@ export class MapEventsVM implements NumCtx {
         if (b && host.sideOf(b) === word) this.add(b, b.id);
         const list = host.tanks();
         for (let i = 0; i < list.length; i++) { const e = list[i]; if (host.isLive(e, e.id) && host.sideOf(e) === word) this.add(e, e.id); }
+        return;
+      }
+      case 'mates':
+      case 'foes': {
+        const of = this.subjectNow(f), want = w === 'mates' ? 1 : 2;
+        if (host.rel === undefined || (of === null && this.fSubject[f] !== null)) return;
+        const b = host.playerBody();
+        if (b && host.rel(of, b) === want) this.add(b, b.id);
+        const list = host.tanks();
+        for (let i = 0; i < list.length; i++) { const e = list[i]; if (host.isLive(e, e.id) && host.rel(of, e) === want) this.add(e, e.id); }
+        return;
+      }
+      case 'sideLeader': {
+        const of = word === '' ? this.subjectNow(f) : null;
+        if (host.sideLeader === undefined || (word === '' && of === null && this.fSubject[f] !== null)) return;
+        const b = host.sideLeader(word, of);
+        if (b) this.add(b, b.id);
         return;
       }
       case 'pick': {
@@ -1282,26 +1323,22 @@ export class MapEventsVM implements NumCtx {
   }
   private selectN(f: number, n: number, how: string): void {
     if (n >= this.tn) return;
-    if (how === 'random') {
-      const rng = this.ruleRng[this.fRule[f]];
-      for (let i = 0; i < n; i++) {
-        const j = i + Math.floor(rng.next() * (this.tn - i));
-        const a = this.t[i], id = this.tId[i];
-        this.t[i] = this.t[j]; this.tId[i] = this.tId[j]; this.t[j] = a; this.tId[j] = id;
-      }
-    } else {
-      for (let i = 0; i < n; i++) {
-        let best = i, bestV = Infinity;
-        for (let j = i; j < this.tn; j++) {
-          const b = this.t[j];
-          const v = how === 'nearest' ? Math.hypot(this.host.posX(b) - this.fX[f], this.host.posY(b) - this.fY[f]) : this.host.healthShare(b);
-          if (v < bestV) { bestV = v; best = j; }
-        }
-        const a = this.t[i], id = this.tId[i];
-        this.t[i] = this.t[best]; this.tId[i] = this.tId[best]; this.t[best] = a; this.tId[best] = id;
+    for (let i = 0; i < n; i++) this.bringNext(f, i, how);
+    this.tn = n;
+  }
+  private bringNext(f: number, i: number, how: string): void {
+    let best = i;
+    if (how === 'random') best = i + Math.floor(this.ruleRng[this.fRule[f]].next() * (this.tn - i));
+    else {
+      let bestV = Infinity;
+      for (let j = i; j < this.tn; j++) {
+        const b = this.t[j];
+        const v = how === 'nearest' ? Math.hypot(this.host.posX(b) - this.fX[f], this.host.posY(b) - this.fY[f]) : this.host.healthShare(b);
+        if (v < bestV) { bestV = v; best = j; }
       }
     }
-    this.tn = n;
+    const a = this.t[i], id = this.tId[i];
+    this.t[i] = this.t[best]; this.tId[i] = this.tId[best]; this.t[best] = a; this.tId[best] = id;
   }
 
   private chipWords(f: number, w: string, all: string): string {
@@ -1364,6 +1401,11 @@ export class MapEventsVM implements NumCtx {
     if (row < 0 || row >= this.bN || this.bId[row] !== b.id) return '';
     if (this.bType[row] < 0) return '';
     return this.p.types[this.bType[row]].def.classWord || this.p.forms[this.bForm[row]].def.shownName || '';
+  }
+  talksOf(row: number, b: MevBody): string {
+    if (row < 0 || row >= this.bN || this.bId[row] !== b.id || this.bType[row] < 0) return '';
+    const w = this.p.types[this.bType[row]].def.talks;
+    return typeof w === 'string' ? w : '';
   }
   ownNameOf(row: number, b: MevBody): string {
     return row >= 0 && row < this.bN && this.bId[row] === b.id ? this.bName[row] : '';
@@ -1578,15 +1620,17 @@ export class MapEventsVM implements NumCtx {
     r.onLeaderboard = def.onLeaderboard !== undefined ? def.onLeaderboard : spawned;
     r.onMinimap = def.onMinimap !== false;
     r.minimapAll = def.minimapAll === true; r.countsAsKill = def.countsAsKill !== false; r.inWalls = def.inWalls === true;
+    r.neverFlees = def.neverFlees === true;
+    r.presses = def.presses === true;
     r.score = typeof form.def.score === 'number' ? form.def.score : typeof def.score === 'number' ? def.score : 0; r.worthNothing = def.worth === 'none';
     r.killLine = form.def.killLine ?? def.killLine ?? '';
     r.brain = def.brain === 'guard' ? 'none' : def.brain ?? 'full';
     if (SMALL_FIX.R900 !== 0) { r.orderIdx = form.orderIdx; r.sight = typeof def.sight === 'number' ? def.sight : 0; }
     r.birthLook = def.birthLook === 'food' ? 'food' : 'none'; r.crashersIgnore = def.crashersIgnore === true; r.canBeHealed = def.canBeHealed !== false; r.contact = def.contact === 'shape' ? 'shape' : 'tank';
     r.pushable = typeof def.pushable === 'boolean' ? def.pushable : null; r.solid = typeof def.solid === 'boolean' ? def.solid : null;
+    r.aiOff = SMALL_FIX.R1333 !== 0 && def.aiOff === true;
     if (SMALL_FIX.R979 !== 0) { r.health = typeof def.health === 'number' ? def.health : 0; r.level = typeof def.level === 'number' ? def.level : 0; r.skills = def.skills ?? null; r.classWord = def.classWord ?? ''; }
-    r.statK = statKOf(def.stats);
-    if (STAT_SHARES.EVERY_WAY !== 0 && (def.stats === undefined || def.stats === null)) r.statK = undefined;
+    r.statK = this.strengthOfType(def);
     r.shape = def.shape ?? null; r.touch = this.typeTouch[type] ?? null;
     r.graceMs = 0; r.refill = 'none'; r.placed = false; r.home = -1; r.areaIdx = -1;
     r.fromWave = false; r.noGrowth = false;
@@ -2014,6 +2058,7 @@ export class MapEventsVM implements NumCtx {
         const tank = this.p.tanks[tankIdx];
         this.req = this.blankReq();
         const r = this.req;
+        if (SMALL_FIX.C136 !== 0) r.statK = undefined;
         r.tank = tank; r.team = teamWord || side; r.x = x; r.y = y; r.graceMs = Number.isFinite(grace) && grace > 0 ? grace * 1000 : 0;
         if (row >= 0 && this.bGrow[row] !== 0) { r.fromWave = true; r.noGrowth = this.bGrow[row] === 2; }
         if (SMALL_FIX.GH373 && !(row >= 0 && this.bSlot[row] >= 0 && this.p.slots[this.bSlot[row]].placed) && !this.host.spotFree(r.x, r.y, r, 0, 0, false, b)) { this.guard(`Become: "${tank}" cannot stand here: this spot would hurt it. It stays as it is.`, this.fRule[f]); continue; }
@@ -2047,9 +2092,13 @@ export class MapEventsVM implements NumCtx {
     }
     return NEXT;
   }
+  private strengthOfType(def: { stats?: Parameters<typeof statKOf>[0] | null }): SpawnReq['statK'] {
+    return STAT_SHARES.EVERY_WAY !== 0 && (def.stats === undefined || def.stats === null) ? undefined : statKOf(def.stats ?? undefined);
+  }
   private morphBare(b: MevBody, row: number, tank: string, refill: 'none' | 'shield' | 'all'): void {
     this.req = this.blankReq();
     const r = this.req;
+    if (SMALL_FIX.C136 !== 0) r.statK = row >= 0 && this.bType[row] >= 0 ? this.strengthOfType(this.p.types[this.bType[row]].def) : undefined;
     r.tank = tank; r.refill = refill; r.x = this.host.posX(b); r.y = this.host.posY(b);
     r.team = this.host.sideOf(b);
     if (SMALL_FIX.G897 !== 0 && row >= 0 && this.bType[row] >= 0) {
@@ -2069,8 +2118,20 @@ export class MapEventsVM implements NumCtx {
   }
 
   opSetTeam(f: number, ip: number): number {
-    const w = this.code[ip + 2] >= 0 ? this.p.words[this.code[ip + 2]] : '';
     this.eachTarget(f, this.code[ip + 1]);
+    if (!this.wants(this.opTrig('side.changed'))) return this.moveSides(f, ip);
+    const n = this.tn, who = this.t.slice(0, n), was = who.map(b => this.host.sideOf(b));
+    this.moveSides(f, ip);
+    for (let i = 0; i < n; i++) if (this.host.sideOf(who[i]) !== was[i]) this.noteOf(this.opTrig('side.changed'), who[i], this.killerOf(f), 0);
+    return NEXT;
+  }
+  private moveSides(f: number, ip: number): number {
+    const w = this.code[ip + 2] >= 0 ? this.p.words[this.code[ip + 2]] : '';
+    if (SMALL_FIX.R1264V !== 0 && this.code[ip + 3] === 1) {
+      const p = this.host.playerBody();
+      for (let i = 0; i < this.tn; i++) if (this.t[i] !== p && (p === null || !this.host.followSide(this.t[i], p))) this.host.setSide(this.t[i], 'player');
+      return NEXT;
+    }
     if (w === 'killer') { for (let i = 0; i < this.tn; i++) if (!this.host.followSide(this.t[i], this.killerOf(f))) this.guard('Change Side: the player, a shape or a run with no killer cannot follow one.', this.fRule[f]); return NEXT; }
     if (w) for (let i = 0; i < this.tn; i++) if (!this.host.setSide(this.t[i], w)) this.guard(`The player cannot go to that side here: the side rule of this mode or tank refuses it.`, this.fRule[f]);
     return NEXT;
@@ -2158,6 +2219,30 @@ export class MapEventsVM implements NumCtx {
     for (let i = 0; i < this.tn; i++) this.host.bodySay(this.t[i], s);
     return NEXT;
   }
+  opBotsSay(f: number, ip: number): number {
+    const c = this.code, host = this.host, say = SAY_CHOICES[c[ip + 2]];
+    if ((this.fFlags[f] & F_SKIP) !== 0 || host.botsSay === undefined || say === undefined) return NEXT;
+    const lines = say.word === 'lines' ? this.p.lists[c[ip + 3]] : null;
+    if (lines !== null && lines.length === 0) return NEXT;
+    const chance = this.numOf(f, c[ip + 5]), from = this.numOf(f, c[ip + 6]), to = this.numOf(f, c[ip + 7]);
+    const lo = from > 0 ? Math.min(from, SAY_WAIT_MAX) : 0, span = to > lo ? Math.min(to, SAY_WAIT_MAX) - lo : 0;
+    let left = Math.floor(this.numOf(f, c[ip + 4])), ti = c[ip + 1], how = 'random';
+    let about: MevBody | null = null;
+    if (say.about) { this.eachFactTarget(f, c[ip + 8]); if (this.tn > 0) about = this.t[0]; }
+    if (ti >= 0 && this.p.targets[ti].w === 'pick') { const p = this.p.targets[ti]; left = Math.min(left, Math.floor(this.numOf(f, p.nOff))); how = p.how; ti = p.inner; }
+    if (ti < 0 || !(left > 0) || !(chance > 0)) return NEXT;
+    this.eachTarget(f, ti);
+    let of = ti;
+    while (of >= 0 && this.p.targets[of].w === 'pick') of = this.p.targets[of].inner;
+    const named = of >= 0 && !CROWD.has(this.p.targets[of].w), rng = this.ruleRng[this.fRule[f]];
+    for (let i = 0; i < this.tn && left > 0; i++) {
+      this.bringNext(f, i, how);
+      const b = this.t[i], itself = b === about;
+      if (host.isPlayer(b) || (itself && (!named || this.tn > 1)) || !(rng.next() * 100 < chance)) continue;
+      if (host.botsSay(b, lines !== null ? '' : say.word, `l${c[ip + 3]}`, lines, (lo + span * rng.next()) * 1000, itself ? null : about, named)) left--;
+    }
+    return NEXT;
+  }
   opOrder(f: number, ip: number): number {
     let o = this.code[ip + 2];
     if (o < 0) { if (SMALL_FIX.GH411 === 0) return NEXT; o = ORDER_STAND; }
@@ -2187,12 +2272,27 @@ export class MapEventsVM implements NumCtx {
         return;
       }
     }
-    this.statuses.push({ status: si, body: b, id, until, row, aUntil: ar ? until : -1, oUntil: ar ? -1 : until });
-    this.statusEffects(si, b, row, true);
+    const w = this.effectWords(si, f);
+    this.statuses.push({ status: si, body: b, id, until, row, aUntil: ar ? until : -1, oUntil: ar ? -1 : until, w });
+    this.statusEffects(si, b, row, true, false, false, w);
   }
-  private statusEffects(si: number, b: MevBody, row: number, on: boolean, relay = false, dying = false): void {
+  private effectWords(si: number, f: number): (Record<string, unknown> | null)[] | null {
     const st = this.p.statuses[si];
-    for (const e of st.effects) {
+    let out: (Record<string, unknown> | null)[] | null = null;
+    for (let i = 0; i < st.effects.length; i++) {
+      const e = st.effects[i];
+      if (e.nums === null) continue;
+      const a: Record<string, unknown> = { ...e.a };
+      for (const n of e.nums) a[n.k] = f >= 0 ? this.numOf(f, n.off) : this.numOwned(n.off, OWN_STATUS, SMALL_FIX.GH366 ? st.doc : 0, st.id);
+      if (out === null) out = st.effects.map(() => null);
+      out[i] = a;
+    }
+    return out;
+  }
+  private statusEffects(si: number, b: MevBody, row: number, on: boolean, relay = false, dying = false, w: (Record<string, unknown> | null)[] | null = null): void {
+    const st = this.p.statuses[si];
+    for (let ei = 0; ei < st.effects.length; ei++) {
+      const e = st.effects[ei];
       if (e.k === 'tag') {
         if (relay || dying || e.tag < 0) continue;
         if (row >= 0) {
@@ -2216,7 +2316,7 @@ export class MapEventsVM implements NumCtx {
         continue;
       }
       if (relay && SMALL_FIX.R873 && (COUNTED_KINDS.has(e.k) || (SMALL_FIX.GH552 !== 0 && (e.k === 'guardTag' || e.k === 'attackTag' || e.k === 'takeTag' || e.k === 'spoilTag' || e.k === 'escortTag')))) continue;
-      this.host.statusEffect(b, e.k, on, e.a);
+      this.host.statusEffect(b, e.k, on, (w !== null ? w[ei] : null) ?? e.a);
     }
   }
   private stepStatuses(now: number): void {
@@ -2259,9 +2359,9 @@ export class MapEventsVM implements NumCtx {
       const s = list[i];
       if (s.body !== b) continue;
       if (this.p.statuses[s.status].endsOnTankChange) { this.statusEffects(s.status, b, row, false); list.splice(i, 1); if (SMALL_FIX.GH360) this.relayKinds(s.status, b, s.id); }
-      else if (!inOrder) this.statusEffects(s.status, b, row, true, true);
+      else if (!inOrder) this.statusEffects(s.status, b, row, true, true, false, s.w);
     }
-    if (inOrder) for (let i = 0; i < list.length; i++) { const s = list[i]; if (s.body === b) this.statusEffects(s.status, b, row, true, true); }
+    if (inOrder) for (let i = 0; i < list.length; i++) { const s = list[i]; if (s.body === b) this.statusEffects(s.status, b, row, true, true, false, s.w); }
   }
   private relayKinds(si: number, b: MevBody, id: string): void {
     const gone = this.p.statuses[si].effects;
@@ -2277,7 +2377,8 @@ export class MapEventsVM implements NumCtx {
         if (!counted && SMALL_FIX.R873 && COUNTED_KINDS.has(e.k)) continue;
         let shared = false;
         for (let g = 0; g < gone.length; g++) if (gone[g].k === e.k) { shared = true; break; }
-        if (shared) { if (counted) this.host.statusWords?.(b, e.k, e.a); else this.host.statusEffect(b, e.k, true, e.a); }
+        const a = (s.w !== null ? s.w[k] : null) ?? e.a;
+        if (shared) { if (counted) this.host.statusWords?.(b, e.k, a); else this.host.statusEffect(b, e.k, true, a); }
       }
     }
   }
@@ -2400,6 +2501,7 @@ export class MapEventsVM implements NumCtx {
   }
   private setBehavior(b: number, on: boolean): void {
     this.behaviorOn[b] = on ? 1 : 0;
+    if (SMALL_FIX.C124 !== 0) this.bossReady.clear();
     const beh = this.p.behaviors[b];
     if (beh.k === 'spawnPlace') {
       if (SMALL_FIX.GH470) {
@@ -2693,7 +2795,80 @@ export class MapEventsVM implements NumCtx {
     }
   }
 
+  private bossPlans: number[] = []; private bossAheadAt = 0; private bossReady = new Map<number, number>();
+  private bossTurns = new Map<string, number[]>();
+  private bossSeq = 0;
+  private bossAskOf(card: CCard, doc: number, plan: number, wave: number, all: number, turn: number): BossAsk {
+    const b = card.boss!;
+    this.refreshRollCtx();
+    this._ctxRun = -1; this._ctxDoc = doc;
+    const t = cardNum(b.tier, wave, this.matchSeed, card.id, this.rollCtx), p = cardNum(b.power, wave, this.matchSeed, card.id + 1, this.rollCtx);
+    const n = Math.max(1, all);
+    return { family: b.family, kind: b.kind, tier: Math.max(1, Math.round(Number.isFinite(t) ? t : 1) - BOSS_SHARE_TIERS * (n - 1)), aim: Number.isFinite(p) && p > 0 ? p * bossShareOf(n) : 0,
+      turn: b.every ? turn : -1, order: this.matchSeed + '|' + plan + '|' + b.family + '|' + b.kind };
+  }
+  private bossTurnAt(i: number, card: CCard, group: number, wave: number): number {
+    const c = this.p.plans[i], b = card.boss!, key = i + '|' + b.family + '|' + b.kind;
+    let sum = this.bossTurns.get(key);
+    if (sum === undefined) { sum = [0]; this.bossTurns.set(key, sum); }
+    const mine = (g: CGroup): boolean => this.p.cardLists[g.cards].some(x => x.boss !== null && x.boss.every && x.boss.family === b.family && x.boss.kind === b.kind);
+    const first = c.first, at = Math.max(0, wave - first);
+    this.refreshRollCtx(); this._ctxRun = -1; this._ctxDoc = c.doc; this.rollCtx.forceSpecial = -1;
+    const count = (w: number, until: number): number => {
+      let n = 0;
+      for (const rs of rollWave(c.def, w, this.matchSeed, this.rollCtx).streams) {
+        const gi = c.groupByPlanId.get(rs.group.id);
+        if (gi === undefined) continue;
+        if (gi === until) break;
+        if (mine(this.p.groups[gi])) n += rs.k * this.placeCount(c, this.p.groups[gi]);
+      }
+      return n;
+    };
+    while (sum.length <= at) sum.push(sum[sum.length - 1] + count(first + sum.length - 1, -1));
+    return sum[at] + count(wave, group);
+  }
+  private bossAheadOf(i: number, wave: number, rank: number): boolean {
+    const c = this.p.plans[i];
+    if (typeof c.def.last === 'number' && wave > c.def.last) return true;
+    this.refreshRollCtx(); this._ctxRun = -1; this._ctxDoc = c.doc; this.rollCtx.forceSpecial = -1;
+    let ready = true;
+    for (const rs of rollWave(c.def, wave, this.matchSeed, this.rollCtx).streams) {
+      const gi = c.groupByPlanId.get(rs.group.id);
+      if (gi === undefined || this.p.groups[gi].dead) continue;
+      for (const card of this.p.cardLists[this.p.groups[gi].cards]) {
+        if (card.boss === null || !(card.weight > 0) || wave < card.from || wave > card.to) continue;
+        const turn = card.boss.every ? this.bossTurnAt(i, card, gi, wave) : 0;
+        for (let z = 0, zn = this.placeCount(c, this.p.groups[gi]); z < zn; z++) for (let u = 0; u < rs.k; u++) if (this.host.bossFor!(this.bossIdOf(i, wave, gi, z, u, card), this.bossAskOf(card, c.doc, i, wave, rs.k, turn + z * rs.k + u), rank) === null) ready = false;
+      }
+    }
+    return ready;
+  }
+  private bossIdOf(plan: number, wave: number, group: number, zi: number, unit: number, card: CCard): string { return this.matchSeed + '|' + plan + '|' + wave + '|' + group + '|' + zi + '|' + unit + '|' + card.id; }
+  private bossAhead(now: number): void {
+    this.bossAheadAt = now + BOSS_AHEAD_MS;
+    for (let k = 0; k < this.bossPlans.length; k++) {
+      const i = this.bossPlans[k], c = this.p.plans[i], ph = this.pPhase[i];
+      if (c.off || ph === PH_DONE || ph === PH_STOPPED) continue;
+      const w = ph === PH_IDLE ? c.first : this.pPick[i] > 0 ? this.pPick[i] : ph === PH_RUNNING ? this.pWave[i] + 1 : this.pWave[i];
+      if (this.bossReady.get(i) === w) continue;
+      if (this.bossAheadOf(i, w, ph === PH_IDLE ? 2 : 1)) this.bossReady.set(i, w);
+    }
+  }
+  private bossOfUnit(s: Stream, card: CCard): string | null {
+    if (!this.host.bossFor) return '';
+    if (s.bossAsk === null) {
+      const doc = s.plan >= 0 ? this.p.plans[s.plan].doc : s.spawner >= 0 ? this.p.zones[this.p.spawners[s.spawner].zone].doc : 0;
+      if (s.plan < 0 && s.bossSeq < 0) s.bossSeq = this.bossSeq++;
+      const turn = s.plan < 0 ? s.unit : card.boss!.every ? this.bossTurnAt(s.plan, card, s.group, s.wave) + s.zi * s.all + s.unit : 0;
+      s.bossId = s.plan >= 0 ? this.bossIdOf(s.plan, s.wave, s.group, s.zi, s.unit, card) : this.matchSeed + '|x' + s.bossSeq + '|' + s.unit + '|' + card.id;
+      s.bossAsk = this.bossAskOf(card, doc, s.plan, s.wave, s.all, turn);
+      s.bossCard = card;
+    }
+    return this.host.bossFor(s.bossId, s.bossAsk, 0);
+  }
+
   private stepWaves(now: number): void {
+    if (this.bossPlans.length > 0 && now >= this.bossAheadAt && SMALL_FIX.R1264W !== 0 && this.host.bossFor) this.bossAhead(now);
     const n = this.pPhase.length;
     for (let i = 0; i < n; i++) {
       const ph = this.pPhase[i];
@@ -2758,6 +2933,12 @@ export class MapEventsVM implements NumCtx {
     this.pNextAt[i] = now + d * 1000;
   }
 
+  private placesOf(c: CPlan, g: CGroup): number[] {
+    if (!g.atPlan) return g.at;
+    if (!SMALL_FIX.GH481 || !c.areaBeh.some(bi => bi >= 0 && !this.behaviorOn[bi])) return c.areas;
+    return c.areas.filter((_z, k) => !(c.areaBeh[k] >= 0 && !this.behaviorOn[c.areaBeh[k]]));
+  }
+  private placeCount(c: CPlan, g: CGroup): number { return SMALL_FIX.C124 !== 0 && g.split === 'each' ? this.placesOf(c, g).length : 1; }
   private startWave(i: number, wave: number, now: number): void {
     const c = this.p.plans[i];
     this.refreshRollCtx();
@@ -2784,11 +2965,8 @@ export class MapEventsVM implements NumCtx {
       if (gi === undefined) continue;
       const g = this.p.groups[gi];
       if (g.dead) continue;
-      let zones = g.atPlan ? c.areas : g.at;
-      if (SMALL_FIX.GH481 && g.atPlan && c.areaBeh.some(bi => bi >= 0 && !this.behaviorOn[bi])) {
-        zones = c.areas.filter((_z, k) => !(c.areaBeh[k] >= 0 && !this.behaviorOn[c.areaBeh[k]]));
-        if (zones.length === 0) continue;
-      }
+      const zones = this.placesOf(c, g);
+      if (zones.length === 0 && g.atPlan && c.areas.length > 0) continue;
       if (zones.length === 0) { this.guard(`Wave Plan "${c.name}", "${g.name}": it has no place to spawn. It is skipped and holds nothing.`); continue; }
       const eachCount = g.split === 'each' ? zones.length : 1;
       for (let z = 0; z < eachCount; z++) {
@@ -2798,7 +2976,7 @@ export class MapEventsVM implements NumCtx {
         s.place = this.p.places[g.place];
         s.zones = eachCount > 1 ? [zones[z]] : zones;
         s.weights = eachCount > 1 ? null : g.weights;
-        s.left = rs.k; s.holds = rs.holds;
+        s.left = rs.k; s.holds = rs.holds; s.all = rs.k; s.zi = z;
         s.next = now + rs.startAt * 1000;
         s.step = rs.k > 0 ? rs.seconds * 1000 / rs.k : 0;
         s.side = g.side; s.showName = g.showName; s.name = ''; s.tags = g.tags;
@@ -2817,6 +2995,7 @@ export class MapEventsVM implements NumCtx {
 
   private newStream(): Stream {
     const s = this.streamPool.pop() ?? new Stream();
+    s.all = 1; s.unit = 0; s.zi = 0; s.bossCard = null; s.bossId = ''; s.bossAsk = null; s.bossSeq = -1;
     s.plan = -1; s.wave = 0; s.group = -1; s.spawner = -1; s.weights = null; s.place = null; s.budget = undefined; s.budgetCards = null; s.left = 0; s.next = 0; s.step = 0; s.holds = false; s.side = null; s.showName = null; s.name = ''; s.tags = []; s.waitingSince = -1; s.stallNoted = false; s.runRule = -1; s.runHome = -1; s.run = 0; s.srcRule = -1; s.srcIp = -1; s.spread = 0; s.spreadN = 0; s.spreadA0 = 0;
     return s;
   }
@@ -2938,6 +3117,7 @@ export class MapEventsVM implements NumCtx {
     const now = this.now;
     while (s.left > 0 && s.next <= now && born < room) {
       const r = this.birth(s);
+      if (r === BIRTH_MAKING) break;
       if (r === BIRTH_WAIT) {
         if (s.waitingSince < 0) s.waitingSince = now;
         else if (s.holds && !s.stallNoted && now - s.waitingSince >= STALL_MS) {
@@ -2948,7 +3128,8 @@ export class MapEventsVM implements NumCtx {
         break;
       }
       s.waitingSince = -1;
-      s.left--;
+      s.left--; s.unit++;
+      if (s.bossAsk !== null) { this.host.bossTaken?.(s.bossId); s.bossCard = null; s.bossAsk = null; s.bossId = ''; }
       s.next += s.step;
       if (r === BIRTH_OK) born++;
       if (s.holds && s.plan >= 0) this.pToBorn[s.plan]--;
@@ -2995,8 +3176,8 @@ export class MapEventsVM implements NumCtx {
 
   private birth(s: Stream): number {
     const wave = s.wave;
-    let card: CCard | null = null;
-    if (s.budget && s.budget.length > 0) {
+    let card: CCard | null = s.bossCard;
+    if (!card && s.budget && s.budget.length > 0) {
       const want = s.budget[s.budget.length - s.left];
       card = want ? (s.cards.find(c => c.id === want.id) ?? null) : null;
       if (card && SMALL_FIX.GH367 && card.uniqueAlive && this.designAliveOfCard(card)) return BIRTH_GONE;
@@ -3006,6 +3187,13 @@ export class MapEventsVM implements NumCtx {
       if (ci < 0) return BIRTH_GONE;
       card = s.cards[ci];
     }
+    let bossTank = '';
+    if (card.boss !== null) {
+      const k = this.bossOfUnit(s, card);
+      if (k === null) return BIRTH_MAKING;
+      if (k === '') { this.guard(`"${this.p.groups[s.group]?.name ?? 'A spawn'}": no boss of this category can be made. It is not born.`); return BIRTH_GONE; }
+      bossTank = k;
+    }
     const isShape = card.shape !== '';
     if (!isShape && !(SMALL_FIX.GH404 && this.typeBodyIsShape(card.typeIdx)) && !this.roomFor(s.holds)) return BIRTH_WAIT;
     const sizeF = card.size ? card.size[0] + (card.size[1] - card.size[0]) * s.rngCard.next() : 1;
@@ -3013,7 +3201,7 @@ export class MapEventsVM implements NumCtx {
     if (!isShape) {
       const t = this.p.types[type];
       slot = t.slot;
-      tank = this.tankOfSlot(slot, 0);
+      tank = bossTank !== '' ? bossTank : this.tankOfSlot(slot, 0);
       if (!tank) { this.guard(`"${t.name}" names no tank it can find. It is not born.`); return BIRTH_GONE; }
       this.fillReq(type, 0, tank, s.side, true);
       const r = this.req;
@@ -3055,9 +3243,10 @@ export class MapEventsVM implements NumCtx {
     }
     let b: MevBody | null;
     if (isShape) {
-      b = this.host.spawnShape(card.shape, this.px, this.py, sizeF, this.pArea);
+      b = this.host.spawnShape(card.shape, this.px, this.py, sizeF, this.pArea, s.group >= 0 ? this.p.groups[s.group].def.body?.sight ?? 0 : 0);
       if (!b) return BIRTH_GONE;
-      this.registerBody(b, -1, -1, -1, s.group, -1, s.spawner, '', SMALL_FIX.G1026 !== 0 ? SHAPE_CARD_KEY + card.shape : '', s.tags.length > 0 ? s.tags.slice() : null, false);
+      const hold = SMALL_FIX.R1264C !== 0 && s.holds && s.group >= 0 && this.p.groups[s.group].def.shapesHold === true ? s.plan : -1;
+      this.registerBody(b, -1, -1, -1, s.group, hold, s.spawner, '', SMALL_FIX.G1026 !== 0 ? SHAPE_CARD_KEY + card.shape : '', s.tags.length > 0 ? s.tags.slice() : null, false);
     } else {
       const r = this.req;
       r.x = this.px; r.y = this.py; r.areaIdx = this.pArea;
@@ -3598,6 +3787,60 @@ export class MapEventsVM implements NumCtx {
     if (test < 0) return true;
     const r = k._mev ?? -1;
     return this.testBody(test, k, r >= 0 && r < this.bN && this.bRef[r] === k && this.bId[r] === this.sigOtherId[s] ? r : -1);
+  }
+  otherMatch(test: number, s: number): boolean {
+    if (test < 0) return true;
+    const k = this.sigOther[s], id = this.sigOtherId[s];
+    const r = k !== null ? k._mev ?? -1 : -1, row = r >= 0 && r < this.bN && this.bRef[r] === k && this.bId[r] === id ? r : -1;
+    return k !== null && k.id !== id ? this.testGoneBody(test, this.sigOtherSide[s], row) : this.testBody(test, k, row);
+  }
+  private rowOfBody(b: MevBody | null): number { const m = b !== null ? b._mev ?? -1 : -1; return m >= 0 && m < this.bN && this.bRef[m] === b ? m : -1; }
+  private noteOf(kind: number, b: MevBody | null, other: MevBody | null, a: number, c = 0): void {
+    const h = this.host;
+    this.emit(kind, 0, 0, b, b !== null ? b.id : '', other, other !== null ? other.id : '', other !== null ? h.sideOf(other) : '', b !== null ? h.posX(b) : 0, b !== null ? h.posY(b) : 0,
+      this.currentWave(), this.rowOfBody(b), a, 0, c);
+  }
+  wantsPlayerSaid(): boolean { return this.wants(this.opTrig('chat.player')); }
+  notePlayerSaid(wish: string, plain: string, bot: MevBody | null): boolean {
+    const op = this.opTrig('chat.player'), list = this.p.byKind[op];
+    if (this.closing || !list || list.length === 0) return false;
+    const c = this.code, line = plainWords(plain), me = this.host.playerBody();
+    let took = false;
+    this.depthNow = 0;
+    for (let i = 0; i < list.length; i++) {
+      const ip = list[i].ip, w = c[ip + 1], words = this.p.lists[c[ip + 2]];
+      if (w !== 0 && (w < 0 || WISH_WORDS[w] !== wish)) continue;
+      if (words.length > 0 && !words.some(p => { const q = plainWords(p); return q !== '  ' ? line.includes(q) : plain.includes(p.trim()); })) continue;
+      if (c[ip + 3] >= 0 && !this.testBody(c[ip + 3], bot, this.rowOfBody(bot))) continue;
+      if (!this.ruleCanStart(list[i].rule)) continue;
+      this.noteOf(op, me, bot, 0, ip);
+      if (w !== 0 || words.length > 0) took = true;
+    }
+    return took;
+  }
+  noteBotSaid(topic: number, bot: MevBody, about: MevBody | null): void {
+    const op = this.opTrig('chat.bot');
+    if (this.closing || !this.wants(op)) return;
+    this.depthNow = 0;
+    this.noteOf(op, bot, about, topic);
+  }
+  noteFriend(what: number, bot: MevBody): void {
+    const op = this.opTrig('friend.changed');
+    if (this.closing || !this.wants(op)) return;
+    this.depthNow = 0;
+    this.noteOf(op, bot, this.host.playerBody(), what);
+  }
+  noteCarry(what: number, shape: MevBody, carrier: MevBody | null): void {
+    const op = this.opTrig('carry.changed');
+    if (this.closing || !this.wants(op) || (what === 1 && !this.host.isLive(shape, shape.id))) return;
+    this.depthNow = 0;
+    this.noteOf(op, shape, carrier, what);
+  }
+  noteSideChanged(tank: MevBody, by: MevBody | null): void {
+    const op = this.opTrig('side.changed');
+    if (this.closing || !this.wants(op)) return;
+    this.depthNow = 0;
+    this.noteOf(op, tank, by, 0);
   }
   opRespawnSet(f: number, ip: number): number {
     const w = this.code[ip + 1] >= 0 ? this.p.words[this.code[ip + 1]] : '';

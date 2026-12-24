@@ -11,11 +11,12 @@ import { NumberBox } from '../kit/NumberBox';
 import { DirectionDial } from '../kit/DirectionDial';
 import { isCustomMap, editPortals, portalLinksAfterPick, portalExitExists, editZones, builtPortalRows } from '../../game/MapEditor';
 import { MISSING_MODES } from '../../game/missingModesSwitch';
-import { PLAY_MODE_ENTRIES, isSandboxEntry } from '../../game/gameModeRegistry';
+import { PLAY_MODE_ENTRIES, hiddenEntries, isSandboxEntry } from '../../game/gameModeRegistry';
 import { ColorMapControl, ColorMapSwitch } from './ColorMapField';
 import type { ColorMapValue } from './colorMapRules';
 import { CM_USE, CM_FREE } from '../../utils/colorMap';
-import { PORTAL_PARTICLE_RAND_DEFAULT } from '../../game/MapSystem';
+import { PORTAL_PARTICLE_RAND_DEFAULT, portalSmartOf } from '../../game/MapSystem';
+import { admitsOf, PORTAL_WHO, portalWhoWord } from '../../game/dreadForgeWords';
 
 interface CommonProps {
   logic: GameLogic;
@@ -30,6 +31,8 @@ interface CommonProps {
 
 const TIP_DESTINATION = 'The area this portal sends tanks to. Each area can be the destination of only one portal here.';
 const TIP_TIMED = 'On: the portal opens and closes on a timer. Off: it stays open.';
+const TIP_SMART = 'On: when it opens again, it may open near the player, on ground the player can walk to and never right on them. The slider says how often.';
+const PORTAL_SMART_START = 50;
 const TIP_LEVEL = 'The level a tank needs to go through this portal. 0 lets every tank through. A tank below the level is pushed away instead of pulled in.';
 const TIP_BOT_ODDS = 'The chance that a bot which sees this portal chooses to go through it. Only this way: the exit portal has its own. Bots can still fall in by mistake, as you can.';
 
@@ -75,7 +78,7 @@ export const PortalTimingRow: React.FC<CommonProps> = ({
   const tc = (config.portalTimings || []).find(t => t.portalId === portalId);
   const isTimed = tc?.timed || false;
 
-  const saveTimingToConfig = (patch: Partial<{ timed: boolean; appearDuration: number; disappearDuration: number; initialDelay: number }>) => {
+  const saveTimingToConfig = (patch: Partial<{ timed: boolean; appearDuration: number; disappearDuration: number; initialDelay: number; smart: number | undefined }>) => {
     const timings = [...(config.portalTimings || [])];
     const idx = timings.findIndex(t => t.portalId === portalId);
     if (idx >= 0) {
@@ -90,6 +93,7 @@ export const PortalTimingRow: React.FC<CommonProps> = ({
       portal.appearDuration = t.appearDuration;
       portal.disappearDuration = t.disappearDuration;
       portal.initialDelay = t.initialDelay;
+      portal.smartNear = portalSmartOf(t);
     }
   };
 
@@ -99,12 +103,17 @@ export const PortalTimingRow: React.FC<CommonProps> = ({
         <ToggleItem label={named || !label ? 'Timed' : `${label} Timed`} checked={isTimed} onChange={v => saveTimingToConfig({ timed: v })} desc={TIP_TIMED} />
         <Reveal when={isTimed}>
           <div className="space-y-2">
-            <SliderRow label="Visible" value={(tc?.appearDuration || PORTAL_TIMING_DEFAULTS.appearDuration) / 1000} onChange={v => saveTimingToConfig({ appearDuration: v * 1000 })} min={1} max={60} step={1} suffix="s"
+            <SliderRow label="Visible" value={(tc?.appearDuration || PORTAL_TIMING_DEFAULTS.appearDuration) / 1000} onChange={v => saveTimingToConfig({ appearDuration: v * 1000 })} min={1} max={SMALL_FIX.R1264K !== 0 ? 180 : 60} step={1} suffix="s"
               tooltip="How long the portal stays open each time, in seconds." />
-            <SliderRow label="Hidden" value={(tc?.disappearDuration || PORTAL_TIMING_DEFAULTS.disappearDuration) / 1000} onChange={v => saveTimingToConfig({ disappearDuration: v * 1000 })} min={1} max={60} step={1} suffix="s"
+            <SliderRow label="Hidden" value={(tc?.disappearDuration || PORTAL_TIMING_DEFAULTS.disappearDuration) / 1000} onChange={v => saveTimingToConfig({ disappearDuration: v * 1000 })} min={1} max={SMALL_FIX.R1264K !== 0 ? 180 : 60} step={1} suffix="s"
               tooltip="How long the portal stays closed between two openings, in seconds." />
             <SliderRow label="Initial Delay" value={(tc?.initialDelay ?? PORTAL_TIMING_DEFAULTS.initialDelay) / 1000} onChange={v => saveTimingToConfig({ initialDelay: v * 1000 })} min={0} max={30} step={1} suffix="s"
               tooltip="How long the portal stays closed when the game starts, before it first opens, in seconds." />
+            {SMALL_FIX.R1264K !== 0 && <ToggleItem label="Smart Placement" checked={tc?.smart !== undefined} onChange={v => saveTimingToConfig({ smart: v ? PORTAL_SMART_START : undefined })} desc={TIP_SMART} />}
+            {SMALL_FIX.R1264K !== 0 && <Reveal when={tc?.smart !== undefined}>
+              <SliderRow label="Near The Player" value={tc?.smart ?? PORTAL_SMART_START} onChange={v => saveTimingToConfig({ smart: v })} min={0} max={100} step={1} suffix="%"
+                tooltip="How often it opens near the player, out of every 100 times. The other times it opens anywhere." />
+            </Reveal>}
           </div>
         </Reveal>
       </div>
@@ -170,10 +179,11 @@ const TYPE_OPTIONS: SelectOption[] = [{ value: 'blackHole', label: 'Black Hole' 
 const TIP_LEADS_TO = 'Where a tank that goes through it arrives. Another game mode is a match already going on there (one you left comes back aged by the time you were away). A Random Normal Mode picks a new one each time it opens, never a Growth, Arms Race or Others mode.';
 const TIP_APPEARS_IN = 'The Custom Area it stands in. A timed one opens again at a new place inside the same area. Anywhere: any free place of the map, as before.';
 let _leadsToOptions: SelectOption[] | null = null;
-function leadsToOptions(): SelectOption[] {
+export function leadsToOptions(): SelectOption[] {
   if (_leadsToOptions) return _leadsToOptions;
   const out: SelectOption[] = [{ value: '', label: 'This Map\'s Areas' }, { value: 'random', label: 'A Random Normal Mode' }, { value: 'nexus', label: 'The Nexus' }, { value: 'forge', label: 'The Forge' }, { value: 'labyrinth', label: 'The Labyrinth' }];
   for (const e of PLAY_MODE_ENTRIES) if (e.key !== 'nexus' && e.key !== 'labyrinth' && !isSandboxEntry(e)) out.push({ value: e.key, label: e.title });
+  for (const e of hiddenEntries()) out.push({ value: e.key, label: e.title });
   _leadsToOptions = out;
   return out;
 }
@@ -188,7 +198,7 @@ export const PortalKindRows: React.FC<CommonProps & { areas: AreaConfig[] }> = (
   const setKind = (k: string) => {
     if (k === kind) return;
     const rest = { portalId, kind: k as PortalKindConfig['kind'], invisible: PORTAL_KIND_PRESETS[k as 'blackHole' | 'wormhole'].invisible,
-      ...(row ? { theme: row.theme, themeUseMap: row.themeUseMap, themeHex: row.themeHex, themeMap: row.themeMap, particleCountRand: row.particleCountRand, particleSpeedRand: row.particleSpeedRand } : {}) };
+      ...(row ? { theme: row.theme, themeUseMap: row.themeUseMap, themeHex: row.themeHex, themeMap: row.themeMap, particleCountRand: row.particleCountRand, particleSpeedRand: row.particleSpeedRand, ...(row.who !== undefined ? { who: row.who } : {}) } : {}) };
     const rows = (config.portalKinds || []).filter(r => r.portalId !== portalId);
     rows.push(k === 'wormhole' && row ? { ...rest, exitAreaId: row.exitAreaId, exitPortalId: row.exitPortalId, bothWays: row.bothWays } : rest);
     updateConfig({ portalKinds: rows });
@@ -349,9 +359,23 @@ export const PortalLevelRow: React.FC<CommonProps> = ({
   );
 };
 
+const TIP_WHO = 'Everyone: any tank of its level. Only Normal Tanks: no Dreadnought and no tank that became a boss. Whom it does not let in is pushed away instead of pulled in.';
+const WHO_OPTIONS: SelectOption[] = [{ value: '', label: 'Everyone' }, ...PORTAL_WHO.map(w => ({ value: w.id as string, label: w.label }))];
+export const PortalWhoRow: React.FC<CommonProps> = ({ logic, config, updateConfig, activeArea, isMultiArea, portalId }) => {
+  const { row, save } = usePortalKind(config, portalId, updateConfig);
+  const pick = (v: string) => {
+    const who = portalWhoWord(v);
+    save({ who });
+    const portal = findRuntimePortal(logic, portalId, isMultiArea, activeArea);
+    if (portal) portal.admits = admitsOf(who);
+  };
+  return <SelectRow label="Who May Enter" help={TIP_WHO} value={row?.who ?? ''} onChange={pick} options={WHO_OPTIONS} />;
+};
+
 export function portalLeads(cfg: MapConfig, portalId: number, isMultiArea: boolean, areas: readonly AreaConfig[] = [], ownAreaId?: string): boolean {
   const k = (cfg.portalKinds || []).find(r => r.portalId === portalId);
   if (k?.kind === 'wormhole') return portalExitExists(k, cfg, areas, ownAreaId);
+  if (SMALL_FIX.R1331 !== 0 && MISSING_MODES.ON !== 0 && !!k?.toMode) return true;
   return isMultiArea && (cfg.portalLinks || []).some(l => l.portalId === portalId && !!l.destinationAreaId);
 }
 

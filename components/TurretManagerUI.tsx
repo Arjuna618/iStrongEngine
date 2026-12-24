@@ -329,13 +329,13 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
         if (v) {
           const sides = s.tankSides;
           const max = sides >= 3 ? sides : 8;
-          logic.updateState({ autoSubTurretAutoPlacement: v, autoSubTurretAutoPlacementCount: max });
+          logic.placementHelperOn({ autoSubTurretAutoPlacement: v, autoSubTurretAutoPlacementCount: max }, true);
         } else {
           logic.updateState({ autoSubTurretAutoPlacement: v });
         }
       },
       onSetAutoPlacementCount: (v: number) => logic.updateState({ autoSubTurretAutoPlacementCount: v }),
-      onToggleSnap: (v: boolean) => logic.updateState({ autoSubTurretSnapPlacement: v }),
+      onToggleSnap: (v: boolean) => { if (v) logic.placementHelperOn({ autoSubTurretSnapPlacement: v }, true); else logic.updateState({ autoSubTurretSnapPlacement: v }); },
       onSetSnapCount: (v: number) => logic.updateState({ autoSubTurretSnapPlacementCount: v }),
       snapTarget: s.autoSubTurretSnapTarget ?? 'faces',
       onSetSnapTarget: (v: SnapTarget) => logic.updateState({ autoSubTurretSnapTarget: v }),
@@ -623,11 +623,13 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
       const _w14SnapPatch = (v && _cActiveSides >= 3 && !_snapOn)
         ? { snapPlacement: true } as const
         : null;
-      logic.updateState({
+      const _compassPatch = {
         autoPlacement: v,
         ...(v ? { autoPlacementCount: compassMax } : undefined),
         ...(_w14SnapPatch ?? {}),
-      });
+      };
+      if (v) logic.placementHelperOn(_compassPatch);
+      else logic.updateState(_compassPatch);
       const _comboNow = _cActiveSides >= 3 && (_snapOn || _w14SnapPatch !== null);
       if (v && _comboNow && _lt.turretType === 'auto') {
         const _tg = logic.state.snapTarget ?? 'faces';
@@ -646,6 +648,8 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
       const _sActiveSides = logic.getActiveLayerSides();
       if (!v && _sActiveSides >= 3 && _compassOn) {
         logic.updateState({ snapPlacement: false, autoPlacement: false });
+      } else if (v) {
+        logic.placementHelperOn({ snapPlacement: v });
       } else {
         logic.updateState({ snapPlacement: v });
       }

@@ -193,16 +193,19 @@ function _ccConstructCircumcircle(
     return { x, y, r };
 }
 
+function _ccGone(op: number | undefined): boolean { return SMALL_FIX.R1267 !== 0 && partOpacityOf(op) <= 0; }
 export function computeCircumcircle(
     turrets: Turret[] | undefined,
     tankSizePx: number,
     tankSides: number,
-    bodyLayers?: BodyLayer[]
+    bodyLayers?: BodyLayer[],
+    bodyOpacity?: number
 ): { radius: number; centerX: number; centerY: number } {
     _ccPoints.length = 0;
 
     const bodyHalf = tankSizePx / 2;
-    if (tankSides < 3) {
+    if (_ccGone(bodyOpacity)) {
+    } else if (tankSides < 3) {
         for (let i = 0; i < _SAMPLE_SIDES; i++) {
             const theta = (Math.PI * 2 / _SAMPLE_SIDES) * i;
             _ccPoints.push([Math.cos(theta) * bodyHalf, Math.sin(theta) * bodyHalf]);
@@ -220,6 +223,7 @@ export function computeCircumcircle(
     if (bodyLayers && bodyLayers.length > 0) {
         for (let li = 0; li < bodyLayers.length; li++) {
             const layer = bodyLayers[li];
+            if (_ccGone(layer.opacity)) continue;
             const layerHalf = bodyHalf * layer.sizeRatio;
             const lSides = layer.sides;
             const plx = layerIsPlaced(layer) ? (layer.x || 0) * bodyHalf : 0, ply = layerIsPlaced(layer) ? (layer.y || 0) * bodyHalf : 0;
@@ -262,6 +266,7 @@ export function computeCircumcircle(
     if (turrets && turrets.length > 0) {
         for (let i = 0; i < turrets.length; i++) {
             const t = turrets[i];
+            if (_ccGone(t.opacity) || _ccGone(t.look?.alpha)) continue;
             const isAuto = t.turretType === 'auto';
             const layerRatio = _turretLayerRatio.get(t.id) ?? 1;
             const effSizePx = tankSizePx * layerRatio;
@@ -284,6 +289,7 @@ export function computeCircumcircle(
                 const subSizePx = circleR * 2;
                 for (let si = 0; si < t.autoSubTurrets!.length; si++) {
                     const sub = t.autoSubTurrets![si];
+                    if (_ccGone(sub.opacity) || _ccGone(sub.look?.alpha)) continue;
                     const subOffX = sub.xOffset * subSizePx / 2;
                     const subOffY = sub.yOffset * subSizePx / 2;
                     if (sub.look !== undefined) {
@@ -586,7 +592,7 @@ const TankPreview2D: React.FC<Props> = ({ tankConfig, size = 100, animate = true
       let scale: number;
 
       if (boundsFit != null) {
-        const cc = computeCircumcircle(tankConfig.turrets, tankSizePx, tankConfig.tankSides, tankConfig.bodyLayers);
+        const cc = computeCircumcircle(tankConfig.turrets, tankSizePx, tankConfig.tankSides, tankConfig.bodyLayers, tankConfig.tankOpacity);
         scale = (boundsFit * size) / (cc.radius * 2);
         ccCenterXRef.current = cc.centerX;
         ccCenterYRef.current = cc.centerY;
@@ -690,7 +696,10 @@ const TankPreview2D: React.FC<Props> = ({ tankConfig, size = 100, animate = true
           ctx.restore();
         } else if (!isAuto && t.look !== undefined) {
           const _ll = lookList(t.look);
-          drawOtherList(ctx, _ll, 0, 0, lookUnit(t.look, lookHost > 0 ? lookHost : effSizePx) * 2, 0, _ll.rest, screenStroke, lookFill, lookLine);
+          const _la = SMALL_FIX.R1267 !== 0 ? partOpacityOf(t.look.alpha) : 1;
+          const _lc = _la < 1 ? _tpScratch.begin(ctx) : ctx;
+          drawOtherList(_lc, _ll, 0, 0, lookUnit(t.look, lookHost > 0 ? lookHost : effSizePx) * 2, 0, _ll.rest, screenStroke, lookFill, lookLine);
+          if (_la < 1) _tpScratch.paste(ctx, _lc, _la);
         } else if (!isAuto) {
           const widthCorr = sideCorr;
           const lengthCorr = sideCorr < 1 ? Math.pow(sideCorr, 0.25) : 1.0;

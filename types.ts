@@ -791,6 +791,9 @@ export interface GameModeConfig {
   growth: boolean;
   playerTeam: number;
   levelCap: number;
+  xpRate?: number;
+  rareXpRate?: number;
+  largestSize?: number;
   preset?: string;
   overlay?: string;
   halloween?: HalloweenLookConfig;
@@ -1202,6 +1205,8 @@ export interface Bullet {
   _joinSize: number;
   _touchK: number;
   _portalUntil: number;
+  _pgPass: number;
+  _pgCell: number;
 
   _snapHealth: number;
   _snapMaxHealth: number;
@@ -1522,6 +1527,7 @@ export interface ShapeSpawnPlan {
   relicOneIn: number;
   relicWeights: Record<string, number>;
   scaledBirthOneIn?: number;
+  fillSeconds?: number;
   rooms?: ShapeSpawnRoom[];
 }
 
@@ -1768,6 +1774,7 @@ export interface FloatingPolygon {
   threatId: number;
   crasherState: string;
   crasherSpeed: number;
+  crasherSight: number;
   crasherFacingOffset: number;
   spinSign: number;
   isPolyhedron: boolean;
@@ -1873,6 +1880,7 @@ export interface PortalEntity {
   appearDuration: number;
   disappearDuration: number;
   initialDelay: number;
+  smartNear: number;
   staticPos: boolean;
   _timedActive: boolean;
   _timedPhaseStart: number;
@@ -1894,6 +1902,7 @@ export interface PortalEntity {
   requireLevel: number;
   botOdds: number;
   bossBlacklist: boolean;
+  admits: number;
   botKnown: boolean;
   botHighLevel: number;
   botOddsHigh: number;
@@ -1967,6 +1976,7 @@ export interface PortalKindConfig {
   themeMap?: number;
   particleCountRand?: number;
   particleSpeedRand?: number;
+  who?: 'normal';
 }
 
 export const PORTAL_KIND_PRESETS = {
@@ -2237,6 +2247,7 @@ export interface PortalTimingConfig {
   appearDuration: number;
   disappearDuration: number;
   initialDelay: number;
+  smart?: number;
 }
 
 export const PORTAL_TIMING_DEFAULTS = { appearDuration: 30000, disappearDuration: 20000, initialDelay: 5000 } as const;
@@ -3315,6 +3326,8 @@ export interface EnemyTank {
   _fxColour: number;
   _mevInvis: number;
   _mevSpeedK: number;
+  _bpSpeedK: number;
+  _bpWord: string;
   _mevSightK: number;
   _mevSightSet: number;
   _mevUnitK: number;
@@ -3345,7 +3358,7 @@ export interface EnemyTank {
   _ogGo: number; _ogGoX: number; _ogGoY: number; _ogGoCX: number; _ogGoCY: number; _ogGoKey: string;
   _ogKite: number; _ogKx: number; _ogKy: number;
   _ogHelpId: string; _ogHelpAt: number; _ogQuietAt: number; _ogHelpKeepAt: number; _ogSideId: string; _ogSideX: number; _ogSideY: number;
-  _ogHoldGo: boolean; _btStood: boolean; _ogHoldSince: number; _ogKeepX: number; _ogKeepY: number; _ogKeepWk: number; _ofX: number; _ofY: number; _ofWX: number; _ofWY: number; _ofUntil: number; _ofLookAt: number; _ofNoSince: number; _ofUseAt: number; _ofUseA: number; _iaAt: number; _iaSeen: number; _iaGoUntil: number; _agAt: number; _agId: string; _bpAt: number; _bpSeen: number; _bpPath: number; _bpSX: number; _bpSY: number; _bpLX: number; _bpLY: number; _bpUntil: number; _bpX: number; _bpY: number; _bpN: number; _fwAt: number; _fwUntil: number; _fwAngle: number; _tmSt: number; _tmPendSt: number; _tmPendAt: number; _tmBk: number; _thId: string; _thUntil: number; _thLookAt: number; _thNo: number; _thSeen: number; _wkX: number; _wkY: number; _wkAt: number;
+  _ogHoldGo: boolean; _btStood: boolean; _ogHoldSince: number; _ogKeepX: number; _ogKeepY: number; _ogKeepWk: number; _ofX: number; _ofY: number; _ofWX: number; _ofWY: number; _ofUntil: number; _ofLookAt: number; _ofNoSince: number; _ofUseAt: number; _ofUseA: number; _iaAt: number; _iaSeen: number; _iaGoUntil: number; _agAt: number; _agId: string; _bpAt: number; _bpSeen: number; _bpPath: number; _bpSX: number; _bpSY: number; _bpLX: number; _bpLY: number; _bpUntil: number; _escX: number; _escY: number; _idX: number; _idY: number; _idAt: number; _idSeen: number; _idOut: number; _bpX: number; _bpY: number; _bpN: number; _fwAt: number; _fwUntil: number; _fwAngle: number; _tmSt: number; _tmPendSt: number; _tmPendAt: number; _tmBk: number; _thId: string; _thUntil: number; _thLookAt: number; _thNo: number; _thSeen: number; _wkX: number; _wkY: number; _wkAt: number;
   _ogUnitShare: number; _ogUnitIs: number; _ogUnitT: string; _ogUnitLookAt: number;
   _ufT: string; _ufUntil: number; _ufAt: number; _ufM: string;
   _ufN: string;
@@ -3800,6 +3813,7 @@ export interface EnemyTank {
   _kidStamp?: number;
   _kidHead?: number;
   _kidTail?: number;
+  palMark: boolean;
 }
 
 export interface RevivalEntry {
@@ -3808,6 +3822,10 @@ export interface RevivalEntry {
   hfName?: string;
   hfG?: number[];
   hfLives?: number;
+  hfPal?: number;
+  hfPalAt?: number;
+  pal?: string;
+  turnedBy?: string;
 }
 
 export interface XpTextAnimation {
@@ -3993,6 +4011,7 @@ export interface GameState {
   showHPBars: boolean;
   showPlayerNames: boolean;
   showPlayerScores: boolean;
+  botsChat: boolean;
   showKillsBar: boolean;
   showAllMinimap: boolean;
   shapeConfigs: Record<ShapeType, ShapeConfig>;
@@ -4145,6 +4164,7 @@ export const DEFAULT_TURRET_CONFIG: Omit<Turret, 'id' | 'angle' | 'animProgress'
 };
 
 export const MAX_ARENA_TANKS = 50;
+export const MAX_FFA_BOTS = 100;
 
 export const RESPAWN_COOLDOWN_MS = 3000;
 
@@ -4345,6 +4365,7 @@ export const INITIAL_GAME_STATE: GameState = {
   showHPBars: true,
   showPlayerNames: true,
   showPlayerScores: true,
+  botsChat: true,
   showKillsBar: true,
   showAllMinimap: false,
   shapeConfigs: JSON.parse(JSON.stringify(DEFAULT_SHAPE_CONFIGS)),
@@ -4855,6 +4876,7 @@ const AI_CONSTANTS_DEF = {
   HF_DODGE: 1,
   HF_KEEPHID: 1,
   HF_HURTAWAY: 1,
+  HF_HURTHOME: 1,
   HF_RINGS: 1,
   HF_MEETDIST: 1,
   HF_NEST: 1,
@@ -4943,6 +4965,7 @@ const AI_CONSTANTS_DEF = {
   KILLZONE_KEEPOUT: 1,
   HF_GUNOUT: 1,
   HF_FOODQUIT: 1,
+  HF_FOODCLOCK: 1,
   HF_BRAVE: 1,
   HF_HEAVY: 1,
   HF_HEAVYSEEN: 1,
@@ -4997,6 +5020,7 @@ const AI_CONSTANTS_DEF = {
   HF_SHOTLEAVE: 1,
   BT_PUSHON: 1,
   HF_LEAVEAREA: 1,
+  HF_LEAVETWO: 1,
   HF_FLEEWIDE: 1,
   HF_CALMSEES: 1,
   BT_FRONTLOOK: 1,
@@ -5028,6 +5052,11 @@ const AI_CONSTANTS_DEF = {
   ROAM_REFUSEMEM: 1,
   HF_AREAKEEPOUT: 1,
   UNREACH_AGREE: 1,
+  HF_GIVENUP: 1,
+  HF_ROCKSTAND: 1,
+  HF_ROCKTOUCH: 1,
+  HF_ROCKCOAST: 1,
+  HF_CRASHERCLOCK: 1,
   TM_HELPFOE: 1,
   BT_LINESTAND: 1,
   HF_AREAASK: 1,
@@ -5054,6 +5083,7 @@ const AI_CONSTANTS_DEF = {
   HF_BOSSPLACE: 1,
   HF_DREADBOLD: 1,
   HF_TEMPGROUP: 1,
+  HF_CHAT: 1,
   BT_CORNERHOLD: 1,
   HF_GROUPMORE: 1,
   TM_CLANS: 1,
@@ -5062,6 +5092,7 @@ const AI_CONSTANTS_DEF = {
   BT_NOWALLFIRE: 1,
   BT_SQUAD: 1,
   BT_CLEARPOINT: 1,
+  HF_TEAMDRONES: 0.2,
 };
 const AI_CONST_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldaiconst(?:[=&]|$)/.test(location.search))
   || (typeof process !== 'undefined' && !!process.env && process.env.ISTRONG_OLD_AICONST === '1');
@@ -5473,6 +5504,7 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.HF_DODGE = s.HF_DODGE;
   this.HF_KEEPHID = s.HF_KEEPHID;
   this.HF_HURTAWAY = s.HF_HURTAWAY;
+  this.HF_HURTHOME = s.HF_HURTHOME;
   this.HF_RINGS = s.HF_RINGS;
   this.HF_MEETDIST = s.HF_MEETDIST;
   this.HF_NEST = s.HF_NEST;
@@ -5561,6 +5593,7 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.KILLZONE_KEEPOUT = s.KILLZONE_KEEPOUT;
   this.HF_GUNOUT = s.HF_GUNOUT;
   this.HF_FOODQUIT = s.HF_FOODQUIT;
+  this.HF_FOODCLOCK = s.HF_FOODCLOCK;
   this.HF_BRAVE = s.HF_BRAVE;
   this.HF_HEAVY = s.HF_HEAVY;
   this.HF_HEAVYSEEN = s.HF_HEAVYSEEN;
@@ -5615,6 +5648,7 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.HF_SHOTLEAVE = s.HF_SHOTLEAVE;
   this.BT_PUSHON = s.BT_PUSHON;
   this.HF_LEAVEAREA = s.HF_LEAVEAREA;
+  this.HF_LEAVETWO = s.HF_LEAVETWO;
   this.HF_FLEEWIDE = s.HF_FLEEWIDE;
   this.HF_CALMSEES = s.HF_CALMSEES;
   this.BT_FRONTLOOK = s.BT_FRONTLOOK;
@@ -5646,6 +5680,11 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.ROAM_REFUSEMEM = s.ROAM_REFUSEMEM;
   this.HF_AREAKEEPOUT = s.HF_AREAKEEPOUT;
   this.UNREACH_AGREE = s.UNREACH_AGREE;
+  this.HF_GIVENUP = s.HF_GIVENUP;
+  this.HF_ROCKSTAND = s.HF_ROCKSTAND;
+  this.HF_ROCKTOUCH = s.HF_ROCKTOUCH;
+  this.HF_ROCKCOAST = s.HF_ROCKCOAST;
+  this.HF_CRASHERCLOCK = s.HF_CRASHERCLOCK;
   this.TM_HELPFOE = s.TM_HELPFOE;
   this.BT_LINESTAND = s.BT_LINESTAND;
   this.HF_AREAASK = s.HF_AREAASK;
@@ -5672,6 +5711,7 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.HF_BOSSPLACE = s.HF_BOSSPLACE;
   this.HF_DREADBOLD = s.HF_DREADBOLD;
   this.HF_TEMPGROUP = s.HF_TEMPGROUP;
+  this.HF_CHAT = s.HF_CHAT;
   this.BT_CORNERHOLD = s.BT_CORNERHOLD;
   this.HF_GROUPMORE = s.HF_GROUPMORE;
   this.TM_CLANS = s.TM_CLANS;
@@ -5680,6 +5720,7 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.BT_NOWALLFIRE = s.BT_NOWALLFIRE;
   this.BT_SQUAD = s.BT_SQUAD;
   this.BT_CLEARPOINT = s.BT_CLEARPOINT;
+  this.HF_TEAMDRONES = s.HF_TEAMDRONES;
 }
 export const AI_CONSTANTS: typeof AI_CONSTANTS_DEF = AI_CONST_OFF ? AI_CONSTANTS_DEF
   : new (AiConstantsShell as unknown as { new (s: typeof AI_CONSTANTS_DEF): typeof AI_CONSTANTS_DEF })(AI_CONSTANTS_DEF);

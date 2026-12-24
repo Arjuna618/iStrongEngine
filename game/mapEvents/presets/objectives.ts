@@ -1,4 +1,4 @@
-import type { BodyTest, EntityType, Id, MapEventsDoc, Named, PlacedEntity, Ref, Row, Rule, StatusDef, TimerDef, VarDef, ZoneLike } from '../doc';
+import type { BodyTest, EntityType, Id, MapEventsDoc, Named, PlacedEntity, Ref, Row, Rule, StatusDef, Target, TimerDef, VarDef, ZoneLike } from '../doc';
 import { drawingOf, drawingSites, type DrawnSite } from '../../modeDrawings';
 import { SMALL_FIX } from '../../smallFixSwitch';
 import { AI_CONSTANTS } from '../../../types';
@@ -54,6 +54,10 @@ export function roleRules(M: { id: () => Id; named: (n: string) => Named; ref: (
     ]));
   }
   return { statuses: [guards, attacks], rules };
+}
+
+export function botsSay(row: (k: string, a: Record<string, unknown>) => Row, who: Target, what: string, most: number, chance: number, wait: readonly [number, number], about?: Target): Row {
+  return row('bots.say', { who, what, most, chance, from: wait[0], to: wait[1], ...(about ? { about } : {}) });
 }
 
 function paintBySide(M: ReturnType<typeof maker>, teams: number): Row[] {
@@ -114,6 +118,10 @@ export function buildDominationWorld(drawingKey: string, teams: number): Objecti
   }
   const roles = roleRules(M, folderBots, takenTag, anyTag, {});
   rules.push(...roles.rules);
+  rules.push(
+    M.rule(folderBots, 'Bots Talk: A Dominator Is Taken', [M.row('body.changed', { who: { forms: takenForms } satisfies BodyTest, how: 'become' })], [], [botsSay(M.row, { w: 'mates' }, 'dom.ours', 2, 70, [0.5, 2.2])]),
+    M.rule(folderBots, 'Bots Talk: A Dominator Is Lost', [M.row('body.died', { who: { forms: takenForms } satisfies BodyTest })], [], [botsSay(M.row, { w: 'mates' }, 'dom.lost', 1, 70, [0.6, 2.4])]),
+  );
   const events: MapEventsDoc = {
     v: 1, nextId: 1,
     meta: { title: d.name, seed: 'match', shipped: `domination-${drawingKey}` },
@@ -223,6 +231,12 @@ export function buildAssaultWorld(drawingKey: string): ObjectiveWorld | null {
   rules.push(...roles.rules);
   if (lockedSay) lockedSay.rule.then.push(M.say(lockedSay.text));
   if (AI_CONSTANTS.BT_LOCKALONE !== 0 && domSites.length > 0) locked.effects.push(M.row('leftAlone', {}));
+  const talk = (name: string, who: BodyTest, to: Ref | null, then: Row[]): Rule => M.rule(folderBots, name, [M.row('body.changed', { who, ...(to ? { to } : {}), how: 'become' })], [], then);
+  rules.push(
+    talk('Bots Talk: A Dominator Changes Hands', isDom, null, [botsSay(M.row, { w: 'mates' }, 'dom.ours', 2, 70, [0.5, 2.2]), botsSay(M.row, { w: 'foes' }, 'dom.lost', 1, 70, [0.6, 2.4])]),
+    talk('Bots Talk: A Sanctuary Is Destroyed', isSanct, { id: sFallen, n: 'Fallen' }, [botsSay(M.row, { w: 'mates' }, 'post.took', 2, 75, [0.4, 2]), botsSay(M.row, { w: 'foes' }, 'post.gone', 2, 70, [0.5, 2.2])]),
+    talk('Bots Talk: A Sanctuary Is Repaired', isSanct, { id: sStand, n: 'Standing' }, [botsSay(M.row, { w: 'mates' }, 'post.back', 2, 70, [0.5, 2.2])]),
+  );
   const events: MapEventsDoc = {
     v: 1, nextId: 1,
     meta: { title: d.name, seed: 'match', shipped: `assault-${drawingKey}` },

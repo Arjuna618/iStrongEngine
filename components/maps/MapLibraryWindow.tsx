@@ -2,7 +2,8 @@ import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import { isTouchScreen } from '../../utils/device';
 import { TEXT_LIMITS } from '../kit/textLimits';
-import { getPlayEntry, cardMapKeyOf } from '../../game/gameModeRegistry';
+import { engineEntry, cardMapKeyOf, hiddenEntry } from '../../game/gameModeRegistry';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { modeCards, entryCardConfig } from './modeCatalog';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -128,6 +129,7 @@ export interface MapLibraryWindowProps {
   onSaveCurrent: () => void;
   onPickRock: (pattern: RockPattern) => void;
   onLoadMode: (key: string | null, item: LibraryItem | null) => void;
+  onPlayMode?: (key: string) => void;
   startOnRocks?: boolean;
   pickOnly?: boolean;
   fillPick?: { tip: string; label: string };
@@ -171,7 +173,7 @@ export const MapLibraryWindow: React.FC<MapLibraryWindowProps> = (p) => {
         if (f.areas && f.areas.areas.length >= 2) requestMapPicture(key, { kind: 'multi', mac: f.areas });
         else requestMapPicture(key, { kind: 'single', config: f.map });
       } else if (builtMazePicturesFailed()) {
-        const e = c.modeKey ? getPlayEntry(c.modeKey) : null;
+        const e = c.modeKey ? engineEntry(c.modeKey) : null;
         const cfg = e ? entryCardConfig(e) : null;
         if (cfg) requestMapPicture(key, { kind: 'single', config: cfg });
       }
@@ -190,6 +192,8 @@ export const MapLibraryWindow: React.FC<MapLibraryWindowProps> = (p) => {
   }, [p.config]);
   const isOn = useCallback((c: MapCard) => p.pickOnly ? !!p.listed?.(c) : c.kind === 'rock' ? rockCardIsUsed(p.config, c.pattern ?? 'random')
     : c.kind === 'maze' && (c.type === MAZE_TYPE_CUSTOM ? isCustomNow : mazeCardIsLoaded(p.config, c.type, MAP_LIB_BUILD_SEED)), [isCustomNow, p.config, p.listed]);
+  const playable = useCallback((c: MapCard): boolean => SMALL_FIX.R1264Q !== 0 && !p.pickOnly && !!p.onPlayMode && c.kind === 'mode' && !c.item && !!c.modeKey && hiddenEntry(c.modeKey) !== null, [p.pickOnly, p.onPlayMode]);
+  const play = useCallback((c: MapCard) => { if (p.onPlayMode && c.modeKey) p.onPlayMode(c.modeKey); }, [p]);
   const tipOf = useCallback((c: MapCard): string => {
     if (p.pickOnly) return `${c.name}. ${p.fillPick ? p.fillPick.tip : p.listed?.(c) ? 'It is in the list already.' : 'Click to add it to the list.'}`;
     if (c.kind === 'rock') {
@@ -197,11 +201,12 @@ export const MapLibraryWindow: React.FC<MapLibraryWindowProps> = (p) => {
       if (!rocksScattered(p.config) || p.config.enableMaze) return `${c.name}. Click to turn the maze off and scatter rocks in this pattern.`;
       return `${c.name}. Click to use this pattern on your map.`;
     }
-    if (c.kind === 'mode') return `${c.name}. Click to make this the mode you edit: its map, its Map Events.`;
+    if (c.kind === 'mode') return playable(c) ? `${c.name}. Click to make this the mode you edit: its map, its Map Events. Its Play button starts it as a match.`
+      : `${c.name}. Click to make this the mode you edit: its map, its Map Events.`;
     if (c.kind === 'mine') return `${c.name}. Click to load it.`;
     if (c.type === MAZE_TYPE_CUSTOM) return 'Custom Editor: an empty grid to build on (your own map if you made one). Click to open it.';
     return `${c.name}. Click to load it.`;
-  }, [isCustomNow, p.config, p.pickOnly, p.listed]);
+  }, [isCustomNow, p.config, p.pickOnly, p.listed, playable]);
 
   const load = useCallback((c: MapCard) => {
     if (c.kind === 'mode') p.onLoadMode(c.modeKey ?? null, c.item);
@@ -251,7 +256,7 @@ export const MapLibraryWindow: React.FC<MapLibraryWindowProps> = (p) => {
           <button type="button" onClick={p.onImport} className="k-btn k-btn-secondary k-btn-md mt-4">Import a Map File</button>
         </div>
       ) : undefined}
-      keyOf={keyOf} ask={ask} isOn={isOn} tipOf={tipOf} onPick={load} onMenu={menu} onClose={p.onClose} />
+      keyOf={keyOf} ask={ask} isOn={isOn} tipOf={tipOf} onPick={load} onMenu={menu} playable={playable} onPlay={play} onClose={p.onClose} />
   );
 };
 
@@ -272,6 +277,8 @@ export interface CardsWindowProps {
   tipOf: (c: MapCard) => string;
   onPick: (c: MapCard) => void;
   onMenu?: (e: React.MouseEvent, c: MapCard, pick: (c: MapCard) => void) => void;
+  playable?: (c: MapCard) => boolean;
+  onPlay?: (c: MapCard) => void;
   onClose: () => void;
 }
 
@@ -331,7 +338,7 @@ export const CardsWindow: React.FC<CardsWindowProps> = (p) => {
   const wearsPumpkins = (c: MapCard): boolean => {
     if (c.kind !== 'mode') return false;
     if (c.item) return pumpkinRocksOf((c.item.fileData.data as unknown as GameModeFile | null)?.config);
-    const e = c.modeKey ? getPlayEntry(c.modeKey) : null;
+    const e = c.modeKey ? engineEntry(c.modeKey) : null;
     return e !== null && e !== undefined && pumpkinRocksOf(e);
   };
 
@@ -380,8 +387,9 @@ export const CardsWindow: React.FC<CardsWindowProps> = (p) => {
     }
   }, [first, last, rows, shown, keyOf, ask, picVer]);
 
-  const { onPick, onMenu } = p;
+  const { onPick, onMenu, onPlay, playable } = p;
   const pick = useCallback((c: MapCard) => { onPick(c); close(); }, [onPick, close]);
+  const play = useCallback((c: MapCard) => { close(); if (onPlay) onPlay(c); }, [onPlay, close]);
   const menu = useCallback((e: React.MouseEvent, c: MapCard) => { if (onMenu) onMenu(e, c, pick); }, [onMenu, pick]);
 
   const card = (
@@ -443,7 +451,7 @@ export const CardsWindow: React.FC<CardsWindowProps> = (p) => {
                     const pic = mapPictures.get(keyOf(c));
                     return (
                       <MapCardView key={c.key} card={c} x={left} y={y} w={w} h={row.h} on={isOn(c)} tip={tipOf(c)} pic={pic} dark={dark} pumpkinDot={wearsPumpkins(c) ? pumpkinDot : ''} scale={scale}
-                        setLiveAt={setLiveAt} onLoad={pick} onMenu={menu} />
+                        setLiveAt={setLiveAt} onLoad={pick} onMenu={menu} onPlay={playable && playable(c) ? play : undefined} />
                     );
                   });
                 })}
@@ -472,7 +480,8 @@ const MapCardView: React.FC<{
   card: MapCard; x: number; y: number; w: number; h: number; on: boolean; tip: string; pic: MapPic | 'fail' | undefined; dark: boolean; pumpkinDot: string; scale: number;
   setLiveAt: number;
   onLoad: (c: MapCard) => void; onMenu: (e: React.MouseEvent, c: MapCard) => void;
-}> = React.memo(({ card, x, y, w, h, on, tip, pic, dark, pumpkinDot, scale, setLiveAt, onLoad, onMenu }) => {
+  onPlay?: (c: MapCard) => void;
+}> = React.memo(({ card, x, y, w, h, on, tip, pic, dark, pumpkinDot, scale, setLiveAt, onLoad, onMenu, onPlay }) => {
   const [fadeIn] = useState(() => performance.now() - setLiveAt < CARD_FADE_WINDOW_MS);
   const Small = card.kind === 'maze' && card.type === MAZE_TYPE_CUSTOM ? HdPaintBrush04 : HdMapFile;
   return (
@@ -487,6 +496,7 @@ const MapCardView: React.FC<{
       <div className="k-hub-bar">
         <Small size={14} className="shrink-0" />
         <span className="k-hub-name">{card.name}</span>
+        {onPlay && <IconButton label="Play As A Match" size="sm" className="shrink-0 -mr-1.5" onClick={e => { e.stopPropagation(); onPlay(card); }}><Play size={14} /></IconButton>}
       </div>
       <div className="absolute overflow-hidden rounded-b-[11px]" style={{ left: 1, right: 1, top: BAR_H, height: h - 1 }}>
         <CardPicture pic={pic} aspect={card.aspect} bw={Math.max(4, w - 2)} bh={Math.max(4, h - 1)} Icon={Small}

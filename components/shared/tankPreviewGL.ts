@@ -1,8 +1,9 @@
 import { LibraryGL, type LibFrame, type LibPass, type LibSlot } from '../library/libraryGL';
-import { rgb01, type LibPicture } from '../library/libraryPictures';
+import { rgb01, tankPicture, type LibPicture } from '../library/libraryPictures';
 import { ctIconParts, CT_PART_STRIDE } from '../../utils/classTreeIcon';
 import { cmBorderRgb, cmHex, CM, CM_USE } from '../../utils/colorMap';
 import { borderBlendFor, gameDark } from '../../utils/gameTheme';
+import { SMALL_FIX } from '../../game/smallFixSwitch';
 import type { TankConfig } from '../../types';
 
 export interface PreviewItem {
@@ -53,8 +54,8 @@ export function previewPicture(config: TankConfig, dark: boolean, colorOverride:
   const out: number[] = [];
   try { ctIconParts(config, dark, colorOverride || undefined, out, layerTeam || undefined); }
   catch (err) { console.error('[TankPreview] picture', err); return null; }
-  if (out.length < CT_PART_STRIDE) return null;
-  return { parts: Float32Array.from(out), anim: '', alpha: 1, veilMesh: -1, veilScale: 0, veilRot: 0 };
+  if (out.length < CT_PART_STRIDE && SMALL_FIX.R1267 === 0) return null;
+  return tankPicture(out);
 }
 
 const items = new Set<PreviewItem>();

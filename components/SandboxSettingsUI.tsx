@@ -185,6 +185,9 @@ export const SandboxSettingsUI: React.FC<Props> = ({ logic, onUpdate, className,
         <ToggleRow label="Show Player Names" description="Each tank's name above it." checked={s.showPlayerNames} onChange={v => handleChange('showPlayerNames', v)} />
         <ToggleRow label="Show Player Scores" description="Each tank's score under its name." checked={s.showPlayerScores} onChange={v => handleChange('showPlayerScores', v)} />
         <ToggleRow label="Show Kills Bar" description="The kills bar above your XP bar." checked={s.showKillsBar} onChange={v => handleChange('showKillsBar', v)} />
+        <ToggleRow label="Bots Chat" description="Bots write in the chat and answer you."
+          help="Bots write about what happens to them and answer what you write. In a free for all you can ask a bot for peace, ask it to play with you, or provoke it. A bot that agrees to play with you follows you, even through portals. Off: bots never write and never react to what you write."
+          checked={s.botsChat} onChange={v => handleChange('botsChat', v)} />
       </Group>
 
       <Collapse open={developer && logic.debugAccess()} gapInside reveal="self" ownAct>

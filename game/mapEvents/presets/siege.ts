@@ -1,6 +1,7 @@
 import type { AreaGroup, BodyTest, EntityType, Id, MapEventsDoc, Named, PlacedEntity, PlaceRule, Ref, Row, Rule, StatusDef, TimerDef, VarDef, ZoneLike, ZoneRect } from '../doc';
 import { FINAL_TANKS, CELESTIAL_TANKS, TERRESTRIAL_TANKS, ELITE_CRASHER_TANKS, SHINY_TANKS, SIEGE_SCORES, siegeWavePlan } from './siegeWaves';
 import type { SiegeWaveRefs } from './siegeWaves';
+import { botsSay } from './objectives';
 import { SMALL_FIX } from '../../smallFixSwitch';
 import { AI_CONSTANTS } from '../../../types';
 import { bossShares } from '../../statShares';
@@ -267,6 +268,14 @@ export function buildSiegeWorld(which: SiegeMapId): SiegeWorld {
   }
   const moreTags: Named[] = [];
   if (SMALL_FIX.R1135 !== 0) { const fallen = named('Fallen Sanctuary'); for (const r of fallenRefs) r.id = fallen.id; moreTags.push(fallen); }
+  const ourSide = { w: 'team', team: 'team1' } as const;
+  rules.push(
+    rule(folderSide, 'Bots Talk: A Wave Comes', [row('wave.started', { plan: planRef })], [], [botsSay(row, ourSide, 'wave.come', 2, 65, [0.5, 2.5])]),
+    rule(folderSide, 'Bots Talk: A Wave Is Beaten', [row('wave.cleared', { plan: planRef, test: { from: 2 } })], [], [botsSay(row, ourSide, 'wave.done', 2, 65, [0.4, 2.2])]),
+    rule(folderSide, 'Bots Talk: A Sanctuary Is Lost', [row('body.changed', { who: sanctTest, to: { id: fallenId, n: 'Fallen' }, how: 'become' })], [row('cmp', { a: standingCount, op: 'ge', b: 1 })], [botsSay(row, ourSide, 'post.gone', 2, 70, [0.4, 2])]),
+    rule(folderSide, 'Bots Talk: A Sanctuary Is Back', [row('body.changed', { who: sanctTest, to: { id: standingId, n: 'Standing' }, how: 'become' })], [], [botsSay(row, ourSide, 'post.back', 2, 70, [0.5, 2.2])]),
+    rule(folderSide, 'Bots Talk: The Last Stand', [row('count.crossed', { tag: ref(standing), n: 0, dir: 'fallsTo' })], [], [botsSay(row, ourSide, 'last.stand', 3, 80, [0.3, 2])]),
+  );
 
   const events: MapEventsDoc = {
     v: 1, nextId: 1,

@@ -3,6 +3,7 @@ import { behaviorsOf, rectsOf } from './doc';
 import { zoneBaseTeam } from '../baseAreas';
 import { previewMeans } from './waves';
 import { setAt } from './docOps';
+import { botsSayHides } from './registry';
 
 export interface Lint {
   code: string;
@@ -68,6 +69,9 @@ export function lintEvents(doc: MapEventsDoc | undefined, zones: readonly ZoneLi
     if (r.then.length === 0) add('rule-no-steps', `Map Event "${r.name}" does nothing yet.`, r.id, true);
     let run = 0, most = 0;
     for (const s of r.then) { run = s.k === 'say' && !s.off ? run + 1 : s.k === 'wait' ? 0 : run; if (run > most) most = run; }
+    let mute = false;
+    walkRows(r.then, s => { if (s.k === 'bots.say' && !s.off && !botsSayHides(s.a, 'lines') && !(Array.isArray(s.a.lines) && s.a.lines.some(l => typeof l === 'string' && l.trim() !== ''))) mute = true; });
+    if (mute) add('bots-say-nothing', `Map Event "${r.name}": a bot shall say one of your own lines, and none is written yet.`, r.id, true);
     if (most > 4) add('say-many', `Map Event "${r.name}" says ${most} lines at once, and the screen holds four: wait between them, or the first go at once.`, r.id, true);
   }
 

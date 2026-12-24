@@ -3,6 +3,11 @@ import type { RealmSource } from './realmTypes';
 import { nestGrowth, growRounds, takeLayerGunWhy, layerMountIdsOf } from './realmRounds';
 import { inDrawnBody } from './realmBody';
 import { SMALL_FIX } from '../smallFixSwitch';
+import { bossHeld, bossHit, bossPower, bossTotal, sentinelPower } from './bossPower';
+import { feelOf, feelSame } from './realmFeel';
+import type { RealmFeel } from './realmFeel';
+import { bossSpray } from './realmSpray';
+import { dronesFit, fitShare, smallerTurrets, turretShare } from './realmDrawn';
 
 type Obj = Record<string, unknown>;
 
@@ -21,9 +26,18 @@ const FAMILIES: readonly { family: string; label: string; code: string }[] = [
   { family: 'rammers', label: 'Rammers', code: 'X' },
   { family: 'celestials', label: 'Celestials', code: 'C' },
 ];
+const C_FAMILIES = ['terrestrials', 'celestials', 'eternals'];
+const FAMILIES_SPLIT: readonly { family: string; label: string; code: string }[] = [
+  ...FAMILIES.slice(0, -1),
+  { family: 'terrestrials', label: 'Terrestrials', code: 'C' },
+  { family: 'celestials', label: 'Celestials', code: 'C' },
+  { family: 'eternals', label: 'Eternals', code: 'C' },
+];
+const familiesNow = (): typeof FAMILIES => (SMALL_FIX.R1264A !== 0 ? FAMILIES_SPLIT : FAMILIES);
 
 const E_FORM_FILE: Record<string, string> = { s: 'sentryGun', l: 'sprayerLegion', e: 'eliteSprayer', d: 'deltaSprayer', g: 'legionaryCrasher' };
 const E_FORM_TIER: Record<string, number> = { l: 2, e: 3, d: 4, g: 5, own: 5 };
+const E_FORM_TIER_EO: Record<string, number> = { e: 1, d: 2, g: 3, l: 2, own: 5 };
 const E_SLOTS: Record<string, [number, number]> = { s: [0, 1], l: [3, 0], e: [6, 1], d: [9, 1], g: [3, 3] };
 const E_WORD: Record<string, string> = { e: 'Elite', d: 'Delta', g: 'Legionary' };
 const E_OWN_LEGIONARY = 'legionaryCrasher';
@@ -44,7 +58,8 @@ const CELESTIALS = ['paladin', 'aether', 'alcis', 'anubis', 'apollo', 'atlas', '
   'ullr', 'vor', 'zaphkiel'];
 const ETERNALS = ['ragnarok', 'kronos', 'amun'];
 const C_TPLS: readonly string[] = [...TERRESTRIALS, ...CELESTIALS, ...ETERNALS];
-const CAP_FILE: Record<string, string> = { E: 'eliteSpawner', X: 'eliteSpawner', N: 'nestKeeper', R: 'roguePalisade', C: 'ares' };
+const SENTINELS: Readonly<Record<string, string>> = { sentinelMinigun: 'minigun', sentinelLauncher: 'launcher', sentinelCrossbow: 'crossbow' };
+const CAP_FILE: Record<string, string> = { E: 'eliteSpawner', S: 'eliteSpawner', X: 'eliteSpawner', N: 'nestKeeper', R: 'roguePalisade', C: 'ares' };
 const NEST_LABEL = ['', 'Beta', 'Alpha'];
 const SHAPE_WORD: Record<number, string> = { 0: 'egg', 3: 'triangle', 4: 'square', 5: 'pentagon', 6: 'hexagon' };
 const NEST_TOP = 2;
@@ -92,6 +107,16 @@ const r3 = (v: unknown, d: number): number => Math.round(num(v, d) * 1000) / 100
 const delayed = (b: PackPiece): boolean => SMALL_FIX.R1187G === 0 && num(b.delay, 0) > 0;
 const lookSig = (bs: readonly PackPiece[]): string => JSON.stringify(bs.map((b) => [r3(b.length, 1), r3(b.width, 0), r3(b.aspect, 1), r3(b.xOffset, 0), r3(b.yOffset, 0), r3(b.angle, 0), delayed(b), clsOf(b), kindOf(b.projectileType), kindOf(b.projectileBehaviors)]));
 
+const _retagParts = new WeakMap<object, { donor: string; parts: string[] }>();
+function retagKept<T>(o: T, donor: string, tag: string): T {
+  if (SMALL_FIX.G1474 === 0 || !o || typeof o !== 'object') return retag(o, donor, tag);
+  let c = _retagParts.get(o as unknown as object);
+  if (c === undefined || c.donor !== donor) { c = { donor, parts: JSON.stringify(o).split('"' + donor + '__') }; _retagParts.set(o as unknown as object, c); }
+  const p = JSON.parse(c.parts.join('"' + tag + '__')) as T;
+  const r = objOf(p);
+  if (r && typeof r.id === 'string' && !r.id.startsWith(tag + '__')) r.id = tag + '__' + r.id;
+  return p;
+}
 function retag<T>(o: T, donor: string, tag: string): T {
   const p = JSON.parse(JSON.stringify(o).split('"' + donor + '__').join('"' + tag + '__')) as T;
   const r = objOf(p);
@@ -208,11 +233,16 @@ interface Cache {
   t1: string[] | null;
   parents: Map<string, string[]> | null;
   legions: Set<string> | null;
+  feels: Map<string, RealmFeel | null>;
+  sent: Map<string, Map<string, string[]>>;
+  made: Map<string, string[]>;
+  files: Map<string, PackFile>;
+  fit: Map<string, number>;
 }
 const CACHES = new WeakMap<RealmSource, Cache>();
 function cacheOf(src: RealmSource): Cache {
   let c = CACHES.get(src);
-  if (!c) { c = { guns: new Map(), slots: new Map(), allow: new Map(), eslots: new Map(), lists: new Map(), t1: null, parents: null, legions: null }; CACHES.set(src, c); }
+  if (!c) { c = { guns: new Map(), slots: new Map(), allow: new Map(), eslots: new Map(), lists: new Map(), t1: null, parents: null, legions: null, feels: new Map(), sent: new Map(), made: new Map(), files: new Map(), fit: new Map() }; CACHES.set(src, c); }
   return c;
 }
 
@@ -273,6 +303,151 @@ function upOf(src: RealmSource, key: string, tier: number, swap: string | null):
   C.lists.set(ck, out);
   return out;
 }
+const armFeel = (subs: readonly PackPiece[]): RealmFeel => noNumbers(feelOf({ turrets: [{ turretType: 'auto', autoCircleSize: 25, autoSubTurrets: subs.filter((b) => b.turretType !== 'auto') }] } as unknown as PackData));
+const noNumbers = (f: RealmFeel): RealmFeel => ({ ...f, parts: f.parts.map((p) => ({ ...p, k: p.k.replace(/:-?[0-9]+x-?[0-9]+/g, ''), n: [] })) });
+function gunLook(src: RealmSource, key: string, arm: boolean): RealmFeel | null {
+  const C = cacheOf(src), ck = (arm ? 'a|' : 'g|') + key;
+  let f = C.feels.get(ck);
+  if (f === undefined) {
+    const g = gunOf(src, key);
+    f = !g ? null : arm ? armFeel(g.bs) : noNumbers(feelOf({ turrets: [{ ...g.main, xOffset: 0, yOffset: 0, angle: 0, length: 1, width: 1 }] } as unknown as PackData));
+    C.feels.set(ck, f);
+  }
+  return f;
+}
+const FEELS_MAX = 4000;
+function* bossFeelGen(src: RealmSource, st: State): Generator<void, RealmFeel | null, void> {
+  const k = check(src, st) ? encode(src, st) : null;
+  if (!k) return null;
+  const C = cacheOf(src);
+  let f = C.feels.get(k);
+  if (f === undefined) {
+    const F = SMALL_FIX.R1265P !== 0 ? yield* buildBossGen(k, src) : buildBossRealm(k, src);
+    f = F ? feelOf(F.data) : null;
+    if (C.feels.size > FEELS_MAX) C.feels.clear();
+    C.feels.set(k, f);
+  }
+  return f;
+}
+function feltSteps(src: RealmSource, up: readonly string[], look: RealmFeel | null, st: State, next: (k: string) => State, swap: string | null = null, kind: string | undefined = undefined): string[] {
+  const g = feltStepsGen(src, up, look, st, next, swap, kind);
+  for (;;) { const r = g.next(); if (r.done === true) return r.value; }
+}
+function* feltStepsGen(src: RealmSource, up: readonly string[], look: RealmFeel | null, st: State, next: (k: string) => State, swap: string | null, kind: string | undefined): Generator<void, string[], void> {
+  if (SMALL_FIX.R1234 === 0 || look === null) return up as string[];
+  const arm = swap === null;
+  let mine: RealmFeel | null | undefined;
+  const alike = (a: RealmFeel | null, k: string): boolean => { const b = gunLook(src, k, arm); return a !== null && b !== null && feelSame(a, b); };
+  const dead = function* (k: string): Generator<void, boolean, void> {
+    if (!alike(look, k)) return false;
+    if (mine === undefined) { mine = yield* bossFeelGen(src, st); yield; }
+    const f: RealmFeel | null = mine ? yield* bossFeelGen(src, next(k)) : null;
+    yield;
+    return !!mine && !!f && feelSame(mine, f);
+  };
+  const past: string[] = [];
+  for (const k of up) if (yield* dead(k)) past.push(k);
+  if (!past.length) return up as string[];
+  const out = up.filter((k) => past.indexOf(k) < 0), seen = new Set<string>(up);
+  for (let n = 0; n < past.length; n++) for (const k of upOf(src, past[n], src.arTier(past[n]) + 1, swap)) {
+    if (seen.has(k) || (kind !== undefined && gunOf(src, k)?.mainSig === kind)) continue;
+    seen.add(k);
+    if (yield* dead(k)) { past.push(k); continue; }
+    const L = gunLook(src, k, arm);
+    let there = false;
+    for (const c of out) {
+      if (!alike(L, c)) continue;
+      const a = yield* bossFeelGen(src, next(k)); yield;
+      const b = yield* bossFeelGen(src, next(c)); yield;
+      if (!!a && !!b && feelSame(a, b)) { there = true; break; }
+    }
+    if (!there) out.push(k);
+  }
+  return out;
+}
+interface SeenPart { key: string; under: boolean; x: number; y: number; ux: number; uy: number; len: number; h0: number; h1: number; r: number; hx: number; hy: number; hr: number; }
+interface Seen { body: string; sides: number; parts: SeenPart[]; area: number; }
+const s3 = (v: number): number => Math.round(v * 1000) / 1000;
+function seenOf(d: PackData): Seen {
+  const parts: SeenPart[] = [], onL = layerIndexOf(d), o = d as Obj;
+  const put = (t: PackPiece, x: number, y: number, a: number, s: number, under: boolean, hx: number, hy: number, hr: number): void => {
+    const len = mapVal(num(t.length, 1), 1, 100, 0.02, 21) * s, h0 = mapVal(num(t.width, 0), 0, 50, 0, 1.92) * s / 2, h1 = h0 * num(t.aspect, 1), ux = Math.cos(a), uy = Math.sin(a);
+    parts.push({ key: [s3(x), s3(y), s3(ux), s3(uy), s3(len), s3(h0), s3(h1), t.color, t.look ? JSON.stringify(t.look) : '', under].join('|'), under, x, y, ux, uy, len, h0, h1, r: 0, hx, hy, hr });
+  };
+  for (const t of d.turrets || []) {
+    const li = onL.get(t.id), L = li === undefined ? null : (d.bodyLayers || [])[li], s = L ? num(L.sizeRatio, 1) : 1, x = (L ? num(L.x, 0) : 0) + num(t.xOffset, 0) * s, y = (L ? num(L.y, 0) : 0) + num(t.yOffset, 0) * s;
+    const a = num(t.angle, 0), under = !L && !t.aboveTankBody;
+    if (t.turretType !== 'auto') { put(t, x, y, a, s, under, 0, 0, 0); continue; }
+    const r = mapVal(num(t.autoCircleSize, 25), 0, 50, 0, 1.92) * 0.7 * s, c = Math.cos(a), n = Math.sin(a), shown = !t.autoCircleHidden;
+    if (shown) parts.push({ key: ['o', s3(x), s3(y), s3(r), t.color, num(t.autoCircleBaseSides, 0), under].join('|'), under, x, y, ux: 1, uy: 0, len: 0, h0: 0, h1: 0, r, hx: 0, hy: 0, hr: 0 });
+    for (const u of t.autoSubTurrets || []) {
+      const ux = num(u.xOffset, 0) * r, uy = num(u.yOffset, 0) * r;
+      put(u, x + ux * c - uy * n, y + ux * n + uy * c, a + num(u.angle, 0), r, under, x, y, shown && u.aboveBase !== true ? r : 0);
+    }
+  }
+  const body = JSON.stringify([o.tankSides, o.tankSize, o.tankShapeDepth, o.tankColor, (d.bodyLayers || []).map((L) => ({ ...L, id: 0, turretIds: 0 }))]);
+  const S: Seen = { body, sides: num(o.tankSides, 0), parts, area: 0 };
+  let reach = 1;
+  for (const L of d.bodyLayers || []) reach = Math.max(reach, num(L.sizeRatio, 1));
+  const own = Math.PI * reach * reach;
+  S.area = own + seenArea(S, parts, null, reach);
+  return S;
+}
+const inSeen = (p: SeenPart, px: number, py: number): boolean => {
+  const x = px - p.x, y = py - p.y;
+  if (p.r > 0) return x * x + y * y <= p.r * p.r;
+  if (p.hr > 0 && (px - p.hx) * (px - p.hx) + (py - p.hy) * (py - p.hy) <= p.hr * p.hr) return false;
+  const along = x * p.ux + y * p.uy;
+  return along >= 0 && along <= p.len && Math.abs(y * p.ux - x * p.uy) <= p.h0 + (p.h1 - p.h0) * (p.len > 0 ? along / p.len : 0);
+};
+function seenArea(S: Seen, A: readonly SeenPart[], B: readonly SeenPart[] | null, reach: number): number {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of B ? [A, B] : [A]) for (const p of l) {
+    const m = p.r > 0 ? p.r : Math.max(p.h0, p.h1), ex = p.x + p.ux * p.len, ey = p.y + p.uy * p.len;
+    x0 = Math.min(x0, p.x - m, ex - m); y0 = Math.min(y0, p.y - m, ey - m); x1 = Math.max(x1, p.x + m, ex + m); y1 = Math.max(y1, p.y + m, ey + m);
+  }
+  if (!(x1 > x0) || !(y1 > y0)) return 0;
+  const M = 44, dx = (x1 - x0) / M, dy = (y1 - y0) / M;
+  let n = 0;
+  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) {
+    const px = x0 + (i + 0.5) * dx, py = y0 + (j + 0.5) * dy, hid = inDrawnBody(px, py, S.sides);
+    if (B === null && px * px + py * py <= reach * reach) continue;
+    let a = false, b = false;
+    for (const p of A) if (!(hid && p.under) && inSeen(p, px, py)) { a = true; break; }
+    if (B) for (const p of B) if (!(hid && p.under) && inSeen(p, px, py)) { b = true; break; }
+    if (a !== b) n++;
+  }
+  return n * dx * dy;
+}
+function seenChange(a: Seen, b: Seen): number {
+  if (a.body !== b.body) return 1;
+  const left = new Map<string, SeenPart[]>(), A: SeenPart[] = [], B: SeenPart[] = [];
+  for (const p of a.parts) { const l = left.get(p.key); if (l) l.push(p); else left.set(p.key, [p]); }
+  for (const p of b.parts) { const l = left.get(p.key); if (l && l.length) l.pop(); else B.push(p); }
+  for (const l of left.values()) for (const p of l) A.push(p);
+  return A.length || B.length ? seenArea(a, A, B, 0) / a.area : 0;
+}
+const STEP_SAME = 0.01, SEEN_SAME = 0.005;
+const MADE_MAX = 16;
+function* feltUpsGen(src: RealmSource, st: State, key: string, ups: readonly State[]): Generator<void, State[], void> {
+  const F = ups.length > 1 && st.f !== 'S' ? (SMALL_FIX.R1265P !== 0 ? yield* buildBossGen(key, src) : buildBossRealm(key, src)) : null;
+  if (!F) return ups as State[];
+  const files = cacheOf(src).files; files.clear();
+  const w = bossTotal(key, F.data), me = seenOf(F.data), out: State[] = [], same: State[] = [];
+  yield;
+  for (const c of ups) {
+    if (c.f === 'E' && st.f === 'E' && c.form !== st.form) { out.push(c); continue; }
+    if (c.f === 'M' && st.f === 'M' && c.n !== st.n) { if (st.n === 0) out.push(c); else same.push(c); continue; }
+    const k = encode(src, c), D = !k ? null : SMALL_FIX.R1265P !== 0 ? yield* buildBossGen(k, src) : buildBossRealm(k, src);
+    if (!k || !D) continue;
+    if (SMALL_FIX.R1265P !== 0) { files.set(k, D); yield; }
+    const q = w > 0 ? bossTotal(k, D.data) / w : 1;
+    if (q > 1 + STEP_SAME) out.push(c);
+    else if (q >= 1 - STEP_SAME) { if (seenChange(me, seenOf(D.data)) >= SEEN_SAME) out.push(c); else same.push(c); }
+    yield;
+  }
+  return out.length ? out : same.length ? same : ups as State[];
+}
 const SHRINK_FLOOR = 0.727;
 const shrinkOf = (g: Gun, allow: number): number => (g.reach <= 1 || g.reach <= allow + 1e-9 ? 1 : allow / g.reach);
 const fitsReach = (g: Gun, allow: number): boolean => allow >= 0 && shrinkOf(g, allow) >= SHRINK_FLOOR;
@@ -298,6 +473,15 @@ function poolHeld(d: PackData): number {
   return held;
 }
 function subBudgetOf(src: RealmSource, code: string, baseKey: string): number {
+  if (SMALL_FIX.G1464 === 0) return subBudgetRaw(src, code, baseKey);
+  const C = cacheOf(src), ck = 'subb|' + code + '|' + baseKey;
+  const was = C.allow.get(ck);
+  if (was !== undefined) return was;
+  const v = subBudgetRaw(src, code, baseKey);
+  C.allow.set(ck, v);
+  return v;
+}
+function subBudgetRaw(src: RealmSource, code: string, baseKey: string): number {
   const B = src.fileOf(baseKey);
   const own = Math.max(0, budgetOf(src, code, baseKey) - (B ? poolHeld(B.data) : 0));
   const lv = code === 'C' ? cFormIndex(baseKey) : -1;
@@ -322,7 +506,8 @@ function budgetOf(src: RealmSource, code: string, baseKey: string): number {
 function armInto(d: PackData, ids: readonly string[], g: Gun, k: number): void {
   for (const t of d.turrets) {
     if (!ids.includes(t.id)) continue;
-    const subs = g.bs.map((b, n) => retag(b, g.key, t.id + '~' + n));
+    const bs = SMALL_FIX.R1218 !== 0 ? g.bs.filter((b) => b.turretType !== 'auto') : g.bs;
+    const subs = bs.map((b, n) => retagKept(b, g.key, t.id + '~' + n));
     for (const u of subs) {
       const p = ptOf(u);
       if (p && isPool(u) && !(num(p.maxAlive, 0) > 0) && g.share > 0) p.maxAlive = g.share;
@@ -331,16 +516,19 @@ function armInto(d: PackData, ids: readonly string[], g: Gun, k: number): void {
       u.length = Math.max(1, mapVal(mapVal(num(u.length, 1), 1, 100, 0.02, 21) * k, 0.02, 21, 1, 100));
     }
     t.autoSubTurrets = subs;
-    t.primarySubTurretId = subs[g.prim].id;
+    const pi = bs.indexOf(g.bs[g.prim]);
+    t.primarySubTurretId = subs[SMALL_FIX.R1218 === 0 ? g.prim : pi >= 0 ? pi : Math.max(0, bs.indexOf(g.main))].id;
   }
 }
+const FIRE_1463 = ['bps', 'speed', 'knockback', 'spread', 'shudder', 'bulletDamage', 'bulletHealthBase', 'bulletPenetration', 'bulletLifetime', 'shootResist', 'shootDensity', 'fightResist', 'projectileType', 'projectileBehaviors'];
 function swapInto(d: PackData, ids: readonly string[], g: Gun): void {
   const FIRE = ['bps', 'speed', 'knockback', 'spread', 'shudder', 'bulletDamage', 'bulletHealthBase', 'bulletPenetration', 'bulletLifetime', 'shootResist', 'shootDensity', 'projectileType', 'projectileBehaviors'];
   for (const t of d.turrets) {
     if (!ids.includes(t.id)) continue;
     const keep = num(ptOf(t)?.maxAlive, 0);
-    const m = retag(g.main, g.key, t.id + '~w') as Obj;
-    for (const f of FIRE) if (f in m) (t as Obj)[f] = m[f];
+    const m = retagKept(g.main, g.key, t.id + '~w') as Obj;
+    if (SMALL_FIX.G1463 !== 0) { for (const f of FIRE_1463) { if (f in m) (t as Obj)[f] = m[f]; else delete (t as Obj)[f]; } }
+    else for (const f of FIRE) if (f in m) (t as Obj)[f] = m[f];
     const p = ptOf(t);
     if (p && keep > 0) p.maxAlive = keep;
   }
@@ -418,7 +606,8 @@ interface EState { f: 'E'; form: string; ring: string; centre: string; }
 interface MState { f: 'M'; base: string; T: number; n: number; auto: string; }
 interface GState { f: 'N' | 'R' | 'C'; tpl: string; slots: string[]; }
 interface XState { f: 'X'; base: string; groups: string[]; }
-type State = EState | MState | GState | XState;
+interface SState { f: 'S'; base: string; gun: string; }
+type State = EState | MState | GState | XState | SState;
 
 function decode(key: string): State | null {
   if (typeof key !== 'string' || !key.startsWith('rb~')) return null;
@@ -433,6 +622,7 @@ function decode(key: string): State | null {
       if (!gs.every((x) => KEY_PART.test(x)) || gs.length > 2 || (gs.length === 2 && (form === 's' || form === 'l' || form === 'own'))) return null;
       return { f: 'E', form, ring: gs[0], centre: gs[1] ?? gs[0] };
     }
+    case 'S': return p.length === 5 && p[3] in SENTINELS && (p[4] === OWN || KEY_PART.test(p[4])) ? { f: 'S', base: p[3], gun: p[4] === OWN ? '' : p[4] } : null;
     case 'M': {
       if (p.length !== 7 || !KEY_PART.test(p[3]) || !/^[01]$/.test(p[4]) || !/^[0-9]$/.test(p[5]) || !(p[6] === OWN || KEY_PART.test(p[6]))) return null;
       return { f: 'M', base: p[3], T: Number(p[4]), n: Number(p[5]), auto: p[6] === OWN ? '' : p[6] };
@@ -465,14 +655,8 @@ function encode(src: RealmSource, st: State): string | null {
   };
   const enc = (ks: readonly string[]): string => ks.map((k) => k || OWN).join('.');
   switch (st.f) {
-    case 'E': {
-      let tier: number;
-      if (st.form === 's') tier = tierOf(st.ring) - 1;
-      else tier = E_FORM_TIER[st.form];
-      if (!(tier >= 0)) return null;
-      const two = st.form === 'e' || st.form === 'd' || st.form === 'g';
-      return 'rb~E~' + tier + '~' + st.form + '~' + st.ring + (two && st.centre !== st.ring ? '.' + st.centre : '');
-    }
+    case 'E': return eKey(src, st, SMALL_FIX.R1187EO !== 0);
+    case 'S': return 'rb~S~' + (st.gun ? tierOf(st.gun) - tierOf(SENTINELS[st.base]) : 0) + '~' + st.base + '~' + (st.gun || OWN);
     case 'M': {
       const at = st.auto ? tierOf(st.auto) : -1;
       if (st.auto && at < 0) return null;
@@ -494,7 +678,7 @@ function baseOf(src: RealmSource, st: State): string {
   switch (st.f) {
     case 'E': return st.form === 'own' ? st.ring : (eOwnKey(src, st.form, st.ring, st.centre) || E_FORM_FILE[st.form]);
     case 'M': return st.T && st.base === THAUM_FROM ? THAUM_TO : st.base;
-    case 'X': return st.base;
+    case 'X': case 'S': return st.base;
     default: return st.tpl;
   }
 }
@@ -540,14 +724,14 @@ function* eSlotsOfGen(src: RealmSource, form: string): Generator<void, ESlots | 
   C.eslots.set(form, out);
   return out;
 }
-function eFits(src: RealmSource, form: string, ring: string, centre: string): boolean {
+function eFits(src: RealmSource, form: string, ring: string, centre: string, noCap = false): boolean {
   if (eOwnKey(src, form, ring, centre)) return true;
   const gR = gunOf(src, ring), gC = gunOf(src, centre), sl = eSlotsOf(src, form);
   if (!gR || !gC || !gR.ok || !gC.ok || !sl) return false;
   const onR = form === 's' ? null : gR, onC = form === 's' ? gR : form === 'l' ? null : gC;
   if (sl.R.length && !(onR && fitsReach(onR, sl.allowR) && (sl.topR || onR.fwd))) return false;
   if (sl.C.length && !(onC && fitsReach(onC, sl.allowC) && (sl.topC || onC.fwd))) return false;
-  return (onR ? onR.pool * sl.R.length : 0) + (onC ? onC.pool * sl.C.length : 0) <= sl.budget;
+  return noCap || (onR ? onR.pool * sl.R.length : 0) + (onC ? onC.pool * sl.C.length : 0) <= sl.budget;
 }
 function legionLine(src: RealmSource, g: string): string[] {
   const out = [g];
@@ -577,6 +761,16 @@ function treeLegions(src: RealmSource): Set<string> {
   return C.legions;
 }
 function legionCycle(src: RealmSource, st: EState): string[] {
+  if (SMALL_FIX.G1454 === 0) return legionCycleRaw(src, st);
+  const C = cacheOf(src), ck = 'lc|' + (SMALL_FIX.R1187EO !== 0 ? 1 : 0) + '|' + st.ring + '|' + st.centre;
+  const was = C.lists.get(ck);
+  if (was !== undefined) return was;
+  const v = legionCycleRaw(src, st);
+  C.lists.set(ck, v);
+  return v;
+}
+function legionCycleRaw(src: RealmSource, st: EState): string[] {
+  if (SMALL_FIX.R1187EO !== 0) return legionCycleEO(src, st);
   const sl = eSlotsOf(src, 'g');
   if (!sl) return [];
   const from3 = (k: string): string[] => {
@@ -601,7 +795,8 @@ function legionCycle(src: RealmSource, st: EState): string[] {
   for (const L of lines) put({ f: 'E', form: 'l', ring: L, centre: L });
   return out;
 }
-function eCheck(src: RealmSource, st: EState): boolean {
+function eCheck(src: RealmSource, st: EState): boolean { return SMALL_FIX.R1187EO !== 0 ? eCheckEO(src, st) : eCheckOld(src, st); }
+function eCheckOld(src: RealmSource, st: EState): boolean {
   const t = (k: string): number => src.arTier(k);
   switch (st.form) {
     case 'own': return st.ring === E_OWN_LEGIONARY && !!src.fileOf(st.ring);
@@ -616,6 +811,7 @@ function eCheck(src: RealmSource, st: EState): boolean {
   }
 }
 function eChildren(src: RealmSource, st: EState): State[] {
+  if (SMALL_FIX.R1187EO !== 0) return eChildrenEO(src, st);
   const out: State[] = [];
   const add = (form: string, ring: string, centre: string): void => { if (eFits(src, form, ring, centre)) out.push({ f: 'E', form, ring, centre }); };
   switch (st.form) {
@@ -646,6 +842,130 @@ function eChildren(src: RealmSource, st: EState): State[] {
   }
   return out;
 }
+function eKey(src: RealmSource, st: EState, eo: boolean): string | null {
+  const two = st.form === 'e' || st.form === 'd' || st.form === 'g';
+  let tier: number;
+  if (st.form === 's') tier = src.arTier(st.ring) - 1;
+  else if (eo && two) tier = eTierEO(src, st);
+  else tier = E_FORM_TIER[st.form];
+  if (!(tier >= 0)) return null;
+  return 'rb~E~' + tier + '~' + st.form + '~' + st.ring + (two && st.centre !== st.ring ? '.' + st.centre : '');
+}
+function eTierEO(src: RealmSource, st: EState): number {
+  const a = src.arTier(st.ring), b = src.arTier(st.centre);
+  return a >= 1 && b >= 1 && st.form in E_WORD ? E_FORM_TIER_EO[st.form] + a - 1 + b - 1 : -1;
+}
+function eNameTop(form: string, ring: string, centre: string | null): string {
+  if (!(form in E_WORD) || !centre || centre === ring) return eName(form, ring, centre);
+  const r = ring.split(/[\s-]+/), c0 = centre.split(/[\s-]+/)[0];
+  if (r[r.length - 1] !== c0) return eName(form, ring, centre);
+  const rest = centre.slice(c0.length).replace(/^[\s-]+/, '');
+  return E_WORD[form] + ' ' + ring + ' Top' + (rest ? ' ' + rest : '');
+}
+function eLineOf(src: RealmSource, k: string): string[] {
+  const C = cacheOf(src), ck = 'eoLine|' + k;
+  const kept = C.lists.get(ck);
+  if (kept) return kept;
+  const out: string[] = [], t = src.arTier(k);
+  if (t === 1) { if (t1Of(src).includes(k)) out.push(k); }
+  else if (t > 1) for (const p of downOf(src, k)) for (const x of eLineOf(src, p)) if (!out.includes(x)) out.push(x);
+  C.lists.set(ck, out);
+  return out;
+}
+function eCheckEO(src: RealmSource, st: EState): boolean {
+  const t = (k: string): number => src.arTier(k);
+  switch (st.form) {
+    case 'own': return st.ring === E_OWN_LEGIONARY && !!src.fileOf(st.ring);
+    case 's': return (SMALL_FIX.R1264W !== 0 ? t(st.ring) >= 1 && eLineOf(src, st.ring).length > 0 : t(st.ring) === 1) && eFits(src, 's', st.ring, st.ring);
+    case 'e': case 'd': case 'g': {
+      if (!(t(st.ring) >= 1) || !(t(st.centre) >= 1)) return false;
+      const L = eLineOf(src, st.centre);
+      if (!eLineOf(src, st.ring).some((x) => L.includes(x)) || !eFits(src, st.form, st.ring, st.centre, true)) return false;
+      return st.form !== 'g' || legionCycle(src, st).length > 0;
+    }
+  }
+  return false;
+}
+function eEntryEO(src: RealmSource, x: string): EState[] {
+  const e: EState = { f: 'E', form: 'e', ring: x, centre: x };
+  if (eCheckEO(src, e)) return [e];
+  if (SMALL_FIX.R1264L === 0) return [];
+  for (let row = [x], t = src.arTier(x) + 1; row.length > 0; t++) {
+    const up: string[] = [];
+    for (const k of row) for (const c of upOf(src, k, t, null)) if (!up.includes(c)) up.push(c);
+    const out = up.map((c): EState => ({ f: 'E', form: 'e', ring: c, centre: c })).filter((s) => eCheckEO(src, s));
+    if (out.length) return out;
+    row = up;
+  }
+  return [];
+}
+function backLine(src: RealmSource, key: string): string[] {
+  const C = cacheOf(src), ck = 'back|' + key;
+  const kept = C.lists.get(ck);
+  if (kept) return kept;
+  const out = [key];
+  for (let i = 0; i < out.length; i++) {
+    const t = src.arTier(out[i]);
+    if (t <= 1) continue;
+    const main = lineAt(src, out[i], t - 1), all = downOf(src, out[i]);
+    for (const p of main && (all.includes(main) || !all.length) ? [main, ...all] : all) if (!out.includes(p)) out.push(p);
+  }
+  C.lists.set(ck, out);
+  return out;
+}
+function nextFormEO(src: RealmSource, st: EState, form: 'e' | 'd' | 'g'): EState | null {
+  const at = (ring: string, centre: string): EState => ({ f: 'E', form, ring, centre });
+  const same = at(st.ring, st.centre);
+  if (SMALL_FIX.R1264L === 0 || eCheckEO(src, same)) return same;
+  const C = cacheOf(src), ck = 'next|' + form + '|' + st.ring + '|' + st.centre;
+  let pair = C.lists.get(ck);
+  if (!pair) {
+    const t = (k: string): number => src.arTier(k), A = backLine(src, st.ring), B = backLine(src, st.centre), top = t(st.centre);
+    const tries: { a: string; b: string; s: number; n: number }[] = [];
+    for (const a of A) for (const b of [...B, ...A.filter((k) => !B.includes(k))]) if (t(b) <= top) tries.push({ a, b, s: t(a) + t(b), n: tries.length });
+    tries.sort((p, q) => (q.s - p.s) || (p.n - q.n));
+    const got = tries.find((p) => eCheckEO(src, at(p.a, p.b)));
+    pair = got ? [got.a, got.b] : [];
+    C.lists.set(ck, pair);
+  }
+  return pair.length ? at(pair[0], pair[1]) : null;
+}
+function eChildrenEO(src: RealmSource, st: EState): State[] {
+  const at = (form: string, ring: string, centre: string): EState => ({ f: 'E', form, ring, centre });
+  if (st.form === 's' && src.arTier(st.ring) === 1) return eEntryEO(src, st.ring);
+  if (st.form === 's' || st.form === 'l') return [at('e', st.ring, st.ring)];
+  const out: State[] = [];
+  if (st.form !== 'e' && st.form !== 'd' && st.form !== 'g') return out;
+  if (st.form !== 'g') { const up = nextFormEO(src, st, st.form === 'e' ? 'd' : 'g'); if (up) out.push(up); }
+  if (st.form === 'd' && eTierEO(src, st) === E_FORM_TIER_EO.own - 1 && src.fileOf(E_OWN_LEGIONARY) && [st.ring, st.centre].some((k) => lineAt(src, k, 2) === E_OWN_LINE)) out.push(at('own', E_OWN_LEGIONARY, E_OWN_LEGIONARY));
+  const onRing = (c: string): EState => at(st.form, c, st.centre), onTop = (c: string): EState => at(st.form, st.ring, c);
+  const ring = feltSteps(src, upOf(src, st.ring, src.arTier(st.ring) + 1, null), gunLook(src, st.ring, true), st, onRing).map(onRing);
+  const top = feltSteps(src, upOf(src, st.centre, src.arTier(st.centre) + 1, null), gunLook(src, st.centre, true), st, onTop).map(onTop);
+  return out.concat(inTurn<State>([ring, top]));
+}
+function legionCycleEO(src: RealmSource, st: EState): string[] {
+  const sl = eSlotsOf(src, 'g');
+  if (!sl) return [];
+  const from = (k: string): string[] => {
+    const t = src.arTier(k);
+    if (t <= 1) return [k];
+    const all = downOf(src, k), main = lineAt(src, k, t - 1);
+    return main && all.includes(main) ? [main, ...all.filter((p) => p !== main)] : all;
+  };
+  const A = from(st.ring), B = from(st.centre), out: string[] = [];
+  const put = (a: string, b: string): void => {
+    if (out.length >= sl.cycle) return;
+    const e: EState = { f: 'E', form: 'e', ring: a, centre: b };
+    if (!eCheckEO(src, e)) return;
+    const ref = eOwnKey(src, 'e', a, b) || encode(src, e);
+    if (ref && !out.includes(ref)) out.push(ref);
+  };
+  for (const a of A) for (const b of B) put(a, b);
+  for (const b of B) put(st.ring, b);
+  for (const a of A) put(a, st.centre);
+  put(st.ring, st.centre);
+  return out;
+}
 function eDesign(src: RealmSource, st: EState): PackFile | null {
   if (st.form === 'own') { const F = src.fileOf(st.ring); return F ? clone(F) : null; }
   const own = eOwnKey(src, st.form, st.ring, st.centre);
@@ -670,7 +990,15 @@ function eDesign(src: RealmSource, st: EState): PackFile | null {
 }
 
 const hullPool = (d: PackData): PackPiece[] => { const onL = layerIndexOf(d); return d.turrets.filter((t) => !onL.has(t.id) && t.turretType !== 'auto' && isPool(t) && firesPiece(t)); };
-function mShape(src: RealmSource, base: string): number { const F = src.fileOf(base); const g = F ? hullPool(F.data)[0] : undefined; return g ? num(ptOf(g)?.shape, -1) : -1; }
+const _mShapeOf = new WeakMap<PackData, number>();
+function mShape(src: RealmSource, base: string): number {
+  const F = src.fileOf(base);
+  if (F && SMALL_FIX.G1489 !== 0) { const was = _mShapeOf.get(F.data); if (was !== undefined) return was; }
+  const g = F ? hullPool(F.data)[0] : undefined;
+  const out = g ? num(ptOf(g)?.shape, -1) : -1;
+  if (F && SMALL_FIX.G1489 !== 0) _mShapeOf.set(F.data, out);
+  return out;
+}
 const mMains = (d: PackData, shape: number): PackPiece[] => hullPool(d).filter((t) => !t.id.includes('~e') && num(ptOf(t)?.shape, -1) === shape);
 function nestLook(sides: number, nested: number): Obj | null {
   const w = SHAPE_WORD[sides];
@@ -703,6 +1031,7 @@ function gunCover(d: PackData, id: string, others: ReadonlySet<string>): number 
   const O = parts.filter((p) => others.has(p.id) && !p.auto);
   return coverShare((x, y) => inGun(x, y, P), boxOf(P), (x, y) => O.some((q) => inGun(x, y, q)), (x, y) => P.under && inDrawnBody(x, y, sides));
 }
+const _thaumBar = new WeakMap<PackData, number>();
 function thaumInto(d: PackData, sm: PackData, th: PackData, shape: number, budget: number): boolean {
   const sm0 = hullPool(sm)[0], smShape = sm0 ? num(ptOf(sm0)?.shape, -1) : -1, smMain = mMains(sm, smShape)[0];
   const thMains = hullPool(th).filter((t) => num(ptOf(t)?.shape, -1) === smShape);
@@ -721,11 +1050,14 @@ function thaumInto(d: PackData, sm: PackData, th: PackData, shape: number, budge
     return { e, x: dx * Math.cos(-a0) - dy * Math.sin(-a0), y: dx * Math.sin(-a0) + dy * Math.cos(-a0), turn: num(e.angle, 0) - a0 };
   });
   let bar = LOOK_STACK;
-  for (const e of thEggs) {
+  const keptBar = SMALL_FIX.G1459 !== 0 ? _thaumBar.get(th) : undefined;
+  if (keptBar !== undefined) bar = keptBar;
+  else for (const e of thEggs) {
     const own = thMains.reduce((b, m) => (Math.abs(num(m.angle, 0) - num(e.angle, 0)) < 1e-6 ? m : b), th0);
     const others = new Set(th.turrets.filter((t) => t.id !== e.id && t.id !== own.id).map((t) => t.id));
     bar = Math.max(bar, gunCover(th, e.id, others));
   }
+  if (SMALL_FIX.G1459 !== 0 && keptBar === undefined) _thaumBar.set(th, bar);
   const eggAt = (m: PackPiece, q: (typeof rel)[number], j: number, turnK: number): PackPiece => {
     const a = num(m.angle, 0), mx = num(m.xOffset, 0), my = num(m.yOffset, 0);
     const egg = retag(q.e, THAUM_TO, m.id + '~e' + j);
@@ -768,6 +1100,7 @@ function mAutoPiece(src: RealmSource, base: string): PackPiece | null {
   const t = F ? F.data.turrets.find((x) => x.turretType === 'auto' && distOf(x) < 0.1 && !x.autoCircleHidden) : undefined;
   return t ? retag(t, MYST_AUTO_FROM, base + '~auto') : null;
 }
+const _thaumPlaced = new WeakMap<PackData, { sm: PackData; th: PackData; F: PackFile | null }>();
 function mDesign(src: RealmSource, st: MState, k?: number): PackFile | null {
   const B = src.fileOf(st.base), sm = src.fileOf(THAUM_FROM), th = src.fileOf(THAUM_TO);
   if (!B) return null;
@@ -775,8 +1108,14 @@ function mDesign(src: RealmSource, st: MState, k?: number): PackFile | null {
   let F: PackFile;
   if (st.T && st.base === THAUM_FROM) { if (!th) return null; F = clone(th); }
   else {
-    F = clone(B);
-    if (st.T && (!sm || !th || !thaumInto(F.data, sm.data, th.data, shape, ownBudget(B.data)))) return null;
+    const kept = SMALL_FIX.G1489 !== 0 && st.T && sm && th ? _thaumPlaced.get(B.data) : undefined;
+    if (kept !== undefined && kept.sm === sm.data && kept.th === th!.data) { if (kept.F === null) return null; F = clone(kept.F); }
+    else {
+      F = clone(B);
+      const ok = !st.T || (!!sm && !!th && thaumInto(F.data, sm.data, th.data, shape, ownBudget(B.data)));
+      if (SMALL_FIX.G1489 !== 0 && st.T && sm && th) _thaumPlaced.set(B.data, { sm: sm.data, th: th.data, F: ok ? clone(F) : null });
+      if (!ok) return null;
+    }
   }
   if (st.n > 0) {
     const look = nestLook(shape, st.n);
@@ -787,7 +1126,7 @@ function mDesign(src: RealmSource, st: MState, k?: number): PackFile | null {
       if (!p) continue;
       const was = objOf(p.foodShape) ? num((p.foodShape as Obj).nested, 0) : 0;
       p.foodShape = { ...look }; p.foodShapeOwnLook = false;
-      growRounds(t, nestGrowth(shape, was, st.n));
+      growRounds(t, nestGrowth(shape, was, st.n), fitShare(shape));
     }
   }
   if (st.auto) {
@@ -827,7 +1166,7 @@ function mChildren(src: RealmSource, st: MState): State[] {
   if (st.n < NEST_TOP) add({ ...st, n: st.n + 1 });
   const all = src.arAll();
   if (!st.auto) { if (all.length) add({ ...st, auto: all[0] }); }
-  else for (const c of upOf(src, st.auto, src.arTier(st.auto) + 1, null)) add({ ...st, auto: c });
+  else for (const c of feltSteps(src, upOf(src, st.auto, src.arTier(st.auto) + 1, null), gunLook(src, st.auto, true), st, (k) => ({ ...st, auto: k }))) add({ ...st, auto: c });
   return out;
 }
 function mName(src: RealmSource, st: MState): string {
@@ -982,7 +1321,14 @@ function bossGunOf(src: RealmSource, key: string): Gun | null {
   C.guns.set(key, g);
   return g;
 }
-const gunFire = (g: Gun): number => g.bs.reduce((a, u) => a + (u.turretType === 'regular' && num(u.bps, 0) > 0 && !u.healer ? Math.abs(num(u.bulletDamage, 0)) * num(u.bps, 0) * num(u.bulletPenetration, 0) : 0), 0);
+const gunFireRaw = (g: Gun): number => g.bs.reduce((a, u) => a + (u.turretType === 'regular' && num(u.bps, 0) > 0 && !u.healer ? Math.abs(num(u.bulletDamage, 0)) * num(u.bps, 0) * num(u.bulletPenetration, 0) : 0), 0);
+const _gunFire = new WeakMap<Gun, number>();
+const gunFire = (g: Gun): number => {
+  if (SMALL_FIX.G1530 === 0) return gunFireRaw(g);
+  let f = _gunFire.get(g);
+  if (f === undefined) { f = gunFireRaw(g); _gunFire.set(g, f); }
+  return f;
+};
 function bossLine(src: RealmSource): string[] {
   const C = cacheOf(src);
   const kept = C.lists.get('bossLine');
@@ -1012,32 +1358,45 @@ function inTurn<T>(lists: T[][]): T[] {
   for (let k = 0; lists.some((l) => k < l.length); k++) for (const l of lists) if (k < l.length) out.push(l[k]);
   return out;
 }
+function eternalEntry(src: RealmSource, tpl: string, i: number): string[] {
+  const own = bossGunOf(src, tpl + '_' + i), all = entryOf(src, tpl, i);
+  if (!own) return all;
+  const f0 = gunFire(own);
+  return all.filter((k) => gunFire(gunOf(src, k) as Gun) > f0);
+}
 function gChildren(src: RealmSource, st: GState): State[] {
+  const g = gChildrenGen(src, st);
+  for (;;) { const r = g.next(); if (r.done === true) return r.value; }
+}
+function* gChildrenGen(src: RealmSource, st: GState): Generator<void, State[], void> {
   const sl = slotsOf(src, st.tpl);
   if (!sl) return [];
   const out: State[] = [];
-  if (st.f === 'C') { const up = cFormStep(src, st); if (up) out.push(up); }
+  const split = SMALL_FIX.R1264A !== 0;
+  if (st.f === 'C' && !split) { const up = cFormStep(src, st); if (up) out.push(up); }
   const eternal = st.f === 'C' && cFormIndex(st.tpl) === 2;
-  const lists: State[][] = sl.map((s, i) => {
+  const lists: State[][] = [];
+  for (let i = 0; i < sl.length; i++) {
+    const s = sl[i];
     const cur = st.slots[i];
-    const cands = cur ? (isBossGun(cur) ? [] : upOf(src, cur, src.arTier(cur) + 1, s.arm ? null : s.cls)) : eternal ? [] : entryOf(src, st.tpl, i);
+    const cands = cur ? (isBossGun(cur) ? [] : upOf(src, cur, src.arTier(cur) + 1, s.arm ? null : s.cls)) : eternal ? (split ? eternalEntry(src, st.tpl, i) : []) : entryOf(src, st.tpl, i);
     const L: State[] = [];
-    const take = (k: string): void => {
-      const slots = st.slots.slice();
-      slots[i] = k;
-      const next: GState = { f: st.f, tpl: st.tpl, slots };
-      if (gCheck(src, next)) L.push(next);
-    };
-    for (const k of cands) take(k);
+    const withGun = (k: string): GState => { const slots = st.slots.slice(); slots[i] = k; return { f: st.f, tpl: st.tpl, slots }; };
+    const take = (k: string): void => { const next = withGun(k); if (gCheck(src, next)) L.push(next); };
+    const own = cur || !s.arm ? undefined : src.fileOf(st.tpl)?.data.turrets.find((x) => x.id === s.ids[0]);
+    const look = SMALL_FIX.R1234 === 0 || isBossGun(cur) ? null : cur ? gunLook(src, cur, s.arm) : own ? armFeel(own.autoSubTurrets || []) : null;
+    yield;
+    for (const k of yield* feltStepsGen(src, cands, look, st, withGun, s.arm ? null : s.cls, !s.arm && cur ? gunOf(src, cur)?.mainSig : undefined)) { take(k); yield; }
     if (eternal && !L.length && s.arm) { const b = nextBossGun(src, st.tpl, i, cur); if (b) take(b); }
-    return L;
-  });
+    lists.push(L);
+  }
   const steps = inTurn(lists);
   const lv = st.f === 'C' ? cFormIndex(st.tpl) : -1;
-  if (!steps.length && (lv === 0 || lv === 1)) for (const tpl of lv === 0 ? CELESTIALS : ETERNALS) { const nx = carryOnto(src, st, tpl); if (nx) out.push(nx); }
+  if (!split && !steps.length && (lv === 0 || lv === 1)) for (const tpl of lv === 0 ? CELESTIALS : ETERNALS) { const nx = carryOnto(src, st, tpl); if (nx) out.push(nx); }
   return out.concat(steps);
 }
-function gDesign(src: RealmSource, st: GState, whys?: string[]): PackFile | null {
+function gDesign(src: RealmSource, st: GState, whys?: string[]): PackFile | null { return drain(gDesignGen(src, st, whys)); }
+function* gDesignGen(src: RealmSource, st: GState, whys?: string[]): Generator<void, PackFile | null, void> {
   const F = src.fileOf(st.tpl), sl = slotsOf(src, st.tpl);
   if (!F || !sl) return null;
   const T = clone(F);
@@ -1051,6 +1410,7 @@ function gDesign(src: RealmSource, st: GState, whys?: string[]): PackFile | null
       const why = swapLookWhy(src, T.data, sl[i], g, i);
       if (why) { swapInto(T.data, sl[i].ids, g); if (whys) whys.push(i + ' ' + k + ': ' + why); }
     }
+    yield;
   }
   return T;
 }
@@ -1104,10 +1464,23 @@ function xChildren(src: RealmSource, st: XState): State[] {
   }
   return out;
 }
+const RAM_TOUCH = 4;
+function xBody(src: RealmSource, base: string, d: PackData): boolean {
+  const E = src.fileOf(E_FORM_FILE.e), H = base === 'nemesis' ? src.fileOf(E_FORM_FILE.d) : E, S = src.fileOf(src.arAll()[0]);
+  if (!E || !H || !S) return false;
+  const to = d as Obj, e = E.data as Obj;
+  to.tankHP = (H.data as Obj).tankHP;
+  to.tankShieldCapacity = e.tankShieldCapacity;
+  to.tankShieldRegen = e.tankShieldRegen;
+  to.tankBodyDamage = RAM_TOUCH;
+  to.fovMultiplier = num((S.data as Obj).fovMultiplier, 1);
+  return true;
+}
 function xDesign(src: RealmSource, st: XState): PackFile | null {
   const B = src.fileOf(st.base), S = src.fileOf(RAM_LINE);
   if (!B || !S) return null;
   const T = clone(B);
+  if (SMALL_FIX.R1287 !== 0 && !xBody(src, st.base, T.data)) return null;
   const k = st.groups[0];
   if (!k) return T;
   const D = src.fileOf(k);
@@ -1131,11 +1504,53 @@ function xDesign(src: RealmSource, st: XState): PackFile | null {
   return T;
 }
 
+function sLine(src: RealmSource, base: string): Map<string, string[]> {
+  const C = cacheOf(src);
+  const kept = C.sent.get(base);
+  if (kept) return kept;
+  const out = new Map<string, string[]>(), gun = SENTINELS[base], q = [gun];
+  if (src.arTier(gun) >= 0) for (let i = 0; i < q.length; i++) for (const c of sUps(src, q[i])) {
+    const up = out.get(c);
+    if (up) { if (!up.includes(q[i])) up.push(q[i]); } else { out.set(c, [q[i]]); q.push(c); }
+  }
+  C.sent.set(base, out);
+  return out;
+}
+const sUps = (src: RealmSource, key: string): string[] => src.arChildren(key).filter((c) => {
+  if (src.arTier(c) !== src.arTier(key) + 1) return false;
+  const ts = src.fileOf(c)?.data.turrets;
+  return !!ts && ts.some((t) => firesPiece(t) || (t.autoSubTurrets || []).some(firesPiece)) && !ts.some((t) => t.healer === true || (t.autoSubTurrets || []).some((u) => u.healer === true));
+});
+const sCheck = (src: RealmSource, st: SState): boolean => !!src.fileOf(st.base) && (!st.gun || sLine(src, st.base).has(st.gun));
+function sChildren(src: RealmSource, st: SState): State[] {
+  const gun = st.gun || SENTINELS[st.base], out: State[] = [];
+  if (SMALL_FIX.R1187EO !== 0) {
+    const line = sLine(src, st.base);
+    for (let at = [gun]; at.length > 0 && out.length === 0; at = at.flatMap((k) => line.get(k) || [])) for (const k of at) {
+      const e = nextFormEO(src, { f: 'E', form: 's', ring: k, centre: k }, 'e');
+      if (e && eCheckEO(src, e)) { out.push(e); break; }
+    }
+  }
+  return out.concat(sUps(src, gun).map((g): SState => ({ f: 'S', base: st.base, gun: g })));
+}
+function sDesign(src: RealmSource, st: SState): PackFile | null {
+  const B = src.fileOf(st.base);
+  if (!B) return null;
+  const T = clone(B);
+  if (!st.gun) return T;
+  const D = src.fileOf(st.gun);
+  if (!D) return null;
+  const from = clone(D).data as PackData & Obj, to = T.data as PackData & Obj;
+  for (const k of ['turrets', 'bodyLayers', 'primaryTurretId', 'globalMaxAliveEnabled', 'globalMaxAlive', 'statNamesType', 'cameraZoomEnabled', 'cameraZoomDistance']) if (k in from) to[k] = from[k]; else delete to[k];
+  return T;
+}
+
 function check(src: RealmSource, st: State): boolean {
   switch (st.f) {
     case 'E': return eCheck(src, st);
     case 'M': return mCheck(src, st);
     case 'X': return xCheck(src, st);
+    case 'S': return sCheck(src, st);
     default: return gCheck(src, st);
   }
 }
@@ -1144,6 +1559,7 @@ function design(src: RealmSource, st: State): PackFile | null {
     case 'E': return eDesign(src, st);
     case 'M': return mDesign(src, st);
     case 'X': return xDesign(src, st);
+    case 'S': return sDesign(src, st);
     default: return gDesign(src, st);
   }
 }
@@ -1152,10 +1568,11 @@ function nameOf(src: RealmSource, st: State): string {
     case 'E': {
       if (st.form === 'own') return nameOfKey(src, st.ring);
       const own = eOwnKey(src, st.form, st.ring, st.centre);
-      return own ? nameOfKey(src, own) : eName(st.form, nameOfKey(src, st.ring), st.form === 'e' || st.form === 'd' || st.form === 'g' ? nameOfKey(src, st.centre) : null);
+      return own ? nameOfKey(src, own) : (SMALL_FIX.R1187EO !== 0 ? eNameTop : eName)(st.form, nameOfKey(src, st.ring), st.form === 'e' || st.form === 'd' || st.form === 'g' ? nameOfKey(src, st.centre) : null);
     }
     case 'M': return mName(src, st);
     case 'X': return st.groups[0] ? nameOfKey(src, st.groups[0]) + ' ' + nameOfKey(src, st.base) : nameOfKey(src, st.base);
+    case 'S': return st.gun ? nameOfKey(src, st.gun) + ' Sentinel' : nameOfKey(src, st.base);
     default: { const sl = slotsOf(src, st.tpl) || []; return partsName(src, st.slots, sl.map((s) => s.role), sl.map((s) => !s.arm), st.tpl); }
   }
 }
@@ -1164,22 +1581,63 @@ function childStates(src: RealmSource, st: State): State[] {
     case 'E': return eChildren(src, st);
     case 'M': return mChildren(src, st);
     case 'X': return xChildren(src, st);
+    case 'S': return sChildren(src, st);
     default: return gChildren(src, st);
   }
 }
 function stateOf(key: string, src: RealmSource): State | null {
   const st = decode(key);
-  return st && encode(src, st) === key && check(src, st) ? st : null;
+  if (st && encode(src, st) === key && check(src, st)) return st;
+  return st !== null && SMALL_FIX.R1187EO !== 0 && st.f === 'E' && eKey(src, st, false) === key && eCheckOld(src, st) ? st : null;
 }
 
-export function* bossWarmGen(key: string, src: RealmSource): Generator<void, void, void> {
+const E_WARM: Record<string, string[]> = { s: ['s', 'e'], l: ['l', 'e'], e: ['e', 'd'], d: ['d', 'g', 'e'], g: ['g', 'e'], own: [] };
+export function* bossWarmGen(key: string, src: RealmSource, felt = true): Generator<void, void, void> {
+  yield* bossRoomGen(key, src);
+  if (!felt || SMALL_FIX.R1294 === 0) return;
+  const st = stateOf(key, src);
+  if (!st) return;
+  if (SMALL_FIX.R1265P !== 0) {
+    yield;
+    if (st.f === 'E' && SMALL_FIX.R1187EO !== 0 && (st.form === 'e' || st.form === 'd' || st.form === 'g')) {
+      yield* feltStepsGen(src, upOf(src, st.ring, src.arTier(st.ring) + 1, null), gunLook(src, st.ring, true), st, (c): EState => ({ f: 'E', form: st.form, ring: c, centre: st.centre }), null, undefined);
+      yield* feltStepsGen(src, upOf(src, st.centre, src.arTier(st.centre) + 1, null), gunLook(src, st.centre, true), st, (c): EState => ({ f: 'E', form: st.form, ring: st.ring, centre: c }), null, undefined);
+    }
+    yield;
+  }
+  const ups = childStates(src, st).filter((c) => check(src, c));
+  yield;
+  const l = keysOf(src, key, yield* feltUpsGen(src, st, key, ups)), made = cacheOf(src).made, files = cacheOf(src).files;
+  for (const k of files.keys()) if (!l.includes(k)) files.delete(k);
+  if (made.size >= MADE_MAX) made.delete(made.keys().next().value as string);
+  made.set(key, l);
+}
+function keysOf(src: RealmSource, key: string, ups: readonly State[]): string[] {
+  const out: string[] = [];
+  for (const c of ups) {
+    if (out.length >= MAX_UPGRADES) break;
+    const k = encode(src, c);
+    if (k && k !== key && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+export function* bossRowWarmGen(key: string, src: RealmSource): Generator<void, void, void> {
+  const st = decode(key);
+  if (!st || st.f === 'X' || st.f === 'S') return;
+  if (st.f === 'E') { if (st.form !== 'own') yield* eSlotsOfGen(src, st.form); return; }
+  if (st.f === 'M') { if (st.auto) yield* mAllowGen(src, st.base, st.T); return; }
+  const sl = slotsOf(src, st.tpl);
+  yield;
+  if (sl) for (let i = 0; i < sl.length; i++) if (st.slots[i]) yield* slotAllowGen(src, st.tpl, i);
+}
+function* bossRoomGen(key: string, src: RealmSource): Generator<void, void, void> {
   const st = decode(key);
   if (!st) return;
-  if (st.f === 'E') { for (const form of Object.keys(E_SLOTS)) { yield* eSlotsOfGen(src, form); yield; } return; }
-  if (st.f === 'M') { for (const T of [0, 1]) { yield* mAllowGen(src, st.base, T); yield; } return; }
-  if (st.f === 'X') return;
+  if (st.f === 'E') { for (const form of SMALL_FIX.G1502 === 0 ? Object.keys(E_SLOTS) : (E_WARM[st.form] ?? Object.keys(E_SLOTS))) { yield* eSlotsOfGen(src, form); yield; } return; }
+  if (st.f === 'M') { for (const T of SMALL_FIX.G1459 === 0 ? [0, 1] : st.T === 1 ? [1] : st.auto ? [0, 1] : [0]) { yield* mAllowGen(src, st.base, T); yield; } return; }
+  if (st.f === 'X' || st.f === 'S') return;
   const tpls: string[] = [st.tpl];
-  if (st.f === 'C' && st.slots.length > 0 && st.slots.every((k) => k !== '')) {
+  if (SMALL_FIX.R1264A === 0 && st.f === 'C' && st.slots.length > 0 && st.slots.every((k) => k !== '')) {
     const lv = cFormIndex(st.tpl);
     if (lv === 0) tpls.push(...CELESTIALS); else if (lv === 1) tpls.push(...ETERNALS);
   }
@@ -1189,24 +1647,43 @@ export function* bossWarmGen(key: string, src: RealmSource): Generator<void, voi
     if (!sl) continue;
     for (let i = 0; i < sl.length; i++) {
       yield* slotAllowGen(src, tpl, i);
-      if (tpl === st.tpl && !st.slots[i]) yield* entryOfGen(src, tpl, i);
+      if (tpl === st.tpl && !st.slots[i] && (SMALL_FIX.G1502 === 0 || SMALL_FIX.R1264A !== 0 || !(st.f === 'C' && cFormIndex(st.tpl) === 2))) yield* entryOfGen(src, tpl, i);
       yield;
     }
   }
+  if (SMALL_FIX.R1264S !== 0 && check(src, st)) yield* gChildrenGen(src, st);
 }
 
 export function bossRealmFamilies(): { family: string; label: string }[] {
-  return FAMILIES.map(({ family, label }) => ({ family, label }));
+  return familiesNow().map(({ family, label }) => ({ family, label }));
+}
+export function bossRealmFamily(key: string): string {
+  const st = decode(key);
+  if (!st) return '';
+  if (st.f === 'C' && SMALL_FIX.R1264A !== 0) return C_FAMILIES[cFormIndex(st.tpl)] ?? '';
+  if (st.f === 'S') return 'elites';
+  return familiesNow().find((f) => f.code === st.f)?.family ?? '';
+}
+export function bossRealmStep(key: string): number {
+  const st = decode(key), t = st ? Number(key.split('~')[2]) : -1;
+  return st && st.f === 'C' && SMALL_FIX.R1264A !== 0 ? Math.max(0, t - Math.max(0, cFormIndex(st.tpl))) : t;
 }
 
+export function* bossRootsWarmGen(family: string, src: RealmSource): Generator<void, void, void> {
+  if (family === 'elites') yield* eSlotsOfGen(src, 's');
+}
 export function bossRealmRoots(family: string, src: RealmSource): string[] {
   const states: State[] = [];
   switch (family) {
-    case 'elites': for (const k of t1Of(src)) states.push({ f: 'E', form: 's', ring: k, centre: k }); break;
+    case 'elites':
+      for (const k of t1Of(src)) states.push({ f: 'E', form: 's', ring: k, centre: k });
+      if (SMALL_FIX.R1264M !== 0) for (const k of Object.keys(SENTINELS)) states.push({ f: 'S', base: k, gun: '' });
+      break;
     case 'mysticals': for (const k of MYSTICALS) states.push({ f: 'M', base: k, T: 0, n: 0, auto: '' }); break;
-    case 'nesters': case 'rogues': case 'celestials': {
-      const f = family === 'nesters' ? 'N' : family === 'rogues' ? 'R' : 'C';
-      for (const k of f === 'N' ? NESTERS : f === 'R' ? ROGUES : TERRESTRIALS) {
+    case 'nesters': case 'rogues': case 'celestials': case 'terrestrials': case 'eternals': {
+      const f = family === 'nesters' ? 'N' : family === 'rogues' ? 'R' : 'C', split = SMALL_FIX.R1264A !== 0;
+      if (!split && (family === 'terrestrials' || family === 'eternals')) break;
+      for (const k of f === 'N' ? NESTERS : f === 'R' ? ROGUES : !split || family === 'terrestrials' ? TERRESTRIALS : family === 'celestials' ? CELESTIALS : ETERNALS) {
         const sl = slotsOf(src, k);
         if (sl) states.push({ f, tpl: k, slots: sl.map(() => '') });
       }
@@ -1219,9 +1696,27 @@ export function bossRealmRoots(family: string, src: RealmSource): string[] {
   return out;
 }
 
-export function bossRealmChildren(key: string, src: RealmSource): string[] {
+export function bossRealmSentryUps(key: string, src: RealmSource): string[] {
+  const st = stateOf(key, src);
+  if (!st || st.f !== 'E' || st.form !== 's' || SMALL_FIX.R1264W === 0) return [];
+  const out: string[] = [];
+  for (const g of upOf(src, st.ring, src.arTier(st.ring) + 1, null)) {
+    const c: EState = { f: 'E', form: 's', ring: g, centre: g };
+    if (!check(src, c)) continue;
+    const k = encode(src, c);
+    if (k && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+export function bossRealmChildren(key: string, src: RealmSource, felt = true): string[] {
   const st = stateOf(key, src);
   if (!st) return [];
+  if (felt && SMALL_FIX.R1294 !== 0) {
+    const made = cacheOf(src).made, had = made.get(key);
+    if (had !== undefined) { made.delete(key); return had; }
+    const g = feltUpsGen(src, st, key, childStates(src, st).filter((c) => check(src, c)));
+    for (;;) { const r = g.next(); if (r.done === true) { cacheOf(src).files.clear(); return keysOf(src, key, r.value); } }
+  }
   const out: string[] = [];
   for (const c of childStates(src, st)) {
     if (out.length >= MAX_UPGRADES) break;
@@ -1232,17 +1727,71 @@ export function bossRealmChildren(key: string, src: RealmSource): string[] {
   return out;
 }
 
-export function buildBossRealm(key: string, src: RealmSource): PackFile | null {
+function ringWidths(src: RealmSource, st: GState, d: PackData): boolean {
+  const own = src.fileOf(st.tpl), sl = slotsOf(src, st.tpl);
+  if (!own || !sl) return false;
+  let any = false;
+  for (let i = 0; i < sl.length; i++) {
+    if (sl[i].arm || sl[i].layer < 0 || !(sl[i].pool > 0) || !st.slots[i]) continue;
+    const mark = '~sw' + i + '-', mine = (t: PackPiece): boolean => t.turretType !== 'auto' && t.id.includes(mark);
+    const o = own.data.turrets.find((t) => t.id === sl[i].ids[0]), w = o ? num(o.width, 0) : 0;
+    let most = 0;
+    for (const t of d.turrets) if (mine(t)) most = Math.max(most, num(t.width, 0));
+    if (!(w > 0) || most <= w) continue;
+    const k = w / most;
+    any = true;
+    d.turrets = d.turrets.map((t) => {
+      if (!mine(t)) return t;
+      const p = ptOf(t);
+      return { ...t, width: num(t.width, 0) * k, ...(p ? { projectileType: { ...p, size: num(p.size, 1) / k } } : null) } as PackPiece;
+    });
+  }
+  return any;
+}
+let _madeKey = '', _madeSrc: RealmSource | null = null, _made: PackFile | null = null, _madeB: PackFile | null = null;
+export function buildBossRealm(key: string, src: RealmSource): PackFile | null { return drain(buildBossGen(key, src)); }
+export function bossFileTake(key: string, src: RealmSource): PackFile | undefined {
+  const files = cacheOf(src).files, f = files.get(key);
+  if (f !== undefined) files.delete(key);
+  return f;
+}
+export function* buildBossGen(key: string, src: RealmSource): Generator<void, PackFile | null, void> {
   const st = stateOf(key, src);
   if (!st) return null;
-  const F = design(src, st);
+  const kept = SMALL_FIX.G1505 !== 0 && _madeKey === key && _madeSrc === src && src.fileOf(baseOf(src, st)) === _madeB ? _made : null;
+  if (SMALL_FIX.G1505 !== 0) { _madeKey = ''; _madeSrc = null; _made = null; _madeB = null; }
+  const F = kept ?? (st.f === 'N' || st.f === 'R' || st.f === 'C' ? yield* gDesignGen(src, st) : design(src, st));
   if (!F) return null;
+  yield;
   const capBase = st.f === 'M' ? st.base : baseOf(src, st);
   capAll(F.data, budgetOf(src, st.f, capBase), subBudgetOf(src, st.f, capBase));
   stamp(F, nameOf(src, st));
+  yield;
+  if (SMALL_FIX.R1237 !== 0) bossSpray(F.data);
+  yield;
+  if (SMALL_FIX.G1549 !== 0) bossSpray(F.data, true);
+  if (st.f === 'S') { if (st.gun) sentinelPower(F.data, Object.keys(SENTINELS).map((k) => src.fileOf(k)?.data)); }
+  else if (SMALL_FIX.R1249 !== 0) bossPower(key, F.data, src.fileOf(baseOf(src, st))?.data ?? null);
+  yield;
+  if (SMALL_FIX.R1296 !== 0 && st.f === 'C') { const hit = bossHit(key, F.data); if (ringWidths(src, st, F.data)) bossHeld(key, hit); }
+  if (SMALL_FIX.C151 !== 0) { const hit = bossHit(key, F.data); if (dronesFit(F.data)) bossHeld(key, hit); }
   return idsUnique(F.data) ? F : null;
 }
 
+export function bossFitLook(key: string, src: RealmSource, d: PackData): void {
+  if (SMALL_FIX.R1313E === 0) return;
+  const st = stateOf(key, src);
+  if (!st || st.f !== 'E' || (st.form !== 'e' && st.form !== 'd') || eOwnKey(src, st.form, st.ring, st.centre)) return;
+  const sl = eSlotsOf(src, st.form), C = cacheOf(src), ck = st.form + '|' + st.ring;
+  if (!sl) return;
+  let k = C.fit.get(ck);
+  if (k === undefined) { k = turretShare(d, sl.R); C.fit.set(ck, k); }
+  if (k >= 1) return;
+  const hit = bossHit(key, d);
+  smallerTurrets(d, sl.R, k);
+  dronesFit(d);
+  bossHeld(key, hit);
+}
 export function bossOldLooks(key: string, src: RealmSource): string[] {
   const st = stateOf(key, src);
   if (!st || (st.f !== 'N' && st.f !== 'R' && st.f !== 'C')) return [];
@@ -1264,12 +1813,13 @@ export function bossRealmForm(key: string): { code: string; form: string } | nul
   if (!st) return null;
   switch (st.f) {
     case 'E': return { code: 'E', form: st.form };
-    case 'M': case 'X': return { code: st.f, form: st.base };
+    case 'M': case 'X': case 'S': return { code: st.f, form: st.base };
     default: return { code: st.f, form: st.tpl };
   }
 }
-export function bossRealmFormTier(form: string): number {
-  return Object.prototype.hasOwnProperty.call(E_FORM_TIER, form) ? E_FORM_TIER[form] : -1;
+export function bossRealmFormTier(form: string, eo: boolean = SMALL_FIX.R1187EO !== 0): number {
+  const T = eo ? E_FORM_TIER_EO : E_FORM_TIER;
+  return Object.prototype.hasOwnProperty.call(T, form) ? T[form] : -1;
 }
 
 export function bossRealmBase(key: string, src: RealmSource): string | null {
@@ -1281,5 +1831,6 @@ export function bossRealmIsBase(key: string, src: RealmSource): boolean {
   if (!st) return false;
   const B = src.fileOf(baseOf(src, st));
   const F = B ? design(src, st) : null;
+  if (SMALL_FIX.G1505 !== 0) { _madeKey = F ? key : ''; _madeSrc = src; _made = F; _madeB = B; }
   return B !== null && F !== null && JSON.stringify(F.data) === JSON.stringify(B.data);
 }

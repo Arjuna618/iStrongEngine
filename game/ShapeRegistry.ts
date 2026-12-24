@@ -138,6 +138,10 @@ export const RARITY_MULTIPLIERS: Record<Rarity, {
   trans:     { hpMult: 8,   damageMult: 2.5, densityMult: 2.5, xpMult: 5000, penetrationMult: 2.5, opacity: 1.0,  isAnimatedColor: true,  animationType: 'trans' },
 };
 
+export function rarityScoreTimes(r: string): number {
+  return (SHAPE_SCORES !== 0 ? SHAPE_SCORE_RARE_TIMES[r] : RARITY_MULTIPLIERS[r as Rarity]?.xpMult) ?? 1;
+}
+
 export const RARITY_COLORS: Record<Rarity, string> = {
   normal:    '',
   shiny:     cmHex(CM.HEALTH_BARS, false, CM_USE.SHAPE),

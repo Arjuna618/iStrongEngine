@@ -212,6 +212,8 @@ export function idOfDesign(d: number): string {
 
 const _mod = (a: number, n: number) => ((a % n) + n) % n;
 
+export interface TripPowers { debug: boolean; attrs: number; sizeSteps: number; size: number; zoom: number; godOn: boolean; tank: string | null }
+
 export class AdminPanel {
   live = false;
   held = false;
@@ -221,6 +223,7 @@ export class AdminPanel {
   get zoom(): number { return this.host.state.debugFovMultiplier ?? 1; }
   set zoom(z: number) { this.host.state.debugFovMultiplier = z; }
   conductor = false;
+  earned = false;
   godOn = false;
 
   private host: AdminHost;
@@ -2383,7 +2386,26 @@ export class AdminPanel {
     return () => { const i = this.revokeListeners.indexOf(fn); if (i >= 0) this.revokeListeners.splice(i, 1); };
   }
 
-  resetRank(): void { this.conductor = false; }
+  resetRank(): void { this.conductor = false; this.earned = false; }
+
+  tripKeep(): TripPowers | null {
+    if (SMALL_FIX.R1275 === 0 || !this.conductor || !this.earned) return null;
+    return { debug: this.host.state.debugMode === true, attrs: this.attrs, sizeSteps: this.sizeSteps, size: this.size, zoom: this.zoom, godOn: this.godOn, tank: this.host.state.currentTankFileName };
+  }
+  tripRank(k: TripPowers): void {
+    this.conductor = true; this.earned = true;
+    this.host.updateState({ debugMode: k.debug });
+  }
+  tripPowers(k: TripPowers): void {
+    this.godOn = k.godOn;
+    if (this.host.state.currentTankFileName !== k.tank) return;
+    this.attrs = k.attrs; this.sizeSteps = k.sizeSteps; this.size = k.size; this.zoom = k.zoom;
+    if ((k.attrs & AT_ON_LEADERBOARD) === 0) this._boardChanged();
+    this.tankSeen = null;
+    if (k.attrs !== AT_DEFAULT || k.sizeSteps !== 0 || k.zoom !== 1) this._noteTank();
+    this.host.updateEditorFov(this.host.state.playerGrowthScale);
+    this._refreshLive();
+  }
 
   grantConductor(): void {
     if (this.conductor) return;
@@ -2411,6 +2433,7 @@ export class AdminPanel {
     if (!h.playSessionActive || !h.state.isTestMode) return;
     if (SMALL_FIX.R1159 !== 0) { h._adminRankTo(!this.conductor); return; }
     this.conductor = !this.conductor;
+    this.earned = this.conductor;
     if (this.conductor) {
       h.updateState({ debugMode: true });
       h.pushMessage(MSG_UP);
@@ -2425,6 +2448,7 @@ export class AdminPanel {
     if (this.conductor === on) return;
     const h = this.host;
     this.conductor = on;
+    this.earned = on;
     if (on) {
       h.updateState({ debugMode: true });
       h.pushMessage(MSG_UP);

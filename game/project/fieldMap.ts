@@ -36,7 +36,7 @@ export const PROJECT_FIELDS: Record<keyof GameState, Home> = {
 
   tankLibrary: 'library', otherLibrary: 'library', solidLibrary: 'library', projectileDesigns: 'library', turretPresets: 'library',
 
-  playerName: 'person', debugMode: 'person', showHPBars: 'person', showPlayerNames: 'person', showPlayerScores: 'person',
+  playerName: 'person', debugMode: 'person', showHPBars: 'person', showPlayerNames: 'person', showPlayerScores: 'person', botsChat: 'person',
   showKillsBar: 'person', showAllMinimap: 'person',
   debugShowShapeHP: 'person', debugShowProjectileHP: 'person', debugShowAILogic: 'person', debugShowXpGain: 'person',
   debugShowAllNames: 'person',

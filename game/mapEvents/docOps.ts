@@ -2,11 +2,13 @@ import type {
   AreaGroup, TankGroup, EntityForm, EntityType, Id, MapEventsDoc, Named, PlacedEntity, Ref, Row, Rule, SpawnCard, SpawnGroup, StatusDef, TimerDef, VarDef, WaveOverride, WavePlan, ZoneLike, Num,
 } from './doc';
 import { DEFAULT_PLACE_RULE, SIDE_WORDS, newEventsDoc, shiftShape, flipShape } from './doc';
-import { kindOf, darkStepHides, TEXT_TOKENS, type Family, type Field, type KindDef } from './registry';
+import { kindOf, darkStepHides, botsSayHides, TEXT_TOKENS, type Family, type Field, type KindDef } from './registry';
 import { evalNum } from './num';
 import { WALL_RULES } from '../wallTypes';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { colourWordShown } from './colourWord';
+import { BOSS_FAMILIES, bossCardWord } from '../bossPlayWords';
+import { BECOME_DREADS } from '../dreadForgeWords';
 export function zoneRectRowKey(more: readonly { gx: number; gy: number; cw: number; ch: number }[], k: number): string {
   const m = more[k];
   if (SMALL_FIX.R1017 === 0) return `${m.gx},${m.gy}`;
@@ -553,7 +555,7 @@ export function typeCell(doc: MapEventsDoc, planIndex: number, groupId: Id, wave
   return setAt(doc, ['plans', planIndex, 'cells'], next.length ? next : undefined);
 }
 
-export interface MessageRow { text: string; path: Path; field: string; where: string; rule?: Id; }
+export interface MessageRow { text: string; path: Path; field: string; where: string; rule?: Id; max?: number }
 export function messagesOf(doc: MapEventsDoc | undefined, zones: readonly ZoneLike[] = [], zonePath?: (i: number) => Path): MessageRow[] {
   const out: MessageRow[] = [];
   const isRow = isRowLike;
@@ -579,7 +581,9 @@ export function messagesOf(doc: MapEventsDoc | undefined, zones: readonly ZoneLi
       const f = def.fields[k], v = row.a[k];
       if (f.t === 'text' && typeof v === 'string' && v) out.push({ text: v, path: [...p, 'a'], field: k, where, rule });
       else if (f.t === 'steps' && Array.isArray(v)) steps(v, [...p, 'a', k], where, rule);
-      else if (f.t === 'json') data(v, [...p, 'a', k], k, where, rule, 0);
+      else if (f.t === 'json' && f.lines !== undefined) {
+        if (Array.isArray(v) && !(row.k === 'bots.say' && botsSayHides(row.a, k))) v.forEach((s, n) => { if (typeof s === 'string' && s) out.push({ text: s, path: [...p, 'a', k], field: String(n), where: `${where}, a bot by chance`, rule, max: f.lines!.len }); });
+      } else if (f.t === 'json') data(v, [...p, 'a', k], k, where, rule, 0);
     }
   };
   if (doc) {
@@ -690,10 +694,16 @@ function condWords(c: Row, name: (id: number) => string | undefined, depth: numb
   }
   return sentenceWith(def, c, name);
 }
+const linesOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map(s => s.trim()) : []);
+function lineWords(v: unknown): string {
+  const l = linesOf(v), more = l.length - 2;
+  return l.length === 0 ? '' : `with ${l.slice(0, 2).map(s => `"${clip(s, 24)}"`).join(more > 0 ? ', ' : ' or ')}${more > 0 ? ` or ${more} more` : ''} in it`;
+}
 function stepWords(s: Row, name: (id: number) => string | undefined): string {
   const def = kindOf('step', s.k);
   if (!def) return 'A step of a newer version';
   if (s.k === 'say') { const t = typeof s.a.text === 'string' ? tokensToNames(s.a.text.trim(), name) : ''; return t ? `Says "${clip(t, 44)}"` : 'Says nothing yet'; }
+  if (s.k === 'bots.say' && !botsSayHides(s.a, 'lines')) { const l = linesOf(s.a.lines); return l.length === 0 ? 'A bot says nothing yet' : `A bot says "${clip(l[0], 36)}"${l.length > 1 ? ` or ${l.length - 1} more` : ''}`; }
   return clip(tagWords(sentenceWith(def, s, name)), 52);
 }
 function wordOfValue(v: unknown, def: KindDef, key: string, name: (id: number) => string | undefined): string {
@@ -702,9 +712,10 @@ function wordOfValue(v: unknown, def: KindDef, key: string, name: (id: number) =
   if (f?.t === 'bodytest') { const w = wordOfBodyTest(v as Record<string, unknown> | undefined, name); return f.none !== undefined && w === 'Anything' ? f.none : w; }
   if (f?.t === 'refs') { const list = (v as Ref[] | undefined) ?? []; return list.length ? list.map(r => name(r.id) ?? r.n).join(', ') : '...'; }
   if (f?.t === 'walls') return wordOfWalls(v ?? f.def, f.def.length === 0 ? 'Any Wall' : 'No Walls');
+  if (f?.t === 'json' && f.lines !== undefined) return lineWords(v);
   if ((v === undefined || v === null || v === '') && ((f?.t === 'ref' && f.optional) || f?.t === 'team')) return f?.t === 'ref' ? f.none ?? '' : '';
   if (v === undefined || v === null || v === '') return '...';
-  if (f?.t === 'enum') { const i = f.of.indexOf(v as never); return i >= 0 && f.shown ? f.shown[i] : String(v); }
+  if (f?.t === 'enum') { const i = f.of.indexOf(v as never); return i >= 0 && f.shown ? f.shown[i] : f.strict ? NEWER_WORD : String(v); }
   if (f?.t === 'bool') return v ? 'On' : 'Off';
   if (f?.t === 'text') return `"${String(v)}"`;
   if (f?.t === 'ref') { const r = v as Ref; return name(r.id) ?? r.n ?? '...'; }
@@ -718,9 +729,18 @@ function wordOfValue(v: unknown, def: KindDef, key: string, name: (id: number) =
   if (typeof v === 'object' && 'curve' in (v as object)) return 'a curve';
   return '...';
 }
-const TARGET_WORDS: Record<string, string> = { subject: 'It', other: 'What Hit It', killer: 'Its Killer', self: 'This One', lastSpawned: 'What This Spawned', player: 'The Player', allPlayers: 'Every Player', allTanks: 'Every Tank', leader: 'The Top Score', followers: 'Its Followers', homeMates: 'Everything Of Its Home' };
-export function wordOfTarget(t: { w: string; ref?: Ref; word?: string; team?: string; colour?: unknown } | undefined, name: (id: number) => string | undefined): string {
+const TARGET_WORDS: Record<string, string> = { subject: 'It', other: 'What Hit It', killer: 'Its Killer', self: 'This One', lastSpawned: 'What This Spawned', player: 'The Player', allPlayers: 'Every Player', allTanks: 'Every Tank', leader: 'The Top Score', followers: 'Its Followers', homeMates: 'Everything Of Its Home',
+  mates: 'All Of Its Side', foes: 'All Of The Other Sides', nobody: 'Nobody' };
+export const NEWER_WORD = 'Something Of A Newer Version';
+export const leaderWord = (team: string | undefined): string => `The Leader Of ${team === undefined || team === '' ? 'Its Side' : sideShown(team)}`;
+export function wordOfTarget(t: { w: string; ref?: Ref; word?: string; team?: string; colour?: unknown; of?: unknown; n?: unknown; how?: string } | undefined, name: (id: number) => string | undefined, thing: (word: string) => string = w => w): string {
   if (!t) return '...';
+  if (t.w === 'sideLeader') return leaderWord(t.team);
+  if (t.w === 'tank') return `Every ${t.word ? thing(t.word) : '...'}`;
+  if (t.w === 'pick') {
+    const n = typeof t.n === 'number' && t.n !== 1 ? `${t.n} ` : '', of = wordOfTarget(t.of as { w: string } | undefined, name, thing);
+    return t.how === 'nearest' ? `The ${n}Nearest Of: ${of}` : t.how === 'lowestHealth' ? `The ${n}Weakest Of: ${of}` : `${n || 'One '}By Chance Of: ${of}`;
+  }
   if (t.w === 'colour') return `Everything Coloured ${colourWordShown(t.colour)}`;
   if (TARGET_WORDS[t.w]) return TARGET_WORDS[t.w];
   if (t.ref) return `${t.w === 'tag' ? 'All Of ' : t.w === 'type' ? 'All Of ' : t.w === 'inArea' ? 'Everything In ' : ''}${name(t.ref.id) ?? t.ref.n}`;
@@ -749,6 +769,7 @@ export const wordOfCards = (cards: readonly SpawnCard[], thing: (word: string) =
   if (cards.length === 0) return 'Nothing Yet';
   if (cards.length > 1) return `${cards.length} Kinds`;
   const c = cards[0];
+  if (c.boss) return bossCardWord(c.boss);
   return c.type?.n ?? thing(c.tank ?? c.shape ?? '');
 };
 export const tagWords = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -779,6 +800,14 @@ export function factsOf(family: Family, row: Row, doc: MapEventsDoc | undefined,
     if (out.length >= FACTS_MAX) break;
     const f = def.fields[k], v = row.a[k], label = f.label ?? k;
     if (family === 'step' && row.k === 'darkness' && darkStepHides(row.a, k)) continue;
+    if (family === 'step' && row.k === 'bots.say') {
+      if (botsSayHides(row.a, k) || k === 'from') continue;
+      if (k === 'to') {
+        const std = (w: string): unknown => (def.fields[w] as { def: Num }).def, now = (w: string): unknown => row.a[w] ?? std(w);
+        if (now('from') !== std('from') || now('to') !== std('to')) add(k, `After ${wordOfValue(now('from'), def, 'from', name)} To ${wordOfValue(now('to'), def, 'to', name)} s`);
+        continue;
+      }
+    }
     if (family === 'behavior' && row.k === 'kill' && ((k === 'dps' && (row.a.does === 'pct' || row.a.does === 'instant')) || (k === 'pct' && row.a.does !== 'pct') || (k === 'foodPct' && (row.a.food === undefined || row.a.food === 'none')))) continue;
     if (family === 'behavior' && row.k === 'stay' && k === 'repeatEvery' && !(Array.isArray(row.a.lines) && (row.a.lines as unknown[]).some(l => typeof l === 'string' && l))) continue;
     switch (f.t) {
@@ -789,7 +818,7 @@ export function factsOf(family: Family, row: Row, doc: MapEventsDoc | undefined,
       case 'enum': { const w = typeof v === 'string' ? v : f.def; if (w !== f.def) add(k, wordOfValue(w, def, k, name)); break; }
       case 'ref': add(k, refName(v as Ref | undefined) || (f.optional ? '' : `No ${label}`)); break;
       case 'refs': { const l = (v as Ref[] | undefined) ?? []; if (l.length) add(k, l.length === 1 ? refName(l[0]) : `${label}: ${l.length}`); break; }
-      case 'target': add(k, wordOfTarget((v as never) ?? f.def, name)); break;
+      case 'target': if (f.quiet && (v === undefined || JSON.stringify(v) === JSON.stringify(f.def))) break; add(k, wordOfTarget((v as never) ?? f.def, name, thing)); break;
       case 'text': { const t = typeof v === 'string' ? v.trim() : ''; if (t && t !== f.def) add(k, `"${tokensToNames(t, name)}"`); break; }
       case 'bodytest': { const w = wordOfBodyTest(v as Record<string, unknown> | undefined, name); if (w !== 'Anything') add(k, w); break; }
       case 'tank': if (typeof v === 'string' && v) add(k, thing(v)); break;
@@ -903,6 +932,27 @@ export function overviewLines(doc: MapEventsDoc | undefined): string[] {
     if (m.botsNeverFlee) out.push('Bots never flee: they fight to the end.');
     if (m.spectateAfterDeath) out.push('A player who cannot come back may spectate.');
     if (m.botsNoSmashers) out.push('Bots never choose a smasher tank.');
+    if (m.noLuckWish) out.push('No bot wishes its side good luck at the start.');
+    if (m.bossPlay) {
+      const b = m.bossPlay, fast: string[] = [], tiers: string[] = [];
+      for (const f of BOSS_FAMILIES) {
+        const s = b.speed?.[f.id], t = b.tiers?.[f.id];
+        if (s) fast.push(`${f.label} ${s} %`);
+        if (t) tiers.push(`${f.label} ${t}`);
+      }
+      if (fast.length) out.push(`Tanks that become a boss are faster: ${fast.join(', ')}.`);
+      if (tiers.length) out.push(`Levels for each boss tier: ${tiers.join(', ')}.`);
+      if (b.noLegionary) out.push('Nobody can become a Legionary.');
+      if (b.noGrowth) out.push('A tank that becomes a boss keeps that boss\'s own size and points.');
+    }
+    if (m.bossReturn) out.push(`A bot that went through a portal to another realm may come back as a boss after about ${m.bossReturn.minutes} minutes.`);
+    if (m.playersFaster) out.push(`Players move ${m.playersFaster} % faster.`);
+    if (m.becomeBoss === BECOME_DREADS) out.push('Every tank that arrives becomes an iStrong Old Dreadnought.');
+    else if (m.becomeBoss) out.push(`Every tank that arrives becomes a boss: ${BOSS_FAMILIES.find(f => f.id === m.becomeBoss)?.label ?? m.becomeBoss}.`);
+    if (m.dreadPlay) out.push(`An iStrong Old Dreadnought starts at level ${m.dreadPlay.first} and gets an upgrade every ${m.dreadPlay.every} levels.`);
+    if (m.newEachVisit) out.push('Every visit is new: nothing of this match is kept.');
+    if (m.samePortalBots) out.push('Only the bots that used the same portal as the player come along.');
+    if (m.respawnLeadsTo) out.push('A player who died here respawns in another mode.');
   }
   return out;
 }

@@ -3,6 +3,8 @@ import type { ShapeBodySpec, TouchRow } from './thingBody';
 import { BASE_AREAS } from '../baseAreasSwitch';
 import { SMALL_FIX } from '../smallFixSwitch';
 import type { ColourWord } from './colourWord';
+import type { BossFamily, BossKind, BossPlayRules, BossReturnRules } from '../bossPlayWords';
+import type { BecomeWord, DreadPlayRules } from '../dreadForgeWords';
 
 export type Id = number;
 
@@ -52,6 +54,8 @@ export const DEFAULT_SIDE: TeamWord = 'againstPlayer';
 
 export type Target =
   | { w: 'subject' | 'other' | 'killer' | 'self' | 'lastSpawned' | 'player' | 'allPlayers' | 'allTanks' | 'leader' | 'followers' | 'homeMates' }
+  | { w: 'mates' | 'foes' | 'nobody' }
+  | { w: 'sideLeader'; team?: TeamWord }
   | { w: 'entity' | 'type' | 'tag' | 'inArea'; ref: Ref }
   | { w: 'tank'; word: string }
   | { w: 'team'; team: TeamWord }
@@ -182,6 +186,8 @@ export interface EntityType {
   stands?: boolean;
   canDie?: boolean;
   seenByBots?: boolean;
+  neverFlees?: boolean;
+  presses?: boolean;
   onLeaderboard?: boolean;
   onMinimap?: boolean;
   minimapAll?: boolean;
@@ -199,6 +205,8 @@ export interface EntityType {
   pushable?: boolean;
   solid?: boolean;
   crashersIgnore?: boolean;
+  aiOff?: boolean;
+  talks?: string;
   canBeHealed?: boolean;
   contact?: 'tank' | 'shape';
   classWord?: string;
@@ -230,8 +238,17 @@ export interface PlacedEntity {
   note?: string;
 }
 
+export interface BossCard {
+  category: BossFamily;
+  kind?: BossKind;
+  tier?: Num;
+  power?: Num;
+  everyType?: boolean;
+}
+
 export interface SpawnCard {
   id: Id;
+  boss?: BossCard;
   type?: Ref; tank?: string;
   shape?: string;
   weight: number;
@@ -255,11 +272,12 @@ export interface SpawnGroup {
   place?: PlaceRule;
   pace?: { how: 'even' | 'burst'; seconds?: Num; startAt?: Num };
   blocks?: boolean;
+  shapesHold?: boolean;
   side?: SideSpec;
   showName?: boolean;
   tags?: Ref[];
   body?: { brain?: EntityType['brain']; bossTier?: boolean; order?: Row; worth?: EntityType['worth']; score?: number; killLine?: string;
-           onLeaderboard?: boolean; onMinimap?: boolean; sight?: number;
+           onLeaderboard?: boolean; onMinimap?: boolean; sight?: number; neverFlees?: boolean; presses?: boolean;
            stats?: Record<string, number> };
 }
 
@@ -399,6 +417,15 @@ export interface MatchRules {
   botsNeverFlee?: boolean;
   spectateAfterDeath?: boolean;
   botsNoSmashers?: boolean;
+  bossPlay?: BossPlayRules;
+  bossReturn?: BossReturnRules;
+  playersFaster?: number;
+  newEachVisit?: boolean;
+  samePortalBots?: boolean;
+  respawnLeadsTo?: string;
+  becomeBoss?: BecomeWord;
+  dreadPlay?: DreadPlayRules;
+  noLuckWish?: boolean;
 }
 
 export interface MapEventsDoc {

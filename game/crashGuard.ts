@@ -1,3 +1,5 @@
+import { SMALL_FIX } from './smallFixSwitch';
+
 export const GUARD_FRAME_MS = 1500;
 export const GUARD_SLOW_MS = 200, GUARD_SLOW_SUM_MS = 2400, GUARD_WINDOW_MS = 3000;
 export const GUARD_HEAP_SHARE = 0.9, GUARD_HEAP_EVERY_MS = 1000;
@@ -7,6 +9,7 @@ export interface GuardHost {
   crashGuardOn: boolean;
   spawnerDebugCount(): number;
   crashGuardTrip(): void;
+  tripBuilding?(): boolean;
 }
 
 let _winStart = 0, _slowSum = 0, _heapAt = 0;
@@ -17,7 +20,7 @@ export function guardHeapShare(): number {
 }
 
 export function guardNoteFrame(g: GuardHost, frameMs: number, now: number, heapShare = -1): void {
-  if (g.crashGuardOn || !g.state.isTestMode || g.state.paused) { _slowSum = 0; _winStart = now; return; }
+  if (g.crashGuardOn || !g.state.isTestMode || g.state.paused || (SMALL_FIX.C150 !== 0 && g.tripBuilding !== undefined && g.tripBuilding())) { _slowSum = 0; _winStart = now; return; }
   if (now - _winStart > GUARD_WINDOW_MS) { _winStart = now; _slowSum = 0; }
   let trip = false;
   if (frameMs > GUARD_FRAME_MS) trip = true;

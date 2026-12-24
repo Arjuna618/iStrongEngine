@@ -2,7 +2,8 @@ import type {
   Id, Ref, Row, BodyTest, MapEventsDoc, Target, Place, PlaceRule, EntityType, EntityForm, FormLink, Rule, Sequence, SpawnCard,
   SpawnGroup, WavePlan, ZoneLike, SpawnBehaviorArgs, MatchRules, TankPick, SideSpec, StatusDef, WaveTest, MapTank,
 } from './doc';
-import { MAP_TANK_HEAD } from './thingWord';
+import { MAP_TANK_HEAD, RANDOM_BOSS_HEAD } from './thingWord';
+import { bossFamilyWord, bossKindWord, type BossFamily, type BossKind } from '../bossPlayWords';
 import { EVENTS_DOC_VERSION, behaviorsOf, rectsOf, zoneShapeOf, DEFAULT_PLACE_RULE } from './doc';
 import { shapeWorldPoly, polyArea, polyMiddle, polyMx, polyMy, polyCrosses, polyFillArea } from '../areaShape';
 import { NumStore, emitNum } from './num';
@@ -10,6 +11,7 @@ import { kindOf, slotOf, OP_END, OP_JUMP, OP_IF, OP_PICK, OP_REPEAT_INIT, OP_REP
 import type { Field, KindDef, RefOf } from './registry';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { colourCodeOf } from './colourWord';
+import { cutName } from '../project/hubNaming';
 
 export interface CompileDoc {
   doc: MapEventsDoc | null | undefined;
@@ -55,7 +57,8 @@ export interface CForm {
 export interface CType { idx: number; id: Id; name: string; doc: number; def: EntityType; forms: number[]; slot: number; implicit: boolean; }
 export interface CSlot { idx: number; type: number; placed: boolean; id: Id; name: string; base: number; x: number; y: number; angle: number; home: number; startLocal: number; areaIdx: number; showName: boolean | null; off: boolean;
   spots: number[]; }
-export interface CCard { id: Id; typeIdx: number; shape: string; weight: number; uniqueAlive: boolean; size: [number, number] | null; from: number; to: number; cost: number; }
+export interface CBoss { family: BossFamily; kind: BossKind | ''; tier: unknown; power: unknown; every: boolean; }
+export interface CCard { id: Id; typeIdx: number; shape: string; weight: number; uniqueAlive: boolean; size: [number, number] | null; from: number; to: number; cost: number; boss: CBoss | null; }
 export interface CGroup {
   idx: number; id: Id; plan: number; name: string; cards: number; at: number[]; atPlan: boolean; dead: boolean; split: 'shared' | 'each'; weights: number[] | null;
   place: number; holds: boolean; side: SideSpec; showName: boolean | null; tags: number[]; def: SpawnGroup;
@@ -81,7 +84,7 @@ export interface CVarWatch { rule: number; ip: number; varIdx: number; op: numbe
 export interface CStay { rule: number; ip: number; zone: number; test: number; secondsOff: number; clock: 0 | 1 | 2; repeat: boolean; }
 export interface CTimer { idx: number; id: Id; name: string; doc: number; secondsOff: number; marks: number[]; repeat: boolean; showOnHud: boolean; }
 export interface CVar { idx: number; id: Id; name: string; kind: string; start: number; scope: 'match' | 'team' | 'body'; }
-export interface CStatus { idx: number; id: Id; name: string; doc: number; def: StatusDef; secondsOff: number; stack: 0 | 1 | 2; endsOnDeath: boolean; endsOnTankChange: boolean; effects: { k: string; a: Record<string, unknown>; tag: number }[]; }
+export interface CStatus { idx: number; id: Id; name: string; doc: number; def: StatusDef; secondsOff: number; stack: 0 | 1 | 2; endsOnDeath: boolean; endsOnTankChange: boolean; effects: { k: string; a: Record<string, unknown>; tag: number; nums: { k: string; off: number }[] | null }[]; }
 export interface CSpawner {
   idx: number; zone: number; behavior: number; mode: 'timer' | 'replace' | 'maxAlive' | 'signal'; cards: number; everyOff: number; perSpawnOff: number; delayOff: number; maxAliveOff: number; refillOff: number; totalOff: number; startOff: number;
   place: number; side: SideSpec; on: boolean; showName: boolean | null; signal: number; tags: number[];
@@ -210,6 +213,7 @@ class Compiler {
     if (hit !== undefined) return hit;
     if (typeof word === 'string' && word.startsWith(MAP_TANK_HEAD)) {
       if (!this.p.mapTanks.has(word)) this.problem('missing-tank', 'A form names a tank of this map that is gone. Nothing spawns for it.'); }
+    else if (typeof word === 'string' && word.startsWith(RANDOM_BOSS_HEAD)) { }
     else if (this.opts.tankExists && !this.opts.tankExists(word)) this.problem('missing-tank', 'There is no tank "' + word + '" in this game. Nothing spawns for it, and the word is kept.');
     const i = this.p.tanks.length;
     this.p.tanks.push(word);
@@ -227,6 +231,11 @@ class Compiler {
   }
   emptyPick(): number { this.p.tankPicks.push({ list: [], once: false }); return this.p.tankPicks.length - 1; }
 
+  private effectNums(fields: Readonly<Record<string, { t: string }>>, a: Record<string, unknown>, ownerName: string): { k: string; off: number }[] | null {
+    let out: { k: string; off: number }[] | null = null;
+    if (SMALL_FIX.C137 !== 0) for (const k in fields) if (fields[k].t === 'num' && typeof a[k] === 'object' && a[k] !== null) (out ??= []).push({ k, off: this.numOf(a[k], ownerName) });
+    return out;
+  }
   numOf(n: unknown, ownerName: string): number {
     return emitNum(this.store, n, pr => this.problem('bad-number', `"${ownerName}": ${pr.err}.`));
   }
@@ -451,7 +460,7 @@ class Compiler {
           const a = e.a ?? {};
           const _tag = a.tag ? this.res(a.tag, 'tag') : -1;
           if (_tag < 0) { this.problem('dead-ref', `Status "${s.name}": ${def.label} names no tag.`, e.id); continue; }
-          c.effects.push({ k: e.k, a: { ...a, _tag, _zone: -1 }, tag: -1 });
+          c.effects.push({ k: e.k, a: { ...a, _tag, _zone: -1 }, tag: -1, nums: this.effectNums(def.fields, a, s.name) });
           continue;
         }
         if (e.k === 'seekHeal') {
@@ -460,10 +469,10 @@ class Compiler {
           if (a.tag && _tag < 0) this.problem('dead-ref', `Status "${s.name}": Goes To Be Healed names a tag that is gone.`, e.id);
           if (a.area && _zone < 0) this.problem('dead-ref', `Status "${s.name}": Goes To Be Healed names a Custom Area that is gone.`, e.id);
           if (a.healers === false && _tag < 0 && _zone < 0) this.problem('heal-nowhere', `Status "${s.name}": Goes To Be Healed has nowhere to go. Switch on To What Heals On Its Side, or name a tag or a Custom Area.`, e.id, true);
-          c.effects.push({ k: e.k, a: { ...a, _tag, _zone }, tag: -1 });
+          c.effects.push({ k: e.k, a: { ...a, _tag, _zone }, tag: -1, nums: this.effectNums(def.fields, a, s.name) });
           continue;
         }
-        c.effects.push({ k: e.k, a: e.a ?? {}, tag });
+        c.effects.push({ k: e.k, a: e.a ?? {}, tag, nums: this.effectNums(def.fields, e.a ?? {}, s.name) });
       }
     }
   }
@@ -571,8 +580,12 @@ class Compiler {
     const raw = Array.isArray(list) ? list as SpawnCard[] : [];
     for (const c of raw) {
       if (!c || typeof c !== 'object') continue;
-      let typeIdx = -1, shape = '';
-      if (c.type) {
+      let typeIdx = -1, shape = '', boss: CBoss | null = null;
+      const fam = c.boss && typeof c.boss === 'object' ? bossFamilyWord(c.boss.category) : undefined;
+      if (fam !== undefined) {
+        boss = { family: fam, kind: bossKindWord(fam, c.boss!.kind), tier: c.boss!.tier ?? 1, power: c.boss!.power ?? 0, every: c.boss!.everyType === true };
+        typeIdx = this.implicitType(RANDOM_BOSS_HEAD + fam, body, side);
+      } else if (c.type) {
         typeIdx = this.res(c.type, 'type');
         if (typeIdx < 0) { this.problem('dead-ref', `${owner}: the Entity Type "${c.type.n}" is gone.`, c.type.id); continue; }
       } else if (typeof c.tank === 'string' && c.tank) {
@@ -581,7 +594,7 @@ class Compiler {
         shape = c.shape;
         if (this.opts.shapeExists && !this.opts.shapeExists(shape)) { this.problem('missing-shape', `${owner}: there is no shape "${shape}" in this game.`, c.id); continue; }
       } else { this.problem('empty-card', `${owner}: a card names nothing.`, c.id, true); continue; }
-      out.push({ id: c.id, typeIdx, shape, weight: c.weight > 0 ? c.weight : 0, uniqueAlive: !!c.uniqueAlive, size: Array.isArray(c.size) && c.size.length === 2 ? c.size : null, from: typeof c.fromWave === 'number' ? c.fromWave : 0, to: typeof c.toWave === 'number' ? c.toWave : Infinity, cost: typeof c.cost === 'number' ? c.cost : 1 });
+      out.push({ id: c.id, typeIdx, shape, weight: c.weight > 0 ? c.weight : 0, uniqueAlive: !!c.uniqueAlive, size: Array.isArray(c.size) && c.size.length === 2 ? c.size : null, from: typeof c.fromWave === 'number' ? c.fromWave : 0, to: typeof c.toWave === 'number' ? c.toWave : Infinity, cost: typeof c.cost === 'number' ? c.cost : 1, boss });
     }
     void tagsOwner;
     this.p.cardLists.push(out);
@@ -598,7 +611,7 @@ class Compiler {
     const def: EntityType = {
       id: this.hiddenId--, name: word, side: side ?? { team: 'againstPlayer' },
       forms: [{ id: this.hiddenId--, name: word, tank: word }],
-      brain: body?.brain, bossTier: body?.bossTier, order: body?.order, worth: body?.worth, score: body?.score, killLine: body?.killLine, onLeaderboard: body?.onLeaderboard, onMinimap: body?.onMinimap, sight: body?.sight,
+      brain: body?.brain, bossTier: body?.bossTier, order: body?.order, worth: body?.worth, score: body?.score, killLine: body?.killLine, onLeaderboard: body?.onLeaderboard, onMinimap: body?.onMinimap, sight: body?.sight, neverFlees: body?.neverFlees, presses: body?.presses,
       stats: body?.stats,
     };
     const fi = p.forms.length;
@@ -975,7 +988,11 @@ class Compiler {
       case 'num': return this.numOf(v === undefined ? fd.def : v, owner);
       case 'int': return typeof v === 'number' && Number.isFinite(v) ? Math.max(fd.min, Math.min(fd.max, Math.floor(v))) : fd.def;
       case 'bool': return (v === undefined ? fd.def : !!v) ? 1 : 0;
-      case 'enum': { const i = fd.of.indexOf(typeof v === 'string' ? v : fd.def); return i >= 0 ? i : fd.of.indexOf(fd.def); }
+      case 'enum': {
+        const i = fd.of.indexOf(typeof v === 'string' ? v : fd.def);
+        if (i < 0 && fd.strict) { this.problem('newer-word', `"${owner}": "${def.label}" holds a word of a newer version. The word is kept, and the row does nothing.`, row.id, true); return -1; }
+        return i >= 0 ? i : fd.of.indexOf(fd.def);
+      }
       case 'text': this.checkTokens(typeof v === 'string' ? v : fd.def, fd.tokens, owner, row.id); return this.text(typeof v === 'string' ? v : fd.def);
       case 'target': return this.target((v ?? fd.def) as Target);
       case 'ref': {
@@ -1012,7 +1029,12 @@ class Compiler {
         if (fd.family === 'order') return v ? this.order(v as Row, owner) : -1;
         return -1;
       }
-      case 'json': return -1;
+      case 'json': {
+        const most = fd.lines;
+        if (most === undefined) return -1;
+        this.p.lists.push(Array.isArray(v) ? (v as unknown[]).filter((w): w is string => typeof w === 'string' && w.trim() !== '').slice(0, most.n).map(w => cutName(w, most.len)) : []);
+        return this.p.lists.length - 1;
+      }
       case 'steps':
       case 'conds': return -1;
     }
@@ -1058,6 +1080,7 @@ class Compiler {
         case 'tank': out.word = t.word; break;
         case 'team': out.word = t.team; break;
         case 'colour': out.idx = colourCodeOf(t.colour); break;
+        case 'sideLeader': out.word = typeof t.team === 'string' ? t.team : ''; break;
         case 'pick': out.inner = this.target(t.of); out.nOff = this.numOf(t.n ?? 1, 'A pick'); out.how = t.how === 'nearest' ? 'nearest' : t.how === 'lowestHealth' ? 'lowestHealth' : 'random'; break;
       }
     }

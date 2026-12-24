@@ -17,6 +17,8 @@ import { SMALL_FIX } from '../smallFixSwitch';
 import { wornMatches } from './colourWord';
 import { aimsAheadFully } from '../fixedBodies';
 import { findByShownNameOrFileKey } from '../tankByName';
+import { bossWaveOf, bossWaveTaken, type BossAsk } from '../istrong/bossWave';
+import type { ASK } from '../botChat/botChat';
 export { MF_WAVE, MF_NO_GROW };
 export const MF_STAGE = 1;
 export const MF_STANDS = 2;
@@ -43,7 +45,11 @@ export const MF_HORDE = 2097152;
 export const MF_MM_ALL = 4194304;
 export const MF_NO_KILL = 8388608;
 export const MF_IN_WALLS = 16777216;
+export const MF_NO_FLEE = 268435456;
+export const MF_PRESS = 536870912;
 export const MF_LEFT_ALONE = SMALL_FIX.R960 !== 0 ? 134217728 : 33554432;
+const ASK_SURE: typeof ASK.SURE = 1;
+
 export interface MevEngine {
   wornSlotOfTank(e: EnemyTank | null): number;
   wornSlotOfShape(p: FloatingPolygon): number;
@@ -114,7 +120,7 @@ export interface MevEngine {
   _mevSpawnThingShape(word: string, x: number, y: number, size: number, sizeFactor: number, stands: boolean, canDie: boolean, angle: number, areaIdx: number,
     spec?: ShapeBodySpec | null, touch?: Float64Array | null, mmAll?: boolean, faced?: boolean): MevBody | null;
   _mevEdShape(word: string, x: number, y: number, size: number, angle: number): MevBody | null;
-  _mevSpawnShape(word: string, x: number, y: number, sizeFactor: number, areaIdx: number): MevBody | null;
+  _mevSpawnShape(word: string, x: number, y: number, sizeFactor: number, areaIdx: number, sight?: number): MevBody | null;
   _mevHeal(e: EnemyTank | null, amount: number, isShare: boolean): void;
   _mevDamage(e: EnemyTank | null, amount: number, isShare: boolean): void;
   _mevSetPlayerSide(word: string): boolean;
@@ -125,6 +131,11 @@ export interface MevEngine {
   _mevStatusWords(e: EnemyTank | null, kind: string, a: Record<string, unknown>): void;
   _mevMorph(e: EnemyTank, req: SpawnReq, cfg: EnemyConfig): void;
   _mevBodySay(e: EnemyTank | null, text: string): void;
+  _bcMay(e: EnemyTank, ask: number): boolean;
+  _mevBotsSay(e: EnemyTank, what: string, key: string, lines: readonly string[] | null, after: number, about: EnemyTank | 'P' | null): boolean;
+  _mevIsPal(e: EnemyTank): boolean;
+  _mevRel(a: EnemyTank | null, b: EnemyTank | null): number;
+  _mevSideLeader(side: string, of: EnemyTank | null): MevBody | null;
   _mevBehaviorSet(zoneIdx: number, behaviorRow: number, on: boolean): void;
   _mevAreaPaint(zoneIdx: number, slot: number, opacity: number): void;
   _mevAreaWhitelist(zoneIdx: number, behaviorRow: number, add: readonly string[], remove: readonly string[]): void;
@@ -352,6 +363,7 @@ export class GameMapEventsHost implements MapEventsHost {
       sourceTankWord: req.tank,
       fixedBody: SMALL_FIX.R965 !== 0 && req.pushable !== null ? !req.pushable : undefined,
       solidBody: SMALL_FIX.R965 !== 0 && req.solid !== null ? req.solid : undefined,
+      aiOff: req.aiOff === true ? true : undefined,
     } as EnemyConfig;
     this.configs.set(key, cfg);
     g.state.enemyConfigs.push(cfg);
@@ -368,6 +380,8 @@ export class GameMapEventsHost implements MapEventsHost {
     else if (req.minimapAll) f |= MF_MM_ALL;
     if (!req.countsAsKill) f |= MF_NO_KILL;
     if (req.inWalls) f |= MF_IN_WALLS;
+    if (req.neverFlees && SMALL_FIX.R1264N !== 0) f |= MF_NO_FLEE;
+    if (req.presses && SMALL_FIX.R1264Z !== 0) f |= MF_PRESS;
     if (req.showName === false) f |= MF_NO_TAG;
     if (req.worthNothing) f |= MF_NO_XP;
     if (req.crashersIgnore) f |= MF_NO_CRASHERS;
@@ -382,6 +396,8 @@ export class GameMapEventsHost implements MapEventsHost {
     return f;
   }
 
+  bossFor(id: string, ask: BossAsk, rank: number): string | null { return SMALL_FIX.R1264W === 0 ? '' : bossWaveOf(id, ask, rank); }
+  bossTaken(id: string): void { bossWaveTaken(id); }
   spawnTank(req: SpawnReq): MevBody | null {
     const g = this.g;
     if (isShapeThing(req.tank)) {
@@ -465,7 +481,7 @@ export class GameMapEventsHost implements MapEventsHost {
     const list = this.g.state.enemyTanks;
     for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.active && !e.isDying && e._mevFollowOf === id) out.push(e as unknown as MevBody); }
   }
-  spawnShape(word: string, x: number, y: number, sizeFactor: number, areaIdx: number): MevBody | null { return this.g._mevSpawnShape(word, x, y, sizeFactor, areaIdx); }
+  spawnShape(word: string, x: number, y: number, sizeFactor: number, areaIdx: number, sight = 0): MevBody | null { return this.g._mevSpawnShape(word, x, y, sizeFactor, areaIdx, SMALL_FIX.R1264W === 0 ? 0 : sight); }
 
   kill(b: MevBody, _credit = false, become = false): void {
     if (b === this.player) { this.g._mevPlayerDies(true); return; }
@@ -594,6 +610,22 @@ export class GameMapEventsHost implements MapEventsHost {
   skillAdd(b: MevBody, n: number): void { if (this.shape(b)) return; this.g._mevSkillAdd(b === this.player ? null : this.bot(b), n); }
   portalOpen(n: number, open: boolean, areaId: string): void { this.g._mevPortalOpen(n, open, areaId); }
   bodySay(b: MevBody, text: string): void { if (this.shape(b)) return; this.g._mevBodySay(b === this.player ? null : this.bot(b), text); }
+  botsSay(b: MevBody, what: string, key: string, lines: readonly string[] | null, after: number, about: MevBody | null, named: boolean): boolean {
+    if (b === this.player || this.shape(b)) return false;
+    const e = this.bot(b);
+    if (!named && !this.g._bcMay(e, ASK_SURE)) return false;
+    return this.g._mevBotsSay(e, what, key, lines, after, about === null || this.shape(about) ? null : about === this.player ? 'P' : this.bot(about));
+  }
+  hurtWithin(b: MevBody, ms: number): boolean {
+    const since = this.g.gameNow() - ms, p = this.shape(b);
+    if (p) { for (const c of p.damageContributions.values()) if (c.lastDamageTime >= since) return true; return false; }
+    const at = b === this.player ? this.g.state.lastTankDamageTime : this.bot(b).lastDamageTime;
+    return at > 0 && at >= since;
+  }
+  isPal(b: MevBody): boolean { return b !== this.player && !this.shape(b) && this.g._mevIsPal(this.bot(b)); }
+  private asker(of: MevBody | null): EnemyTank | null { return of === null || of === this.player || this.shape(of) ? null : this.bot(of); }
+  rel(of: MevBody | null, b: MevBody): number { return this.shape(b) ? 0 : this.g._mevRel(this.asker(of), b === this.player ? null : this.bot(b)); }
+  sideLeader(side: string, of: MevBody | null): MevBody | null { return this.g._mevSideLeader(side === 'player' ? '' : side, side === 'player' ? null : this.asker(of)); }
   setOrder(b: MevBody, orderIdx: number): void {
     if (b === this.player || this.shape(b)) return;
     const e = this.bot(b);

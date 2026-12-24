@@ -45,6 +45,8 @@ const AT_W = 2048, AT_H = 1024, AT_GAP = 2;
 const _at = { cv: null as HTMLCanvasElement | null, c: null as CanvasRenderingContext2D | null, none: false, gen: 1, x: 0, y: 0,
   rowH: 0, clearedFrame: -1 };
 let _plX = 0, _plY = 0;
+let _atOpen: HcKept | null = null;
+function _atShut(): void { const o = _atOpen; if (o !== null && SMALL_FIX.C156 !== 0) { o.end(); o.gen = 0; } }
 
 function _atReady(): CanvasRenderingContext2D | null {
   if (_at.c !== null) return _at.c;
@@ -58,6 +60,7 @@ function _atReady(): CanvasRenderingContext2D | null {
   return c;
 }
 export function hcAtlasClear(): void {
+  _atShut();
   _at.gen++; _at.x = 0; _at.y = 0; _at.rowH = 0;
   if (SMALL_FIX.G1386 !== 0) _fonts.clear();
   if (_at.c !== null) { _at.c.setTransform(1, 0, 0, 1, 0, 0); _at.c.clearRect(0, 0, AT_W, AT_H); }
@@ -85,8 +88,10 @@ export class HcKept {
   private ownC: CanvasRenderingContext2D | null = null;
   private onOwn = false;
   private cur: CanvasRenderingContext2D | null = null;
-  get live(): boolean { return this.gen === _at.gen; }
+  get live(): boolean { return this.gen === _at.gen && (this.cur === null || SMALL_FIX.C156 === 0); }
   begin(w: number, h: number): CanvasRenderingContext2D | null {
+    _atShut();
+    if (this.cur !== null && SMALL_FIX.C156 !== 0) this.end();
     const W = Math.max(1, Math.ceil(w)), H = Math.max(1, Math.ceil(h));
     let c: CanvasRenderingContext2D | null = null;
     if (_atReady() !== null && _atPlace(W, H)) {
@@ -111,11 +116,13 @@ export class HcKept {
     c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.clearRect(0, 0, W, H);
     this.cur = c;
+    if (!this.onOwn) _atOpen = this;
     return c;
   }
-  end(): void { if (this.cur !== null) { this.cur.restore(); this.cur = null; } }
+  end(): void { if (this.cur !== null) { this.cur.restore(); this.cur = null; if (_atOpen === this) _atOpen = null; } }
   reopen(): CanvasRenderingContext2D | null {
-    if (this.gen !== _at.gen || this.w <= 0 || this.h <= 0) return null;
+    _atShut();
+    if (!this.live || this.w <= 0 || this.h <= 0) return null;
     const c = this.onOwn ? this.ownC : _at.c;
     if (c === null) return null;
     c.save();
@@ -123,6 +130,7 @@ export class HcKept {
     c.globalAlpha = 1;
     c.beginPath(); c.rect(0, 0, this.w, this.h); c.clip();
     this.cur = c;
+    if (!this.onOwn) _atOpen = this;
     return c;
   }
   draw(ctx: CanvasRenderingContext2D, x: number, y: number): void {

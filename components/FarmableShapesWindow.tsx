@@ -16,9 +16,10 @@ import {
   RARITY_MULTIPLIERS, RARITY_LABELS, RARITY_COLORS, ALL_RARITIES,
   LABY_LABELS, categoryRateMultiplier,
   computeRarityTierProbabilities, RARITY_P_LEN,
-  SHAPE_DEFINITIONS, SHAPE_DEFS_BY_CATEGORY,
+  SHAPE_DEFINITIONS, SHAPE_DEFS_BY_CATEGORY, rarityScoreTimes,
   type BaseShape,
 } from '../game/ShapeRegistry';
+import { FOOD_CAP_MAX } from '../game/spawnPlan';
 
 function nestedScore(baseKey: string, tier: number, fallback: number): number {
   const d = (SHAPE_DEFS_BY_CATEGORY.get('laby') ?? []).find((x) => x.rarity === 'normal' && x.baseShape === baseKey && x.labyLevel === tier);
@@ -130,9 +131,10 @@ interface Props {
   updateSpawnCfg: (patch: Partial<ShapeSpawnConfig>) => void;
   areaName: string;
   onClose: () => void;
+  rareXp?: number;
 }
 
-export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, areaName, onClose }) => {
+export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, areaName, onClose, rareXp = 1 }) => {
   const [cat, setCat] = useState<CatId>('base');
   const [searchQuery, setSearchQuery] = useState('');
   const searchingNow = searchQuery.trim() !== '';
@@ -213,7 +215,7 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
           preview={isAnimated
             ? <AnimatedShapePreview sides={5} animationType={rarity as 'rainbow' | 'trans'} size={36} />
             : <ShapePreview sides={5} color={RARITY_COLORS[rarity] || '#888'} size={36} />}
-          info={[`HP ${mult.hpMult}x`, `XP ${mult.xpMult}x`]} />;
+          info={[`HP ${mult.hpMult}x`, `XP ${Math.round(Math.max(1, rarityScoreTimes(rarity) * rareXp) * 10) / 10}x`]} />;
       });
       case 'nested': return LABY_TIERS.map(tier => {
         const tierLabel = LABY_LABELS[tier] || `Tier ${tier}`;
@@ -306,7 +308,7 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
           <SRow label="Nest Cap" value={cfg.plan.nestCap} onChange={v => updatePlan({ nestCap: Math.round(v) })} min={0} max={100} step={1}
             leftLabel="None" rightLabel="Many"
             tooltip="The most shapes born in the nest that can be alive at once. They count inside the Food Cap too." />
-          <SRow label="Food Cap" value={cfg.foodCap} onChange={v => updateSpawnCfg({ foodCap: Math.round(v) })} min={0} max={500} step={1}
+          <SRow label="Food Cap" value={cfg.foodCap} onChange={v => updateSpawnCfg({ foodCap: Math.round(v) })} min={0} max={FOOD_CAP_MAX} step={1}
             leftLabel="None" rightLabel="Many"
             tooltip="The most food shapes alive at once in this area: every shape born here, giants and crashers included." />
           <ToggleRow label="No Food" help="No food shapes are born in this area at all." checked={cfg.plan.noFood} onChange={v => updatePlan({ noFood: v })} />
@@ -443,7 +445,7 @@ export const FarmableShapesWindow: React.FC<Props> = ({ cfg, updateSpawnCfg, are
           )}</Reveal>
           <SRow label="Concurrent Variant Cap" value={cfg.scaledVariantCap ?? 15}
             onChange={v => updateSpawnCfg({ scaledVariantCap: Math.round(v) })}
-            min={0} max={SHAPE_SPAWN_PLAN !== 0 ? 500 : 50} step={1} leftLabel="None" rightLabel="Many"
+            min={0} max={SHAPE_SPAWN_PLAN !== 0 ? FOOD_CAP_MAX : 50} step={1} leftLabel="None" rightLabel="Many"
             tooltip="Maximum scaled variants alive on the map at once (alpha/beta pentagon + OD shapes share this pool). Default 15. Raise to give rarer variants (octagon/nonagon) room to coexist with common ones (hexagon). OD Main is set to 25 by default." />
           <RateSlider label="Category Spawn Rate" level={cfg.scaledVariantRateLevel ?? 0}
             onChange={v => updateSpawnCfg({ scaledVariantRateLevel: v })}

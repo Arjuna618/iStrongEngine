@@ -82,6 +82,22 @@ export function statKOf(raw: StatShares | undefined | null): StatK | null {
   return k;
 }
 
+const _times = new Map<string, StatK>();
+export function statKTimes(a: StatK | null, b: StatK | null): StatK | null {
+  if (a === null || b === null) return a ?? b;
+  const key = a.key + ' x ' + b.key;
+  let k = _times.get(key);
+  if (k === undefined) {
+    k = {
+      maxHealth: a.maxHealth * b.maxHealth, bodyDamage: a.bodyDamage * b.bodyDamage, bulletHealth: a.bulletHealth * b.bulletHealth, bulletPenetration: a.bulletPenetration * b.bulletPenetration,
+      bulletDamage: a.bulletDamage * b.bulletDamage, shieldRegen: a.shieldRegen * b.shieldRegen, shieldCapacity: a.shieldCapacity * b.shieldCapacity, bulletSpeed: a.bulletSpeed * b.bulletSpeed,
+      reload: a.reload * b.reload, movementSpeed: a.movementSpeed * b.movementSpeed, key,
+    };
+    _times.set(key, k);
+  }
+  return k;
+}
+
 export function shareOf(k: StatK | null | undefined, stat: UpgradeStat): number {
   return k ? k[stat] : 1;
 }

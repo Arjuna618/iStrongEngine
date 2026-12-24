@@ -15,6 +15,7 @@ import { MazeGenerator, MAZE_NATIVE_GRID, MAZE_PATTERN_GRID, MAZE_MIN_GRID, MAZE
 import { MAP_RECT, MAP_HALF_EXACT } from './mapRectSwitch';
 import { drawnLayoutOf } from './modeDrawings';
 import { MISSING_MODES } from './missingModesSwitch';
+import { ADMITS_ALL, admitsOf, portalAdmits } from './dreadForgeWords';
 import { SMALL_FIX } from './smallFixSwitch';
 import { ALL_MODES } from './allModesSwitch';
 import { isRockFormation } from './rockFormationWord';
@@ -237,8 +238,35 @@ export function mazeGridPlan(config: MapConfig): MazeGridPlan {
     if (growW >= growH) growW = Math.max(dims[0], Math.floor(MAZE_PATTERN_MAX_CELLS / growH));
     else growH = Math.max(dims[1], Math.floor(MAZE_PATTERN_MAX_CELLS / growW));
   }
+  if (SMALL_FIX.R1264E !== 0) {
+    const d = drawnSizeOf(config.mazeType, gcX, growW, growH);
+    if ((gcX - d.width * k) % 2 === 1) gcX--;
+    if ((gcY - d.height * k) % 2 === 1) gcY--;
+  }
   return { gcX, gcY, arras: true, k, growW, growH };
 }
+export function grownRoomsFrame(config: MapConfig): { x0: number; y0: number; w: number; h: number; k: number } | null {
+  if (!config.enableMaze || config.mazeType !== OLD_LABYRINTH_ROOMS_TYPE) return null;
+  const p = mazeGridPlan(config);
+  if (!p.arras) return null;
+  const odd = (n: number): number => (n % 2 === 1 ? n : n - 1), w = Math.max(OLD_LABYRINTH_SIDE, odd(p.growW)), h = Math.max(OLD_LABYRINTH_SIDE, odd(p.growH));
+  return { x0: Math.max(0, Math.floor((p.gcX - w * p.k) / 2)), y0: Math.max(0, Math.floor((p.gcY - h * p.k) / 2)), w, h, k: p.k };
+}
+const OLD_LABYRINTH_ROOMS_TYPE = 26;
+const _drawnSizes = new Map<string, { width: number; height: number }>();
+function drawnSizeOf(type: number, gc: number, w: number, h: number): { width: number; height: number } {
+  const key = type + '|' + gc + '|' + w + '|' + h;
+  let d = _drawnSizes.get(key);
+  if (d === undefined) {
+    const g = new MazeGenerator(gc);
+    g.setGrowTarget(w, h);
+    d = g.drawnSize(type);
+    if (_drawnSizes.size >= 512) _drawnSizes.clear();
+    _drawnSizes.set(key, d);
+  }
+  return d;
+}
+export const OLD_LABYRINTH_SIDE = 33;
 export const MAZE_PATTERN_MAX_CELLS = 128 * 128;
 
 export const MAP_GRID_MIN = 8;
@@ -1176,6 +1204,7 @@ export function makePortal(
     appearDuration: 0,
     disappearDuration: 0,
     initialDelay: 0,
+    smartNear: 0,
     staticPos,
     _timedActive: true,
     _timedPhaseStart: 0,
@@ -1197,6 +1226,7 @@ export function makePortal(
     requireLevel: 0,
     botOdds: PORTAL_BOT_ODDS_DEFAULT,
     bossBlacklist: false,
+    admits: ADMITS_ALL,
     botKnown: false, botHighLevel: 0, botOddsHigh: 0, botDreadShare: -1,
     kind: PORTAL_KIND_BLACK_HOLE,
     invisible: false,
@@ -1247,6 +1277,7 @@ export function applyPortalKind(p: PortalEntity, kc: PortalKindConfig): void {
   }
   p.invisible = kc.invisible ?? pre.invisible;
   p.showName = kc.showName !== false;
+  p.admits = SMALL_FIX.R1331 !== 0 ? admitsOf(kc.who) : ADMITS_ALL;
   p.exitAreaId = wh ? (kc.exitAreaId ?? '') : '';
   p.exitPortalId = wh && typeof kc.exitPortalId === 'number' ? kc.exitPortalId : -1;
   p.reach = num(kc.reach, pre.reach, 20, 3000);
@@ -2186,6 +2217,7 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
         portal.appearDuration = tc.appearDuration;
         portal.disappearDuration = tc.disappearDuration;
         portal.initialDelay = tc.initialDelay;
+        portal.smartNear = portalSmartOf(tc);
         if (portal.timed) {
           portal._timedActive = tc.initialDelay <= 0;
           if (!portal._timedActive) {
@@ -3312,6 +3344,55 @@ function _wallBeside(tileGrid: Uint8Array, gc: number, gcY: number, gx: number, 
   return (gx > 0 && tileGrid[(gx - 1) * gcY + gy] === TileType.WALL) || (gx < gc - 1 && tileGrid[(gx + 1) * gcY + gy] === TileType.WALL) ||
     (gy > 0 && tileGrid[gx * gcY + (gy - 1)] === TileType.WALL) || (gy < gcY - 1 && tileGrid[gx * gcY + (gy + 1)] === TileType.WALL);
 }
+export function portalSmartOf(tc: { smart?: number } | undefined): number {
+  const v = tc?.smart;
+  return SMALL_FIX.R1264K !== 0 && typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0;
+}
+let _plOn = false, _plX = 0, _plY = 0, _plR = 0, _plLevel = 0, _plBody = 0;
+export function setPortalPlayer(on: boolean, x: number, y: number, r: number, level = 0, body = 0): void { _plOn = on; _plX = x; _plY = y; _plR = r; _plLevel = level; _plBody = body; }
+function _plMayEnter(p: PortalEntity): boolean { return SMALL_FIX.R1331 === 0 || (_plLevel >= p.requireLevel && portalAdmits(p.admits, _plBody)); }
+const SMART_GAP = 300, SMART_RING = 900;
+let _smSeen = new Uint8Array(0), _smQ = new Int32Array(0), _smD = new Int32Array(0), _smIn = new Uint8Array(0), _smPick = new Int32Array(0);
+function _smartCells(p: PortalEntity, ms: MapState, offX: number, offY: number, inCells: ArrayLike<number> | null): number {
+  const gc = ms.gridCells, gcY = ms.gridCellsY, cs = ms.cellSize, mh = ms.mapHalf, mhY = ms.mapHalfY, tg = ms.tileGrid;
+  const lx = _plX - offX, ly = _plY - offY;
+  if (!(lx >= -mh && lx < mh && ly >= -mhY && ly < mhY)) return 0;
+  const sx = Math.floor((lx + mh) / cs), sy = Math.floor((ly + mhY) / cs), n = gc * gcY;
+  if (sx < 0 || sy < 0 || sx >= gc || sy >= gcY || tg.length < n) return 0;
+  if (_smSeen.length < n) { _smSeen = new Uint8Array(n); _smQ = new Int32Array(n); _smD = new Int32Array(n); _smIn = new Uint8Array(n); _smPick = new Int32Array(n); }
+  _smSeen.fill(0, 0, n);
+  const area = inCells !== null && inCells.length > 0;
+  if (area) { _smIn.fill(0, 0, n); for (let i = 0; i < inCells!.length; i++) { const c = inCells![i]; if (c >= 0 && c < n) _smIn[c] = 1; } }
+  const near = p.reach + _plR + SMART_GAP, far = near + 3 * SMART_RING;
+  const depth = Math.ceil((far * 1.5) / cs) + 1;
+  let head = 0, tail = 0;
+  const s0 = sx * gcY + sy;
+  _smSeen[s0] = 1; _smD[s0] = 0; _smQ[tail++] = s0;
+  while (head < tail) {
+    const c = _smQ[head++], d = _smD[c];
+    if (d >= depth) continue;
+    const gx = (c / gcY) | 0, gy = c % gcY;
+    for (let k = 0; k < 4; k++) {
+      const nx = k === 0 ? gx - 1 : k === 1 ? gx + 1 : gx, ny = k === 2 ? gy - 1 : k === 3 ? gy + 1 : gy;
+      if (nx < 0 || ny < 0 || nx >= gc || ny >= gcY) continue;
+      const m = nx * gcY + ny;
+      if (_smSeen[m] !== 0 || tg[m] === TileType.WALL) continue;
+      _smSeen[m] = 1; _smD[m] = d + 1; _smQ[tail++] = m;
+    }
+  }
+  let out = 0;
+  for (let r = 0; r < 3; r++) {
+    const lo = near + r * SMART_RING, hi = lo + SMART_RING, lo2 = lo * lo, hi2 = hi * hi, start = out;
+    for (let i = 0; i < tail; i++) {
+      const c = _smQ[i];
+      if (area && _smIn[c] === 0) continue;
+      const dx = -mh + ((c / gcY) | 0) * cs + cs * 0.5 - lx, dy = -mhY + (c % gcY) * cs + cs * 0.5 - ly, d2 = dx * dx + dy * dy;
+      if (d2 >= lo2 && d2 < hi2) _smPick[out++] = c;
+    }
+    for (let i = out - 1; i > start; i--) { const j = start + ((Math.random() * (i - start + 1)) | 0), t = _smPick[i]; _smPick[i] = _smPick[j]; _smPick[j] = t; }
+  }
+  return out;
+}
 function _relocateTimedPortal(
   p: PortalEntity,
   areaMs: MapState,
@@ -3342,8 +3423,10 @@ function _relocateTimedPortal(
   }
 
   const minDist2 = (PORTAL_TILE_SIZE * 0.8) * (PORTAL_TILE_SIZE * 0.8);
-  for (let attempts = 0; attempts < 80; attempts++) {
-    const tileIdx = inCells !== null && inCells.length > 0 ? inCells[(Math.random() * inCells.length) | 0] : spawnableTiles[(Math.random() * spawnableTiles.length) | 0];
+  const smartN = SMALL_FIX.R1264K !== 0 && p.smartNear > 0 && _plOn && Math.random() * 100 < p.smartNear && _plMayEnter(p) ? _smartCells(p, areaMs, offsetX, offsetY, inCells) : 0;
+  let smartI = 0;
+  for (let attempts = 0; attempts < 80 + smartN; attempts++) {
+    const tileIdx = smartI < smartN ? _smPick[smartI++] : inCells !== null && inCells.length > 0 ? inCells[(Math.random() * inCells.length) | 0] : spawnableTiles[(Math.random() * spawnableTiles.length) | 0];
     if (SMALL_FIX.G1254 !== 0 && clearedOld && tileIdx === oldIdx) continue;
     if (tileGrid[tileIdx] !== TileType.NORMAL && !(inCells !== null && tileGrid[tileIdx] === TileType.PORTAL)) continue;
 
@@ -3452,6 +3535,7 @@ export function resetTimedPortalRuntime(
       p.appearDuration = tc.appearDuration;
       p.disappearDuration = tc.disappearDuration;
       p.initialDelay = tc.initialDelay;
+      p.smartNear = portalSmartOf(tc);
       p._timedActive = tc.initialDelay <= 0;
       p._opacity = p._timedActive ? 1 : 0;
     } else {
@@ -3459,6 +3543,7 @@ export function resetTimedPortalRuntime(
       p.appearDuration = 0;
       p.disappearDuration = 0;
       p.initialDelay = 0;
+      p.smartNear = 0;
       p._timedActive = true;
       p._opacity = 1;
     }
@@ -3612,7 +3697,9 @@ export const PORTAL_MODE_REPEL = 1;
 export const PORTAL_MODE_FORCE_REPEL = 2;
 export const PORTAL_MODE_GHOST = 3;
 
-const _portalResult = { teleported: false, destinationAreaId: null as string | null, exit: null as PortalEntity | null, from: null as PortalEntity | null, toMode: '' };
+const _portalResult = { teleported: false, destinationAreaId: null as string | null, exit: null as PortalEntity | null, from: null as PortalEntity | null, toMode: '',
+  refused: null as PortalEntity | null,
+  why: 0 };
 export function pullAddBeforeKeep(aTick: number, lnKeep: number, dtFactor: number): number {
   if (lnKeep !== lnKeep) return aTick * 0.25 * dtFactor;
   const k = Math.exp(2 * lnKeep);
@@ -3710,8 +3797,12 @@ export function applyPortalPhysics(
   entityLevel: number,
   lnKeep: number = NaN,
   bodyR: number = 0,
-  bossBlocked: boolean = false
+  bossBlocked: boolean = false,
+  noModes: boolean = false,
+  body: number = 0
 ): typeof _portalResult {
+  _portalResult.refused = null;
+  _portalResult.why = 0;
   _portalResult.teleported = false;
   _portalResult.destinationAreaId = null;
   _portalResult.toMode = '';
@@ -3726,13 +3817,14 @@ export function applyPortalPhysics(
     const dx = p.x - entity.x;
     const dy = p.y - entity.y;
     const distSq = dx * dx + dy * dy;
+    const barred = p.admits !== ADMITS_ALL && !portalAdmits(p.admits, body), shut = barred || (bossBlocked && p.bossBlacklist);
 
     if (p.kind === PORTAL_KIND_WORMHOLE) {
       if (!portalReaches(p, dx, dy)) continue;
       const wdist = Math.sqrt(distSq);
       if (mode === PORTAL_MODE_GHOST) {
         if (p.requireLevel > 0 && entityLevel < p.requireLevel) continue;
-        if (bossBlocked && p.bossBlacklist) continue;
+        if (shut) continue;
         if (wdist >= p.eventHorizon + bodyR || p._exit === null) continue;
         if (entity._portalCooldown !== undefined && now < entity._portalCooldown) continue;
         _portalResult.teleported = true; _portalResult.exit = p._exit; _portalResult.from = p;
@@ -3740,7 +3832,7 @@ export function applyPortalPhysics(
         return _portalResult;
       }
       const wRepel = mode !== PORTAL_MODE_ATTRACT || (p.requireLevel > 0 && entityLevel < p.requireLevel)
-        || (bossBlocked && p.bossBlacklist);
+        || shut;
       if (wRepel) { if (wdist > 0) _portalRingPush(entity, dx, dy, wdist, p.reach, dt); continue; }
       if (wdist < p.eventHorizon) {
         if (p._exit === null) continue;
@@ -3763,11 +3855,13 @@ export function applyPortalPhysics(
     const dist = Math.sqrt(distSq);
 
     if (mode === PORTAL_MODE_GHOST) {
+      if (p.admits !== ADMITS_ALL && dist < p.eventHorizon && (barred || entityLevel < p.requireLevel)) { _portalResult.refused = p; _portalResult.why = barred ? 3 : 2; }
       if (p.requireLevel > 0 && entityLevel < p.requireLevel) continue;
-      if (bossBlocked && p.bossBlacklist) continue;
+      if (shut) continue;
       if (dist >= p.eventHorizon) continue;
       if (entity._portalCooldown !== undefined && now < entity._portalCooldown) continue;
       if (p.destinationAreaId === null && p._toModeNow === '') continue;
+      if (noModes && p._toModeNow !== '') { _portalResult.refused = p; _portalResult.why = 1; continue; }
       _portalResult.teleported = true;
       _portalResult.destinationAreaId = p.destinationAreaId;
       _portalResult.toMode = p._toModeNow; _portalResult.from = p;
@@ -3779,7 +3873,9 @@ export function applyPortalPhysics(
     if (mode === PORTAL_MODE_ATTRACT && p.requireLevel > 0 && entityLevel < p.requireLevel) {
       effectiveMode = PORTAL_MODE_REPEL;
     }
-    if (bossBlocked && p.bossBlacklist) effectiveMode = PORTAL_MODE_REPEL;
+    if (shut) effectiveMode = PORTAL_MODE_REPEL;
+    if (noModes && p._toModeNow !== '' && mode === PORTAL_MODE_ATTRACT) { effectiveMode = PORTAL_MODE_REPEL; _portalResult.refused = p; _portalResult.why = 1; }
+    else if (p.admits !== ADMITS_ALL && mode === PORTAL_MODE_ATTRACT && effectiveMode === PORTAL_MODE_REPEL) { _portalResult.refused = p; _portalResult.why = barred ? 3 : 2; }
     if (effectiveMode !== PORTAL_MODE_ATTRACT) {
       const repelRadius = p.reach;
       if (dist < repelRadius && dist > 0) {

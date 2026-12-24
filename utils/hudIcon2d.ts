@@ -1,22 +1,26 @@
 import type { TankConfig } from '../types';
 import {
-  ctIconParts, ctSolidsOf, ctSolidsSame, CT_ICON_FACING, CT_PART_STRIDE, CT_MESH_BARREL, CT_MESH_CIRCLE, CT_MESH_POLY0,
+  ctIconParts, ctIconPartsShot, ctGlassOf, ctSolidsOf, ctSolidsSame, CT_ICON_FACING, CT_PART_STRIDE, CT_MESH_BARREL, CT_MESH_CIRCLE, CT_MESH_POLY0,
   CT_MESH_POLY_MAX_SIDES, CT_MESH_CROSS, CT_MESH_STAR0, ctStarMeshes,
 } from './classTreeIcon';
 import { HEALER_CROSS_X, HEALER_CROSS_Y, roundedStarPath } from '../components/shared/tankIconRenderer';
 import { hudCss, hudIconOutline } from './hudArras';
+import { PartScratch } from './partOpacity';
 import { solidPath, SOLID_STILL_X, SOLID_STILL_Y, SOLID_STROKE_OF_BORDER } from './solidArras';
 export interface HudIcon {
   parts: Float64Array;
   count: number;
   fill: string[];
   stroke: string[];
+  glass: readonly number[] | null;
   solids: ReturnType<typeof ctSolidsOf>;
+  line: number;
 }
 
-export function hudBuildIcon(config: TankConfig, dark: boolean, bodyOverride: string | undefined): HudIcon {
+export function hudBuildIcon(config: TankConfig, dark: boolean, bodyOverride: string | undefined, guns?: readonly string[]): HudIcon {
   const out: number[] = [];
-  ctIconParts(config, dark, bodyOverride, out);
+  let line = 1;
+  if (guns === undefined) ctIconParts(config, dark, bodyOverride, out); else line = ctIconPartsShot(config, dark, bodyOverride, out, guns);
   const count = out.length / CT_PART_STRIDE;
   const fill: string[] = new Array(count);
   const stroke: string[] = new Array(count);
@@ -28,7 +32,13 @@ export function hudBuildIcon(config: TankConfig, dark: boolean, bodyOverride: st
     fill[i] = hudCss(rgb);
     stroke[i] = hudCss(hudIconOutline(rgb, dark));
   }
-  return { parts: Float64Array.from(out), count, fill, stroke, solids: ctSolidsOf(config.bodyLayers) };
+  return { parts: Float64Array.from(out), count, fill, stroke, glass: ctGlassOf(out), solids: ctSolidsOf(config.bodyLayers), line };
+}
+
+export function hudIconSame(a: HudIcon, b: HudIcon): boolean {
+  if (a.count !== b.count) return false;
+  for (let i = 0; i < a.parts.length; i++) if (Math.abs(a.parts[i] - b.parts[i]) > 1e-3) return false;
+  return true;
 }
 
 export function hudIconCurrent(icon: HudIcon, config: TankConfig): boolean {
@@ -37,11 +47,33 @@ export function hudIconCurrent(icon: HudIcon, config: TankConfig): boolean {
 
 export function hudDrawIcon(ctx: CanvasRenderingContext2D, icon: HudIcon, cx: number, cy: number,
   sizePx: number, angle: number, outlinePx: number, k: number): void {
+  if (icon.glass === null) drawParts(ctx, icon, 0, icon.count, cx, cy, sizePx, angle, outlinePx, k);
+  else drawSeen(ctx, icon, icon.glass, 0, 0, icon.count, cx, cy, sizePx, angle, outlinePx, k);
+}
+
+const _hudScratch = new PartScratch();
+function drawSeen(ctx: CanvasRenderingContext2D, icon: HudIcon, glass: readonly number[], g: number, from: number, to: number, cx: number, cy: number,
+  sizePx: number, angle: number, outlinePx: number, k: number): number {
+  let at = from;
+  while (g < glass.length && glass[g] < to) {
+    const a = glass[g], b = glass[g + 1], op = glass[g + 2];
+    if (a > at) drawParts(ctx, icon, at, a, cx, cy, sizePx, angle, outlinePx, k);
+    const sc = _hudScratch.begin(ctx);
+    g = drawSeen(sc, icon, glass, g + 3, a, b, cx, cy, sizePx, angle, outlinePx, k);
+    _hudScratch.paste(ctx, sc, op);
+    at = b;
+  }
+  if (to > at) drawParts(ctx, icon, at, to, cx, cy, sizePx, angle, outlinePx, k);
+  return g;
+}
+
+function drawParts(ctx: CanvasRenderingContext2D, icon: HudIcon, from: number, to: number, cx: number, cy: number,
+  sizePx: number, angle: number, outlinePx: number, k: number): void {
   const p = icon.parts;
   const turn = angle - CT_ICON_FACING;
   const c = Math.cos(turn), s = Math.sin(turn);
   ctx.lineJoin = 'round';
-  for (let i = 0; i < icon.count; i++) {
+  for (let i = from; i < to; i++) {
     const o = i * CT_PART_STRIDE;
     const mesh = p[o];
     const px = p[o + 1] * sizePx, py = p[o + 2] * sizePx;
@@ -49,7 +81,7 @@ export function hudDrawIcon(ctx: CanvasRenderingContext2D, icon: HudIcon, cx: nu
     const cr = Math.cos(rot), sr = Math.sin(rot);
     ctx.setTransform(k * cr, k * sr, -k * sr, k * cr, k * (cx + px * c - py * s), k * (cy + px * s + py * c));
     const sx = p[o + 4] * sizePx;
-    let lw = 2 * outlinePx;
+    let lw = 2 * outlinePx * icon.line;
     ctx.beginPath();
     if (mesh === CT_MESH_BARREL) {
       const hw = p[o + 5] * sizePx / 2;

@@ -32,10 +32,24 @@ const WORKS = [
       + '@fontsource/ubuntu package, version 5.3.0). Its licence follows.',
     file: 'legal/third-party/ubuntu-font-licence-1.0.txt',
   },
+  {
+    title: 'bge-micro-v2 (MIT)',
+    link: 'https://huggingface.co/TaylorAI/bge-micro-v2',
+    note: 'The bots of iStrongEngine understand what a player writes to them with a small language model that runs on the\n'
+      + 'player\'s own device. It was made from bge-micro-v2 and taught further. Its licence follows.',
+    file: 'legal/third-party/bge-micro-v2-LICENSE.txt',
+  },
+  {
+    title: 'potion-base-8M (MIT)',
+    link: 'https://huggingface.co/minishlab/potion-base-8M',
+    note: 'A list of words and what they mean, which the bots\' chat uses as well, was made from potion-base-8M. Its licence follows.',
+    file: 'legal/third-party/potion-base-8M-LICENSE.txt',
+  },
 ];
 const SHIPPED = [
   'react', 'react-dom', 'scheduler', 'uuid',
   '@hugeicons/react', '@hugeicons/core-free-icons',
+  'obscenity',
   '@phosphor-icons/core',
   'tailwindcss',
 ];

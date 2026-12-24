@@ -1,4 +1,5 @@
 import type { ShapeBodySpec } from './thingBody';
+import type { BossAsk } from '../istrong/bossWave';
 
 export interface MevBody { id: string; _mev?: number; }
 
@@ -20,9 +21,12 @@ export interface SpawnReq {
   showName: boolean | null;
   stands: boolean; canDie: boolean; seenByBots: boolean; onLeaderboard: boolean; onMinimap: boolean;
   minimapAll: boolean; countsAsKill: boolean; inWalls: boolean;
+  neverFlees: boolean;
+  presses: boolean;
   score: number; worthNothing: boolean; killLine: string;
   brain: 'full' | 'none' | 'order'; orderIdx: number; sight: number;
   birthLook: 'none' | 'food'; crashersIgnore: boolean; canBeHealed: boolean; contact: 'tank' | 'shape';
+  aiOff?: boolean;
   pushable: boolean | null; solid: boolean | null; health: number; level: number; skills: Record<string, number> | null; classWord: string;
   statK: import('../statShares').StatK | null | undefined;
   graceMs: number;
@@ -67,8 +71,10 @@ export interface MapEventsHost {
   onOtherBase(x: number, y: number, req: SpawnReq): boolean;
   tankRoom(): number;
 
+  bossFor?(id: string, ask: BossAsk, rank: number): string | null;
+  bossTaken?(id: string): void;
   spawnTank(req: SpawnReq): MevBody | null;
-  spawnShape(word: string, x: number, y: number, sizeFactor: number, areaIdx: number): MevBody | null;
+  spawnShape(word: string, x: number, y: number, sizeFactor: number, areaIdx: number, sight?: number): MevBody | null;
   kill(b: MevBody, credit: boolean, become?: boolean): void;
   remove(b: MevBody): void;
   morph(b: MevBody, req: SpawnReq): boolean;
@@ -86,6 +92,11 @@ export interface MapEventsHost {
   skillAdd?(b: MevBody, n: number): void;
   portalOpen?(n: number, open: boolean, areaId: string): void;
   bodySay(b: MevBody, text: string): void;
+  botsSay?(b: MevBody, what: string, key: string, lines: readonly string[] | null, after: number, about: MevBody | null, named: boolean): boolean;
+  isPal?(b: MevBody): boolean;
+  hurtWithin?(b: MevBody, ms: number): boolean;
+  rel?(of: MevBody | null, b: MevBody): number;
+  sideLeader?(side: string, of: MevBody | null): MevBody | null;
   setOrder(b: MevBody, orderIdx: number): void;
   copyBody(b: MevBody, side: string): MevBody | null;
   followSide(b: MevBody, leader: MevBody | null): boolean;

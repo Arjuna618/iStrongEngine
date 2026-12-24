@@ -2,7 +2,7 @@ import type { GameLogic } from '../game/GameLogic';
 import type { WebGLBulletRenderer } from '../game/WebGLRenderer';
 import {
   TagAtlas, runNameTags, tagFontCss, tagFillCss, tagOutlineCss, tagTextX, tagTextY,
-  TAG_ATLAS_W, TAG_ATLAS_H, TAG_QUAD_FLOATS, TAG_STROKE_F,
+  TAG_ATLAS_W, TAG_ATLAS_H, TAG_QUAD_FLOATS, TAG_STROKE_F, TAG_PAL, TAG_PAL_W, tagPalCss,
 } from '../utils/nameTagArras';
 import type { TagSink, TagView, TagTank } from '../utils/nameTagArras';
 import type { EnemyTank } from '../types';
@@ -96,9 +96,21 @@ function _setFont(c: OffscreenCanvasRenderingContext2D, px: number): void {
   if (px !== _fontPx) { _fontPx = px; c.font = tagFontCss(px); }
 }
 
+function heartPath(c: OffscreenCanvasRenderingContext2D, x: number, y: number, f: number): void {
+  const a = f * TAG_PAL_W / 2;
+  c.beginPath();
+  c.moveTo(x, y + f * 0.35);
+  c.bezierCurveTo(x - f * 0.12, y + f * 0.24, x - a, y + f * 0.07, x - a, y - f * 0.13);
+  c.bezierCurveTo(x - a, y - f * 0.4, x - f * 0.09, y - f * 0.41, x, y - f * 0.17);
+  c.bezierCurveTo(x + f * 0.09, y - f * 0.41, x + a, y - f * 0.4, x + a, y - f * 0.13);
+  c.bezierCurveTo(x + a, y + f * 0.07, x + f * 0.12, y + f * 0.24, x, y + f * 0.35);
+  c.closePath();
+}
+
 const _sink: TagSink = {
   clock(): number { return performance.now(); },
   measure(text: string, fontPx: number): number {
+    if (text === TAG_PAL) return TAG_PAL_W * fontPx;
     const c = scratchCtx(0, 0);
     if (c === null) return 0;
     _setFont(c, fontPx);
@@ -114,8 +126,15 @@ const _sink: TagSink = {
     c.strokeStyle = tagOutlineCss(dark);
     c.fillStyle = tagFillCss(dark);
     const tx = tagTextX(w, lwPx), ty = tagTextY(fontPx, lwPx);
-    c.strokeText(text, tx, ty);
-    c.fillText(text, tx, ty);
+    if (text === TAG_PAL) {
+      c.fillStyle = tagPalCss(dark);
+      heartPath(c, tx, ty, fontPx);
+      c.stroke();
+      c.fill();
+    } else {
+      c.strokeText(text, tx, ty);
+      c.fillText(text, tx, ty);
+    }
     _gl.uploadTagPixels(x, y, c.getImageData(0, 0, bw, bh));
   },
 };

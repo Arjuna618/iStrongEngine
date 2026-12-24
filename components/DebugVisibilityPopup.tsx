@@ -61,7 +61,7 @@ const HUD_ROWS: RowDef[] = [
 ];
 
 const AI_ROWS: RowDef[] = [
-  { key: 'dbgAiStateLabel', label: 'State Label', icon: DvStateLabel, hint: 'The state word plus health and shield rows.' },
+  { key: 'dbgAiStateLabel', label: 'State Label', icon: DvStateLabel, hint: 'What the bot is doing in a word, plus health and shield rows.' },
   { key: 'dbgAiRoleColumn', label: 'Role Readout', icon: DvRoleReadout, hint: 'Power star and the aggressor or protector verdict.' },
   { key: 'dbgAiAimLaser', label: 'Aim Laser', icon: DvAimLaser, hint: 'Red dashed line along where the barrel points.' },
   { key: 'dbgAiTargetLine', label: 'Target Line', icon: DvTargetLine, hint: 'Green line and dot to the point the bot aims at. It shows only while the bot may fire there, so it blinks when its aim drops.' },

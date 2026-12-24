@@ -1,5 +1,10 @@
 import { Vector } from '../../utils/MathUtils';
 import { AdminPanel } from '../adminPanel';
+import { BotChat } from '../botChat/botChat';
+import { BotMatch } from '../botChat/match';
+import { BotPals } from '../botChat/pals';
+import { BotTalk } from '../botChat/talk';
+import { BotWatch } from '../botChat/watch';
 import { BoxGrid } from '../boxGrid';
 import { ChatRecord } from '../chat';
 import { ChatCommands } from '../chatCommands';
@@ -29,6 +34,11 @@ export const WORLD_CLASSES: ClassReg = {
   BoxGrid,
   ChatRecord: { prototype: ChatRecord.prototype, revive: (o: any): void => { (o as ChatRecord).mcRevive(); } },
   ChatCommands,
+  BotChat: BotChat as unknown as { prototype: object },
+  BotMatch: BotMatch as unknown as { prototype: object },
+  BotPals: BotPals as unknown as { prototype: object },
+  BotTalk: BotTalk as unknown as { prototype: object },
+  BotWatch: BotWatch as unknown as { prototype: object },
   DarkSource,
   DarkWorld,
   DarkLight,

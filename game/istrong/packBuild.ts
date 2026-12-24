@@ -79,6 +79,11 @@ export function underTheGuns(d: PackData, added: PackPiece[]): void {
   for (const t of moved) { t.aboveTankBody = false; t.renderLayer = low - 1; }
 }
 
+export function roundKind(t: PackPiece): string {
+  const r = t.projectileType as { visual?: string; motionType?: string } | undefined, v = r?.visual;
+  return v === 'trap' || v === 'swarm' ? v : v === 'drone' || v === 'minion' || r?.motionType === 'chase' || r?.motionType === 'motor' ? 'drone' : 'bullet';
+}
+
 function buildTankUnfixed(r: TankRecipe, src: PackSource, depth: number): PackBuilt {
   if (depth > 12) return { file: null, error: 'bases nest too deep at ' + r.k };
   let T: PackFile;

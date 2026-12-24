@@ -66,7 +66,7 @@ export const FEEL_ROWS: FeelRow[] = [
   { key: 'odds', ai: 'HF_ODDS', title: 'Team Push And Retreat', step: '5.3', strength: true, moodLo: 0.5,
     tip: 'A bot counts the teammates and the enemies near it. Outnumbered, it falls back. On the stronger side it presses in, slowly. Off: the numbers near it change nothing.' },
   { key: 'mates', ai: 'HF_MATES', title: 'Stays With Mates', step: '5.2', strength: true, moodLo: 0.5,
-    tip: 'A team bot on its way with no teammate near it often walks over to one, more to a mate with a higher score. A team bot and the mates near it are a group, led by the one with the most score. When the enemy tanks the group sees are stronger than the group, the leader calls a fall back to a safer place before anyone is under fire. Each bot follows at its own moment, and they wait there for more mates before they go on. In a plain team match, the TDM and Open TDM cards with no other goal, each side has one leader, picked by chance at the start and then every 30 seconds the bot with the most score. The side gathers at its leader, goes to the middle of the map together, holds it, eats the shapes there and starts no fight far outside it. It closes ranks when a group of enemies comes in, and backs off together when it is clearly losing. A bot that sees a tank hit a mate goes to that tank to help, most of the time, and a fight far from the group is carried back to it. Off: team bots travel on their own, no group falls back and no side fights for the middle.' },
+    tip: 'A team bot on its way with no teammate near it often walks over to one, more to a mate with a higher score. A team bot and the mates near it are a group, led by the one with the most score. When the enemy tanks the group sees are stronger than the group, the leader calls a fall back to a safer place before anyone is under fire. Each bot follows at its own moment, and they wait there for more mates before they go on. In a plain team match, the TDM and Open TDM cards with no other goal, each side has one leader, picked by chance at the start and then every 30 seconds the bot with the most score. The side gathers at its leader, goes to the middle of the map together, holds it, eats the shapes there and starts no fight far outside it. It closes ranks when a group of enemies comes in, and backs off together when it is clearly losing. A bot that sees a tank hit a mate goes to that tank to help, most of the time, and a fight far from the group is carried back to it. A hurt bot falls back to a mate near it or toward its side. Off: team bots travel on their own, no group falls back and no side fights for the middle.' },
   { key: 'protect', ai: 'HF_PROTECT', title: 'Protectors', step: '5.4', strength: true, moodLo: 0.15,
     tip: 'Tanks that fire to nearly every side (a Hexa Tank, a Septa Trapper) may play protector in a team: they stay with their mates and follow them. How many do so changes from match to match. Off: no bot plays protector.' },
   { key: 'letgo', ai: 'HF_LETGO', title: 'Lets A Runner Go', step: '3.6', strength: true, moodLo: 0.5,
@@ -143,9 +143,11 @@ export const FEEL_ROWS: FeelRow[] = [
     tip: 'A tank of the Rammer Tanks group works out who would win a ram from both tanks as they are right now: health, shield, body damage, how well each takes a hit and how fast each mends, and what that tank\'s guns would do to it on the way in and during the ram. It also asks if it can get to that tank soon: a gun tank that sees it and backs off nearly as fast as it drives is not charged head on. If it would win and can get there it attacks, goes straight at its target, at the place a moving target will be within the next second, also when the target stands at a wall, and never turns back. It gives up only when it has taken twice what it dealt and its health is low. A tank it cannot beat yet but could beat hurt, or cannot get to in time, is its prey: it keeps that tank near the edge of its screen, outside the distance that tank can shoot, and strikes when the prey is losing a fight, is under 60 percent of its health or runs from someone. Every other tank it leaves alone and walks away from. Other tanks treat a rammer that drives straight at them as a threat: they shoot at it and back off, also when they were at peace with it. A rammer that only passes nearby does not count. Off: rammers judge and fight as before.' },
   { key: 'groups', ai: 'HF_TEMPGROUP', title: 'Teams Up In Groups', step: 'AR5', strength: true, moodLo: 0.6,
     tip: 'Bots of one team sometimes team up for a while behind a leader they trust: a mate with more score and a helpful nature, you included. They follow the leader, stay close, fight the tank the leader fights and run when the leader runs. A member starts no fight of its own, but it defends itself. The bigger a group is, the harder it is to join, and never more than 7. A group breaks up again by itself. This row starts on in Old Dreadnoughts, the Labyrinth and the Forge, and off in every other mode. It only works for team bots that no goal of the mode and no team plan already leads. Off: no groups.' },
+  { key: 'chat', ai: 'HF_CHAT', title: 'Chat', step: '1277', strength: true, moodLo: 1,
+    tip: 'Bots write in the chat about what happens to them: when they run, chase, get stuck or find a rare shape. They also answer what you write: in a free for all you can ask one for peace, ask it to play with you, or provoke it. The strength is how much they talk by themselves; what you write is always answered. Bots Chat in the app settings turns it off in every mode. Off: the bots of this mode never write.' },
 ];
 export const FEEL = {
-  SIGHT: 0, KEYS: 1, HAND: 2, LOOK: 3, SWING: 4, BOOST: 5, TRUST: 6, CROWD: 7, SPIN: 8, SWEEP: 9, AIM: 10, STOPS: 11, TOGETHER: 12, LINES: 13, ODDS: 14, MATES: 15, PROTECT: 16, LETGO: 17, CALM: 18, SMASH: 19, WAG: 20, JOIN: 21, FOCUS: 22, GOALS: 23, SPAWN: 24, OWNTIME: 25, FINGER: 26, CURSOR: 27, READY: 28, SEES: 29, ONEFOE: 30, MIND: 31, GAP: 32, RISK: 33, EARLY: 34, PLACE: 35, QUIET: 36, DODGE: 37, KEEPHID: 38, HURTAWAY: 39, RINGS: 40, MEET: 41, NEST: 42, DRONEHAND: 43, DRONEDIST: 44, DRONEBACK: 45, DRONEKEEP: 46, DRONESAFE: 47, OVERRIDE: 48, SWARMHAND: 49, MINIONHAND: 50, TRAVEL: 51, RAM: 52, GROUPS: 53,
+  SIGHT: 0, KEYS: 1, HAND: 2, LOOK: 3, SWING: 4, BOOST: 5, TRUST: 6, CROWD: 7, SPIN: 8, SWEEP: 9, AIM: 10, STOPS: 11, TOGETHER: 12, LINES: 13, ODDS: 14, MATES: 15, PROTECT: 16, LETGO: 17, CALM: 18, SMASH: 19, WAG: 20, JOIN: 21, FOCUS: 22, GOALS: 23, SPAWN: 24, OWNTIME: 25, FINGER: 26, CURSOR: 27, READY: 28, SEES: 29, ONEFOE: 30, MIND: 31, GAP: 32, RISK: 33, EARLY: 34, PLACE: 35, QUIET: 36, DODGE: 37, KEEPHID: 38, HURTAWAY: 39, RINGS: 40, MEET: 41, NEST: 42, DRONEHAND: 43, DRONEDIST: 44, DRONEBACK: 45, DRONEKEEP: 46, DRONESAFE: 47, OVERRIDE: 48, SWARMHAND: 49, MINIONHAND: 50, TRAVEL: 51, RAM: 52, GROUPS: 53, CHAT: 54,
 } as const;
 export const HF_HOOK: { keeps: ((v: EnemyTank, t: EnemyTank) => boolean) | null } = { keeps: null };
 export const FEEL_COUNT = FEEL_ROWS.length;
@@ -311,6 +313,7 @@ export interface HfState {
   dgX: number; dgY: number; dgUntil: number;
   hsId: string; hsX: number; hsY: number; hsLost: number; hsFor: number;
   hwX: number; hwY: number; hwUntil: number; hwAt: number;
+  hmAt: number; hmX: number; hmY: number; hmKey: string; hmGo: boolean; hmNo: number;
   rnNext: number; rnX: number; rnY: number; rnR: number; rnUntil: number; rhX: number; rhY: number; rhR: number; rhUntil: number; rhAt: number;
   fdN: number; fdD: number; fdAt: number;
   tsUntil: number; tsNextAt: number;
@@ -348,9 +351,11 @@ export interface HfState {
   pcNext: number; pcOk: boolean; pcX: number; pcY: number; pcLX: number; pcLY: number;
   awNext: number; awOk: boolean; awX: number; awY: number; nwAt: number; spN: number; spA0: number; spA1: number; spA2: number; spA3: number;
   arRank: number; arPend: number; arPendAt: number; arNext: number; arG: number; arM: number; arL: number; arOk: boolean; arTX: number; arTY: number; arDX: number; arDY: number; arTUntil: number; arBul: number; arSide: boolean;
-  adX: number; adY: number; adUntil: number; adNext: number; ahX: number; ahY: number; ahR2: number; ahUntil: number; ahId: string; ahN: number; dtSide: number; dtAt: number; arRest: number; lvId: string; lvX: number; lvY: number; lvR: number; lvUntil: number; lvTurnAt: number; lvBlk: number; lvFh: number; frN: number; frC: Float64Array; frId: string[]; flAt: number; flX: number; flY: number; cdAt: number; cdOn: boolean; slId: string; slFirst: number; slAt: number; slN: number; slPool: number;
+  adX: number; adY: number; adUntil: number; adNext: number; ahX: number; ahY: number; ahR2: number; ahUntil: number; ahId: string; ahN: number; dtSide: number; dtAt: number; arRest: number; lvId: string; lvX: number; lvY: number; lvR: number; lvUntil: number; lwId: string; lwX: number; lwY: number; lwR: number; lwUntil: number; lvTurnAt: number; lvBlk: number; lvFh: number; lvFdAt: number; lvFdUntil: number; frN: number; frC: Float64Array; frId: string[]; flAt: number; flX: number; flY: number; cdAt: number; cdOn: boolean; slId: string; slFirst: number; slAt: number; slN: number; slPool: number;
   evN: number;
-  arLs: number; arLsAt: number;
+  evP: string[];
+  arLs: number; arLsAt: number; arNo: number;
+  ugT: string; ugAt: number; ugLast: number; ugHp: number; ugOut: number;
   owNext: number; owX: number; owY: number; owK: number;
   esL: number;
   foeD2: number; foeX: number; foeY: number; foeNext: number; fightAt: number; trDone: Float64Array; trHitAt: Float64Array; hbId: string[]; hbAt: Float64Array;
@@ -362,6 +367,16 @@ export interface HfState {
   tgD: number; tgWeak: boolean; tgAt: number; fdId: string; fdHp: number; fdMiss: number; fdTick: number;
   foodAt: number; lookPrev: string; lookPrevAt: number;
   rkN: Int32Array; rkUntil: Float64Array; rkV: Uint8Array;
+  bcPal: number; bcCalm: number; bcMad: number; bcAvoid: number; bcStay: number; bcStand: number; bcMove: number; bcTruce: number; bcGrudge: number;
+  bcOwn: number; bcSelf: number; bcBySelf: number;
+  bcHitAt: number; bcHits: number;
+  bcHold: boolean;
+  bcHang: number; bcHangK: number; bcLet: string; bcLetU: number;
+  bcSee: number; bcPX: number; bcPY: number; bcMX: number; bcMY: number; bcSpot: number; bcGo: number; bcSide: number; bcLine: number; bcLook: number; bcCome: number;
+  bcOff: number;
+  bcEye: number; bcHp: number; bcDrop: number; bcHX: number; bcHY: number; bcHAt: number;
+  bcNear: number; bcGive: number;
+  coverN: number; selfN: number;
 }
 export const HF_TR_SLOTS = 8;
 function HfShell(this: HfState): void {
@@ -425,6 +440,7 @@ function HfShell(this: HfState): void {
   this.dgX = 0; this.dgY = 0; this.dgUntil = 0;
   this.hsId = ''; this.hsX = 0; this.hsY = 0; this.hsLost = 0; this.hsFor = 0;
   this.hwX = 0; this.hwY = 0; this.hwUntil = 0; this.hwAt = 0;
+  this.hmAt = 0; this.hmX = 0; this.hmY = 0; this.hmKey = ''; this.hmGo = false; this.hmNo = 0;
   this.rnNext = 0; this.rnX = 0; this.rnY = 0; this.rnR = 0; this.rnUntil = 0; this.rhX = 0; this.rhY = 0; this.rhR = 0; this.rhUntil = 0; this.rhAt = 0;
   this.fdN = 0; this.fdD = 0; this.fdAt = 0;
   this.tsUntil = 0; this.tsNextAt = 0;
@@ -459,9 +475,9 @@ function HfShell(this: HfState): void {
   this.pcNext = 0; this.pcOk = false; this.pcX = 0; this.pcY = 0; this.pcLX = -1; this.pcLY = -1;
   this.awNext = 0; this.awOk = false; this.awX = 0; this.awY = 0; this.nwAt = 0; this.spN = 0; this.spA0 = 0; this.spA1 = 0; this.spA2 = 0; this.spA3 = 0;
   this.arRank = 0; this.arPend = 0; this.arPendAt = 0; this.arNext = 0; this.arG = 0; this.arM = 0; this.arL = 0; this.arOk = false; this.arTX = 0; this.arTY = 0; this.arDX = 0; this.arDY = 0; this.arTUntil = 0; this.arBul = 0; this.arSide = false;
-  this.adX = 0; this.adY = 0; this.adUntil = 0; this.adNext = 0; this.ahX = 0; this.ahY = 0; this.ahR2 = 0; this.ahUntil = 0; this.ahId = ''; this.ahN = 0; this.dtSide = 0; this.dtAt = 0; this.arRest = 0; this.lvId = ''; this.lvX = 0; this.lvY = 0; this.lvR = 0; this.lvUntil = 0; this.lvTurnAt = 0; this.lvBlk = 0; this.lvFh = 0; this.frN = 0; this.frC = new Float64Array(12); this.frId = ['', '', '', '']; this.flAt = 0; this.flX = 0; this.flY = 0; this.cdAt = 0; this.cdOn = false; this.slId = ''; this.slFirst = 0; this.slAt = 0; this.slN = 0; this.slPool = 0;
-  this.evN = 0;
-  this.arLs = 0; this.arLsAt = 0;
+  this.adX = 0; this.adY = 0; this.adUntil = 0; this.adNext = 0; this.ahX = 0; this.ahY = 0; this.ahR2 = 0; this.ahUntil = 0; this.ahId = ''; this.ahN = 0; this.dtSide = 0; this.dtAt = 0; this.arRest = 0; this.lvId = ''; this.lvX = 0; this.lvY = 0; this.lvR = 0; this.lvUntil = 0; this.lwId = ''; this.lwX = 0; this.lwY = 0; this.lwR = 0; this.lwUntil = 0; this.lvTurnAt = 0; this.lvBlk = 0; this.lvFh = 0; this.lvFdAt = 0; this.lvFdUntil = 0; this.frN = 0; this.frC = new Float64Array(12); this.frId = ['', '', '', '']; this.flAt = 0; this.flX = 0; this.flY = 0; this.cdAt = 0; this.cdOn = false; this.slId = ''; this.slFirst = 0; this.slAt = 0; this.slN = 0; this.slPool = 0;
+  this.evN = 0; this.evP = [];
+  this.arLs = 0; this.arLsAt = 0; this.arNo = 0; this.ugT = ''; this.ugAt = 0; this.ugLast = 0; this.ugHp = 0; this.ugOut = 0;
   this.owNext = 0; this.owX = 0; this.owY = 0; this.owK = 0;
   this.esL = 0;
   this.foeD2 = Infinity; this.foeX = 0; this.foeY = 0; this.foeNext = 0; this.fightAt = 0; this.trDone = new Float64Array(HF_TR_SLOTS); this.trHitAt = new Float64Array(HF_TR_SLOTS); this.hbId = ['', '', '', '']; this.hbAt = new Float64Array(4);
@@ -469,6 +485,9 @@ function HfShell(this: HfState): void {
   this.rvId = ''; this.rvN = 0; this.rvSince = 0; this.rvLast = 0; this.rvHits = 0; this.rvStamp = 0; this.cfCoverAt = 0; this.cfIdx = -1; this.cfNext = 0; this.cfAt = 0;
   this.frHold = false; this.frAside = false; this.frAsideAt = 0; this.frNext = 0; this.frSince = 0; this.frSide = 0; this.frSX = 0; this.frSY = 0; this.frFree = 0; this.focRhino = false; this.tgR = 0; this.tgD = 0; this.tgWeak = false; this.tgAt = 0; this.fdId = ''; this.fdHp = 0; this.fdMiss = 0; this.fdTick = 0; this.foodAt = 0; this.lookPrev = ''; this.lookPrevAt = 0;
   this.rkN = new Int32Array(4); this.rkUntil = new Float64Array(4); this.rkV = new Uint8Array(4);
+  this.bcPal = 0; this.bcCalm = 0; this.bcMad = 0; this.bcAvoid = 0; this.bcStay = 0; this.bcStand = 0; this.bcMove = 0; this.bcTruce = 0; this.bcGrudge = 0; this.bcHitAt = 0; this.bcHits = 0; this.bcOwn = 0; this.bcSelf = 0; this.bcBySelf = 0; this.bcHold = false; this.bcHang = 0; this.bcHangK = 0; this.bcLet = ''; this.bcLetU = 0;
+  this.bcSee = 0; this.bcPX = 0; this.bcPY = 0; this.bcMX = 0; this.bcMY = 0; this.bcSpot = 0; this.bcGo = 0; this.bcSide = 0; this.bcLine = 0; this.bcLook = 0; this.bcCome = 0; this.bcOff = 0; this.bcEye = 0; this.bcHp = 0; this.bcDrop = 0; this.bcHX = 0; this.bcHY = 0; this.bcHAt = 0; this.bcNear = 0; this.bcGive = 0;
+  this.coverN = 0; this.selfN = 0;
 }
 export function newHfState(): HfState { return new (HfShell as unknown as { new (): HfState })(); }
 export function hfReset(h: HfState, g1: number, g2: number, g3: number, g4: number, g5: number): void {
@@ -536,6 +555,7 @@ export function hfReset(h: HfState, g1: number, g2: number, g3: number, g4: numb
   h.dgX = 0; h.dgY = 0; h.dgUntil = 0;
   h.hsId = ''; h.hsX = 0; h.hsY = 0; h.hsLost = 0; h.hsFor = 0;
   h.hwX = 0; h.hwY = 0; h.hwUntil = 0; h.hwAt = 0;
+  h.hmAt = 0; h.hmX = 0; h.hmY = 0; h.hmKey = ''; h.hmGo = false; h.hmNo = 0;
   h.rnNext = 0; h.rnX = 0; h.rnY = 0; h.rnR = 0; h.rnUntil = 0; h.rhX = 0; h.rhY = 0; h.rhR = 0; h.rhUntil = 0; h.rhAt = 0;
   h.fdN = 0; h.fdD = 0; h.fdAt = 0;
   h.tsUntil = 0; h.tsNextAt = 0;
@@ -548,9 +568,9 @@ export function hfReset(h: HfState, g1: number, g2: number, g3: number, g4: numb
   h.pcNext = 0; h.pcOk = false; h.pcX = 0; h.pcY = 0; h.pcLX = -1; h.pcLY = -1;
   h.awNext = 0; h.awOk = false; h.awX = 0; h.awY = 0; h.nwAt = 0;
   h.arRank = 0; h.arPend = 0; h.arPendAt = 0; h.arNext = 0; h.arG = 0; h.arM = 0; h.arL = 0; h.arOk = false; h.arTX = 0; h.arTY = 0; h.arDX = 0; h.arDY = 0; h.arTUntil = 0;
-  h.adX = 0; h.adY = 0; h.adUntil = 0; h.adNext = 0; h.ahUntil = 0; h.ahId = ''; h.ahN = 0; h.dtSide = 0; h.dtAt = 0; h.arRest = 0; h.lvId = ''; h.lvUntil = 0; h.lvTurnAt = 0; h.lvBlk = 0; h.lvFh = 0; h.frN = 0; h.flAt = 0; h.flX = 0; h.flY = 0; h.cdAt = 0; h.cdOn = false; h.slId = ''; h.slN = 0; h.slAt = 0;
-  h.evN = 0;
-  h.arLs = 0; h.arLsAt = 0;
+  h.adX = 0; h.adY = 0; h.adUntil = 0; h.adNext = 0; h.ahUntil = 0; h.ahId = ''; h.ahN = 0; h.dtSide = 0; h.dtAt = 0; h.arRest = 0; h.lvId = ''; h.lvUntil = 0; h.lwId = ''; h.lwX = 0; h.lwY = 0; h.lwR = 0; h.lwUntil = 0; h.lvTurnAt = 0; h.lvBlk = 0; h.lvFh = 0; h.lvFdAt = 0; h.lvFdUntil = 0; h.frN = 0; h.flAt = 0; h.flX = 0; h.flY = 0; h.cdAt = 0; h.cdOn = false; h.slId = ''; h.slN = 0; h.slAt = 0;
+  h.evN = 0; h.evP.length = 0;
+  h.arLs = 0; h.arLsAt = 0; h.arNo = 0; h.ugT = ''; h.ugAt = 0; h.ugLast = 0; h.ugHp = 0; h.ugOut = 0;
   h.owNext = 0; h.owX = 0; h.owY = 0; h.owK = 0;
   h.esL = 0;
   h.dwAt = 0; h.dwTick = 0; h.dwSince = 0; h.dwReachAt = 0; h.dwT = ''; h.ddHoldAt = -1; h.dFrame = -9; h.dN = 0; h.dAll = 0; h.dRad = 0;
@@ -566,6 +586,8 @@ export function hfReset(h: HfState, g1: number, g2: number, g3: number, g4: numb
   h.rvId = ''; h.rvN = 0; h.rvSince = 0; h.rvLast = 0; h.rvHits = 0; h.rvStamp = 0; h.cfCoverAt = 0; h.cfIdx = -1; h.cfNext = 0; h.cfAt = 0;
   h.frHold = false; h.frAside = false; h.frAsideAt = 0; h.frNext = 0; h.frSince = 0; h.frSide = 0; h.frSX = 0; h.frSY = 0; h.frFree = 0; h.focRhino = false; h.tgR = 0; h.tgD = 0; h.tgWeak = false; h.tgAt = 0; h.fdId = ''; h.fdHp = 0; h.fdMiss = 0; h.fdTick = 0; h.foodAt = 0; h.lookPrev = ''; h.lookPrevAt = 0;
   h.rkN.fill(0); h.rkUntil.fill(0); h.rkV.fill(0);
+  h.bcPal = 0; h.bcCalm = 0; h.bcMad = 0; h.bcAvoid = 0; h.bcStay = 0; h.bcStand = 0; h.bcMove = 0; h.bcTruce = 0; h.bcGrudge = 0; h.bcHitAt = 0; h.bcHits = 0; h.bcOwn = 0; h.bcSelf = 0; h.bcBySelf = 0; h.bcHold = false; h.bcHang = 0; h.bcHangK = 0; h.bcLet = ''; h.bcLetU = 0;
+  h.bcSee = 0; h.bcPX = 0; h.bcPY = 0; h.bcMX = 0; h.bcMY = 0; h.bcSpot = 0; h.bcGo = 0; h.bcSide = 0; h.bcLine = 0; h.bcLook = 0; h.bcCome = 0; h.bcOff = 0; h.bcEye = 0; h.bcHp = 0; h.bcDrop = 0; h.bcHX = 0; h.bcHY = 0; h.bcHAt = 0; h.bcNear = 0; h.bcGive = 0;
 }
 export function feelRowOn(botFeel: BotFeelConfig | undefined, i: number): boolean {
   if (!FEEL_LIVE) return false;
@@ -616,20 +638,26 @@ function hfRoundAutos(pt: Turret['projectileType'] | undefined, depth: number): 
 }
 function hfFixedRate(pt: Turret['projectileType']): boolean { const c = reloadCalcOf(pt); return c === 'fixedReload' || c === 'necro'; }
 export function hfLedRate(h: HfState, reloadMult: number): number { return h.dBps * reloadMult + h.dBpsFix; }
+function hfSelfFires(t: Turret): boolean {
+  if (!(t.autoCircleSpin || t.autoCircleFixed || t.autoCircleHidden) || !t.autoSubTurrets) return false;
+  for (const s of t.autoSubTurrets) if (s.turretType !== 'decorative' && (s.bps || 0) > 0) return true;
+  return false;
+}
 export function hfTankFacts(h: HfState, turrets: ReadonlyArray<Turret>): void {
-  let px = 0, py = 0, tot = 0, longest = 0, sect = 0, autos = 0, bpsMax = 0, rAutos = 0;
+  let px = 0, py = 0, tot = 0, longest = 0, sect = 0, autos = 0, bpsMax = 0, rAutos = 0, selfN = 0;
   const RF = AI_CONSTANTS.HF_RIDEFACTS !== 0; let rx = 0, ry = 0, rtot = 0, kbs = 0, kbm = 0;
   let swarm = false, units = 0, trapSect = 0, bulSect = 0;
   let chase = false, motor = false, led = 0;
   const U = AI_CONSTANTS.HF_UNITS !== 0;
   let autoSect = 0;
+  let ownSect = 0;
   let side = false, spn = 0, sp0 = 0, sp1 = 0, sp2 = 0, sp3 = 0;
   let minion = false, mled = 0, bpsLed = 0, sLed = false;
   let bpsFix = 0;
   for (let i = 0; i < turrets.length; i++) {
     const t = turrets[i];
     if (t.turretType !== undefined && t.turretType !== 'regular') {
-      if (t.turretType !== 'decorative') { autos++; const aa = t.angle || 0; autoSect |= 1 << ((((Math.round(Math.atan2(Math.sin(aa), Math.cos(aa)) / (Math.PI / 4)) % 8) + 8) % 8)); }
+      if (t.turretType !== 'decorative') { autos++; if (hfSelfFires(t)) selfN++; const aa = t.angle || 0; autoSect |= 1 << ((((Math.round(Math.atan2(Math.sin(aa), Math.cos(aa)) / (Math.PI / 4)) % 8) + 8) % 8)); }
       continue;
     }
     if (t.altFire === true) continue;
@@ -639,6 +667,7 @@ export function hfTankFacts(h: HfState, turrets: ReadonlyArray<Turret>): void {
     {
       const pt = t.projectileType, mo = pt ? pt.motionType : undefined, vi = pt ? pt.visual : undefined;
       const sb = 1 << ((((Math.round(Math.atan2(Math.sin(a), Math.cos(a)) / (Math.PI / 4)) % 8) + 8) % 8));
+      if ((t.bps || 0) > 0 && mo !== 'chase' && (mo !== 'motor' || vi === 'trap') && mo !== 'swarm' && vi !== 'swarm') { ownSect |= sb; if (t.alwaysShoot === true) selfN++; }
       if (U) {
         const pb = t.projectileBehaviors; let fm = false, ind = false, mc = false;
         if (pb) for (let j = 0; j < pb.length; j++) { if (!pb[j].enabled) continue; const ty = pb[j].type; if (ty === 'followMouse') fm = true; else if (ty === 'independentProjectile') ind = true; else if (ty === 'minionControl') mc = true; }
@@ -680,7 +709,9 @@ export function hfTankFacts(h: HfState, turrets: ReadonlyArray<Turret>): void {
     h.boostCan = h.boostCancel < 0.7 && !h.boostSniper && h.boostK >= (kbm < 1 ? 0.7 : 0.45);
   }
   let c = 0; for (let b = sect; b !== 0; b &= b - 1) c++;
-  h.cover = autos > 0 ? 8 : c; h.bpsMax = bpsMax; h.autos = autos; h.rAutos = rAutos;
+  h.cover = autos > 0 ? 8 : c; h.bpsMax = bpsMax; h.autos = autos; h.rAutos = rAutos; h.selfN = selfN;
+  c = 0; for (let b = ownSect; b !== 0; b &= b - 1) c++;
+  h.coverN = c;
   let kind = 0, pp = 0;
   if (swarm) kind = 1;
   else if (units > 0 && !(U && AI_CONSTANTS.HF_UNITOWN !== 0 && led === 0 && mled === 0 && (trapSect !== 0 || bulSect !== 0 || autos > 0))) { kind = 2; pp = (units - 1) / 5; if (pp > 1) pp = 1; else if (pp < 0) pp = 0; }

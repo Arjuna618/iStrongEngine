@@ -10,9 +10,10 @@ import { GameLogic, PLAYER_NAME_MAX } from './game/GameLogic';
 import { installTravel } from './game/travelTrip';
 import { mcSettled, mcWhole } from './game/mc/mcHook';
 installTravel(GameLogic as unknown as { travelHooks: unknown });
-import { showLoading as showMatchLoading, loadingReady as matchLoadingReady, hideLoading as hideMatchLoading } from './utils/loadingScreen';
+import { classTreeGL } from './components/classTreeGL';
+import { showLoading as showMatchLoading, loadingReady as matchLoadingReady, hideLoading as hideMatchLoading, subscribeLoading, loadingView, coverLoading, loadingDrawn, respawnCovered } from './utils/loadingScreen';
 import { ArrasLoadingScreen } from './components/ArrasLoadingScreen';
-GameLogic.tripLoad = { start: () => { void showMatchLoading(); }, end: () => { void mcSettled().then(() => matchLoadingReady()); } };
+GameLogic.tripLoad = { start: () => { if (!loadingDrawn()) void showMatchLoading(); }, end: () => { void mcSettled().then(() => matchLoadingReady()); }, cover: coverLoading, covered: loadingDrawn, drop: hideMatchLoading };
 import { INITIAL_GAME_STATE } from './types';
 import { EditPlayerStatsPopup } from './components/EditPlayerStatsPopup';
 import { DebugVisibilityPopup } from './components/DebugVisibilityPopup';
@@ -156,7 +157,7 @@ const RAIL_ICON_STROKE = 1.125;
 
 const EngineToolPanels = React.memo(function EngineToolPanels({
   logic, chromeScale, isTestMode, panelsOutOfLayout, engineScreen,
-  panelRefresh, onUpdate, dataRegistry, showTool,
+  panelRefresh, onUpdate, dataRegistry, showTool, playMode,
 }: {
   logic: GameLogic | null;
   chromeScale: number;
@@ -167,6 +168,7 @@ const EngineToolPanels = React.memo(function EngineToolPanels({
   onUpdate: () => void;
   dataRegistry: DataRegistry;
   showTool: (tool: Tool) => void;
+  playMode: (config: GameModeConfig) => void;
 }) {
   const activeTool = useActiveTool();
   const classicWait = useClassicUi();
@@ -286,7 +288,7 @@ const EngineToolPanels = React.memo(function EngineToolPanels({
                 </div>
 
                 <div ref={layerRefs['map-designer']} data-tool-layer="map-designer" className={`absolute inset-0 k-tool-layer ${layerOn('map-designer') ? 'k-tool-layer-on opacity-100 translate-y-0 z-10' : 'opacity-0 translate-y-2 z-0'}${shownTool === 'map-designer' ? '' : ' pointer-events-none'}`}>
-                     <MapDesignerSlot refresh={live('map-designer')} logic={logic} dataRegistry={dataRegistry} className="h-full" />
+                     <MapDesignerSlot refresh={live('map-designer')} logic={logic} dataRegistry={dataRegistry} className="h-full" onPlayMode={playMode} />
                 </div>
 
                 {skel.mounted && (
@@ -359,6 +361,7 @@ export default function App() {
     window.location.search.includes('__harness') ? 'engine' : 'menu'
   );
   useEffect(() => { menuScenes.setScreen(screen); }, [screen]);
+  useEffect(() => (logic ? subscribeLoading(() => { if (loadingView() === null && logic.state.isTestMode) logic.matchSeen(); }) : undefined), [logic]);
   const [showMenuConfirm, setShowMenuConfirm] = useState(false);
   const [playLaunching, setPlayLaunching] = useState(false);
 
@@ -437,21 +440,26 @@ export default function App() {
   const launchPlayMode = useCallback((config: GameModeConfig) => {
     if (!logic || playLaunching) return;
     setPlayLaunching(true);
-    showMatchLoading()
+    let going = true;
+    showMatchLoading(undefined, () => going)
       .then(() => {
         const gl = logic.webglRenderer;
         if (gl && !gl.isSoftware()) gl.initGeomProgram();
+        if (SMALL_FIX.R1245W !== 0) classTreeGL();
         return logic.beginPlaySession(config);
       })
       .then(() => { setScreen('engine'); setPlayLaunching(false); return mcSettled(logic); })
-      .then(() => matchLoadingReady())
-      .catch(err => { console.error('Play session start failed:', err); setPlayLaunching(false); hideMatchLoading(); });
+      .then(() => { going = false; matchLoadingReady(); })
+      .catch(err => { going = false; console.error('Play session start failed:', err); setPlayLaunching(false); hideMatchLoading(); });
   }, [logic, playLaunching]);
 
   const handlePlayMode = useCallback((config: GameModeConfig) => {
     if (!logic || playLaunching) return;
     launchPlayMode(config);
   }, [logic, playLaunching, launchPlayMode]);
+  const playModeRef = useRef(handlePlayMode);
+  playModeRef.current = handlePlayMode;
+  const playModeDoor = useCallback((config: GameModeConfig) => playModeRef.current(config), []);
   useEffect(() => {
     if (!PHOTO_MODE || !logic) return;
     const w = window as unknown as { __photoHide?: (on: boolean) => void; __photoTheme?: (theme: 'light' | 'dark' | null) => void; __photoMode?: () => { key: string; title: string }; __photoDebug?: () => boolean };
@@ -630,6 +638,7 @@ export default function App() {
   useEffect(() => {
     if (!isTestMode) { _warnAfterStart.current = null; return; }
     clearAllToasts();
+    if (loadingView() === null) logic?.matchSeen();
     const w = _warnAfterStart.current;
     if (w !== null) { _warnAfterStart.current = null; toast('info', w); }
   }, [isTestMode]);
@@ -694,7 +703,10 @@ export default function App() {
   const stageStyle = (fit: number): React.CSSProperties => (stageTouch ? { zoom: menuScale } : fitWrapStyle(fit, classicUi));
 
   useEffect(() => { if (!isTestMode || !logic?.state.paused) setShowAppSettings(false); }, [isTestMode, logic?.state.paused]);
-  const handleRespawn = useCallback(() => { logic?.respawnPlayer(); }, [logic]);
+  const handleRespawn = useCallback(() => {
+    if (logic && SMALL_FIX.C150 !== 0 && logic.respawnLeadsAway()) respawnCovered(logic);
+    else logic?.respawnPlayer();
+  }, [logic]);
   const handleSpectate = useCallback(() => { logic?.becomeSpectator(); }, [logic]);
   const leaveMatch = useCallback(() => {
     if (!logic) return;
@@ -1130,6 +1142,7 @@ export default function App() {
             onUpdate={forceUpdate}
             dataRegistry={dataRegistryRef.current}
             showTool={showTool}
+            playMode={playModeDoor}
         />
 
       </div>

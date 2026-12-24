@@ -1,12 +1,17 @@
-import { PLAY_MODE_ENTRIES, getPlayEntry, resolvePlayConfig, engineModeKey, worldPlayEntry, getPlaySettingSpec, entryTeams, type PlayModeEntry } from './gameModeRegistry';
+import { PLAY_MODE_ENTRIES, getPlayEntry, hiddenEntry, resolvePlayConfig, engineModeKey, worldPlayEntry, getPlaySettingSpec, entryTeams, cardBotsRoom, type PlayModeEntry } from './gameModeRegistry';
 import { StepAccumulator, runFixedStepFrame } from './fixedStep';
 import { spreadBots, primeReach, kindOf } from '../components/menuScene/sceneMaker';
 import { skipLifeOf, SKIP_FRESH_SHARE } from './skipTime';
-import { survives, type MatchRecord, type JourneyBot, type TripBot } from './travel';
+import { survives, isHomeBoss, type MatchRecord, type JourneyBot, type TripBot } from './travel';
 import { MODE_WORLDS, isWorldId, isPlaySandbox } from './modeWorlds';
 import { MISSING_MODES } from './missingModesSwitch';
 import { SMALL_FIX } from './smallFixSwitch';
 import { dreadTeamId } from '../types';
+import { buildPresetWorld } from './mapEvents/presets';
+import type { MatchRules } from './mapEvents/doc';
+import { BECOME_DREADS, DREAD_FORGE_KEY } from './dreadForgeWords';
+import { REALM_OLD_DREADS } from './istrong/realmPages';
+
 const STEP_S = 1 / 60;
 export const V2_DREADNOUGHT = '14c1db130cdac94e';
 
@@ -16,10 +21,13 @@ export interface TripPlan {
   minutes: number;
   journeys: JourneyBot[];
   team: number;
+  via?: string;
+  respawn?: boolean;
 }
 
 interface Keep {
   tank: string; level: number; xp: number; upgrades: Record<string, number>; skillPoints: number; growth: number; ghost: boolean; god: boolean;
+  tiers: number; bossFree: boolean;
 }
 
 export function pickMode(word: string, currentKey: string, rand: () => number): string | null {
@@ -28,10 +36,10 @@ export function pickMode(word: string, currentKey: string, rand: () => number): 
     const pool = PLAY_MODE_ENTRIES.filter(e => e.category === 'normal' && !e.growth && !e.armsRace && !e.preset && !e.od && e.key !== currentKey && e.key !== 'nexus' && !(e.world && MODE_WORLDS[e.world].noCard));
     return pool.length > 0 ? pool[Math.floor(rand() * pool.length)].key : null;
   }
-  return getPlayEntry(word) ? word : null;
+  return getPlayEntry(word) || hiddenEntry(word) ? word : null;
 }
 export function entryOf(key: string): PlayModeEntry | null {
-  const e = getPlayEntry(key);
+  const e = getPlayEntry(key) ?? hiddenEntry(key);
   if (e) return e;
   return isWorldId(key) ? worldPlayEntry(key) : null;
 }
@@ -43,17 +51,20 @@ export function keyOfConfig(gm: { mode: never; growth: boolean; preset?: string;
 function keepPlayer(g: any): Keep {
   const s = g.state;
   const god = SMALL_FIX.GH574 !== 0 && s.gracePeriodActive ? !!s._preGraceGodMode : !!s.godMode;
-  return { tank: s.currentTankFileName ?? 'basic', level: s.level, xp: s.currentXp, upgrades: { ...s.upgrades }, skillPoints: s.skillPoints, growth: s.playerGrowthScale, ghost: !!s.ghostMode, god };
+  return { tank: s.currentTankFileName ?? 'basic', level: s.level, xp: s.currentXp, upgrades: { ...s.upgrades }, skillPoints: s.skillPoints, growth: s.playerGrowthScale, ghost: !!s.ghostMode, god, tiers: g._tierTaken, bossFree: g._plBossFree === true };
 }
 function restorePlayer(g: any, k: Keep, forge: boolean): void {
-  const tank = forge && !isDreadV2(g, k.tank) ? V2_DREADNOUGHT : k.tank;
+  const card = g._becomeCard();
+  const tank = card !== '' ? card : forge && !isDreadV2(g, k.tank) ? V2_DREADNOUGHT : k.tank;
   const lib = g.getTankLibraryMap();
   if (lib.has(tank)) g.evolveToTank(tank, false, false, true);
+  if (SMALL_FIX.R1264T !== 0 && tank === k.tank) { g._tierTaken = k.tiers; if (k.bossFree && card === '') { g._plBossFree = true; g._bossTreeSync(); } }
   const lv0 = g.state.level;
   g.state.level = k.level;
   g.state.currentXp = k.xp;
   if (tank === k.tank) { g.state.upgrades = { ...k.upgrades }; g.state.skillPoints = k.skillPoints; }
   if (SMALL_FIX.R1028 !== 0 && typeof g.refreshPlayerEvolutionsForLevel === 'function') g.refreshPlayerEvolutionsForLevel(lv0);
+  if (SMALL_FIX.R1331 !== 0 && card !== '' && tank === card && g.state.availableEvolutions.length > 0) g.state.skillPoints = 0;
   g.state.playerGrowthScale = k.growth;
   g.state.tankCurrentHealth = g.state.tankHP * g.getStatMultiplier('maxHealth');
   if (SMALL_FIX.G1065 !== 0) g.state.tankCurrentShield = g.state.tankDisplayShield = g.state.tankShieldCapacity * g.getStatMultiplier('shieldCapacity');
@@ -71,18 +82,31 @@ function ordinary(g: any): any[] {
   return out;
 }
 
-function becomeRemembered(g: any, e: any, b: { name: string; tank: string; xp: number }, lib: Map<string, unknown>): void {
+function becomeRemembered(g: any, e: any, b: { name: string; tank: string; xp: number; tier?: number; way?: readonly string[]; boss?: string; next?: string }, lib: Map<string, unknown>): void {
   e.displayName = b.name;
+  const boss = g._becomeFamily() || (isHomeBoss(b) ? b.boss! : SMALL_FIX.R1331T !== 0 && b.tank === REALM_OLD_DREADS ? BECOME_DREADS : '');
+  if (boss !== '') {
+    if (b.xp > e.currentXp) g.addEnemyXp(e, b.xp - e.currentXp);
+    if (isHomeBoss(b) || g._becomeTakes(e, b.tank)) { g._bossBotStart(e, boss); return; }
+  }
   if (b.tank && lib.has(b.tank) && b.tank !== e.currentTankName) { g.applyBotEvolution(e, b.tank, lib); e.evolutionComplete = true; }
+  if (b.tier !== undefined && b.way !== undefined) g._isClimbKept(e, b.tier, b.way);
   if (b.xp > e.currentXp) g.addEnemyXp(e, b.xp - e.currentXp);
   g._v2DreadJoin(e);
 }
 
+const TRIP_POOL_MS = 4000, TRIP_POOL_SLICE_MS = 8;
 export function* tripBuild(g: any, plan: TripPlan, rand: () => number): Generator<void, void, void> {
   const entry = entryOf(plan.key);
   if (!entry) return;
   const keep = keepPlayer(g);
+  const powers = g.admin.tripKeep();
   const forge = plan.key === 'forge';
+  const visit: MatchRules | undefined = entry.hidden ? buildPresetWorld(entry.preset)?.events.match : undefined;
+  const alone = visit?.newEachVisit === true;
+  const pals: JourneyBot[] = visit?.samePortalBots === true ? g._bcTripRiders() : [];
+  const with1264 = visit?.samePortalBots === true ? pals.concat(plan.journeys.filter(j => !!plan.via && j.via === plan.via)) : null;
+  const journeys = with1264 ?? plan.journeys;
   g.tripping = true;
   try {
     g.exitTestMode();
@@ -96,11 +120,13 @@ export function* tripBuild(g: any, plan: TripPlan, rand: () => number): Generato
       for (let i = 0; i < n; i++) per[i % t]++;
       cfg.teamEnemyConfig = { ...cfg.teamEnemyConfig, team1: per[0], team2: per[1], team3: per[2], team4: per[3] };
     }
+    if (SMALL_FIX.R1264T !== 0 && plan.record?.counts && plan.key !== 'nexus') { const n = plan.record.counts; cfg.teamEnemyConfig = { ...cfg.teamEnemyConfig, team1: n[0], team2: n[1], team3: n[2], team4: n[3], ffa: n[4] }; if (entry.bots) cfg.maxTanksAlive = cardBotsRoom(entry.bots, n[4]); }
+    if (with1264 !== null) cfg.teamEnemyConfig = { ...cfg.teamEnemyConfig, team1: cfg.playerTeam === 1 ? with1264.length : 0, team2: cfg.playerTeam === 2 ? with1264.length : 0 };
     g.applyGameMode(cfg, true);
     if (plan.record && Number.isFinite(plan.record.seed)) g.state.mapConfig = { ...g.state.mapConfig, seed: plan.record.seed };
     if (SMALL_FIX.G1042 !== 0 && plan.record && typeof plan.record.poolRow === 'number' && Number.isFinite(plan.record.seed)) g._poolReplay = { row: plan.record.poolRow, seed: plan.record.seed };
     g.enterTestMode();
-    if (SMALL_FIX.R1083 !== 0 && g.playSessionActive) { g._sealDebugForPlay(); if (isPlaySandbox(g.state.gameModeConfig)) g.admin.grantConductor(); }
+    if (SMALL_FIX.R1083 !== 0 && g.playSessionActive) { g._sealDebugForPlay(); if (isPlaySandbox(g.state.gameModeConfig)) g.admin.grantConductor(); if (powers !== null) g.admin.tripRank(powers); }
     if (cfg.playerTeam === plan.team && g.mevMatch && g.mevMatch.sameTeamOnReturn === false) {
       const fresh = resolvePlayConfig(entry).playerTeam;
       if (fresh !== plan.team) { g.updateState({ gameModeConfig: { ...g.state.gameModeConfig, playerTeam: fresh } }); g._placePlayerAtSpawn(); }
@@ -110,11 +136,13 @@ export function* tripBuild(g: any, plan: TripPlan, rand: () => number): Generato
   }
   g.updateState({ ghostMode: true, godMode: true });
   yield;
+  if (SMALL_FIX.R1264H !== 0 && g.state.enemyConfigs.length !== 0) for (let t = performance.now(), k = 0; k < 2000 && performance.now() - t < TRIP_POOL_MS && !g._isPoolSlice(TRIP_POOL_SLICE_MS); k++) yield;
   const acc = new StepAccumulator();
   const step = (): void => { runFixedStepFrame(g, acc, STEP_S); };
   let last = -1, stable = 0;
   for (let k = 0; k < 120; k++) {
     step(); yield;
+    if (with1264 !== null && with1264.length === 0 && k >= 5) break;
     const n = ordinary(g).length;
     if (n === last && n > 0) { if (++stable >= 20 && k >= 30) break; } else stable = 0;
     last = n;
@@ -137,14 +165,24 @@ export function* tripBuild(g: any, plan: TripPlan, rand: () => number): Generato
     }
   }
   const travellers: string[] = [];
-  for (const j of plan.journeys) {
+  for (const j of journeys) {
     const e = takeOn(j.team) ?? takeOn('', j.team);
     if (!e) break;
     becomeRemembered(g, e, j, lib);
+    if (pals.includes(j)) g._bcSeated(e, j.name);
+    if (isHomeBoss(j) && g.travel) { g.travel.dropJourney(j.name); continue; }
     if (j.dread && !isDreadV2(g, e.currentTankName)) g._tripMakeDread(e);
     travellers.push(j.name);
   }
   yield;
+  if (alone) {
+    for (let k = 0; k < 900 && g._bossWaiting() > 0; k++) { g._bossWayPump(8); step(); yield; }
+    for (let k = 0; k < 30; k++) { step(); yield; }
+    restorePlayer(g, keep, false);
+    if (powers !== null) g.admin.tripPowers(powers);
+    g._tripArrived(plan.key, travellers, 0, plan.respawn === true, true);
+    return;
+  }
   const firstAge = g.mevMatch && typeof g.mevMatch.startAged === 'number' && g.mevMatch.startAged > 0 ? g.mevMatch.startAged : 0;
   const roomMin = plan.record ? Math.max(1, Math.round(plan.record.roomMin + plan.minutes)) : Math.max(1, Math.round(firstAge > 0 ? firstAge : plan.minutes));
   try { g._chatTimeSkip(['skip', String(Math.min(99999, roomMin))]); } catch { }
@@ -155,12 +193,19 @@ export function* tripBuild(g: any, plan: TripPlan, rand: () => number): Generato
   spreadBots(g, kindOf(entry), rand); yield;
   for (let k = 0; k < 90; k++) { step(); yield; }
   restorePlayer(g, keep, forge);
-  g._tripArrived(plan.key, travellers, roomMin);
+  if (powers !== null) g.admin.tripPowers(powers);
+  g._tripArrived(plan.key, travellers, roomMin, plan.respawn === true, false);
 }
 
 const _usualPlayers = new Map<string, number>();
 function playersOf(key: string, g: any): number {
   const L = g && g.travel;
+  if (hiddenEntry(key)) {
+    const ps = g && g.mapState ? g.mapState.portals : [];
+    let n = 0;
+    for (let i = 0; i < ps.length; i++) if (ps[i]._toModeNow === key && ps[i]._timedActive) { const via = g._tripVia(ps[i]); for (const j of L ? L.journeys : []) if (j.at === key && j.via === via) n++; }
+    return n === 0 ? -1 : n;
+  }
   if (L) {
     const rec = L.recall(key);
     if (rec) {
@@ -187,7 +232,9 @@ function playersOf(key: string, g: any): number {
 }
 export function installTravel(GameLogicClass: { travelHooks: unknown }): void {
   if (MISSING_MODES.ON === 0) return;
-  GameLogicClass.travelHooks = { pickMode, entryOf, keyOfConfig, tripBuild, title: (key: string) => entryOf(key)?.title ?? key,
+  GameLogicClass.travelHooks = { pickMode, entryOf, keyOfConfig, tripBuild, madeThere: (key: string) => (key === DREAD_FORGE_KEY ? BECOME_DREADS : ''),
+    ownPlace: (key: string) => hiddenEntry(key) !== null && hiddenEntry(key) !== undefined, title: (key: string) => entryOf(key)?.title ?? key,
     spread: (g: any) => { primeReach(g); const e = entryOf(keyOfConfig(g.state.gameModeConfig)); if (e) spreadBots(g, kindOf(e), Math.random); },
-    players: playersOf };
+    players: playersOf,
+    become: (g: any, e: any, b: any) => becomeRemembered(g, e, b, g.getTankLibraryMap()) };
 }

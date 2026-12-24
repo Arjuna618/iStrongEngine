@@ -2,9 +2,9 @@ import type { GameLogic } from '../GameLogic';
 import { DataRegistry } from '../DataRegistry';
 import { sanitizeImport, clampShapeSpawnLimits } from '../ValueClamp';
 import { SMALL_FIX } from '../smallFixSwitch';
-import { LEVEL_LIMIT } from '../levelLimit';
+import { LEVEL_LIMIT, XP_RATE_MIN, XP_RATE_MAX, LARGEST_SIZE_MIN, LARGEST_SIZE_MAX } from '../levelLimit';
 import { GAME_MODE_TITLES } from '../gameModeTitles';
-import { MAX_ARENA_TANKS, isFfaStyleMode } from '../../types';
+import { MAX_ARENA_TANKS, MAX_FFA_BOTS, isFfaStyleMode } from '../../types';
 import { CMD_ROOM_MAX } from '../chatCommands';
 import { clampTankDebuffs } from '../tankDebuffs';
 import { clampBotFeel } from '../humanFeel';
@@ -28,7 +28,7 @@ import { cleanTankPack, cleanTierLevels } from '../istrongModeWords';
 export type SectionId = 'canvas' | 'world' | 'mode' | 'enemies' | 'library' | 'editor' | 'panels';
 export const SECTION_IDS: readonly SectionId[] = ['canvas', 'world', 'mode', 'enemies', 'library', 'editor', 'panels'];
 
-export const SECTION_VERSIONS: Record<SectionId, number> = { canvas: 1, world: SHAPE_SPAWN_PLAN !== 0 ? 5 : 3, mode: 1, enemies: 2, library: 1, editor: 1, panels: 1 };
+export const SECTION_VERSIONS: Record<SectionId, number> = { canvas: 1, world: SHAPE_SPAWN_PLAN !== 0 ? 5 : 3, mode: 1, enemies: 3, library: 1, editor: 1, panels: 1 };
 
 function _enemiesOneToTwo(d: any): any {
   if (ALL_MODES.ON === 0 || !d || typeof d !== 'object') return d;
@@ -41,8 +41,19 @@ function _enemiesOneToTwo(d: any): any {
   return { ...d, aiBehaviorCategories: cats };
 }
 
+const _RENAMED_1176: readonly [string, string] = ['Auto-Hexa-Trapper', 'Triple Hexa-Trapper'];
+function _renamedIn(cats: any): any {
+  if (!cats || !Array.isArray(cats.categories)) return cats;
+  const [was, now] = _RENAMED_1176, has = cats.categories.some((c: any) => c && Array.isArray(c.tankNames) && c.tankNames.includes(now));
+  return { ...cats, categories: cats.categories.map((c: any) => (c && Array.isArray(c.tankNames) && c.tankNames.includes(was) ? { ...c, tankNames: has ? c.tankNames.filter((n: any) => n !== was) : c.tankNames.map((n: any) => (n === was ? now : n)) } : c)) };
+}
+function _enemiesTwoToThree(d: any): any {
+  if (ALL_MODES.ON === 0 || !d || typeof d !== 'object') return d;
+  return { ...d, aiBehaviorCategories: _renamedIn('aiBehaviorCategories' in d ? structuredClone(d.aiBehaviorCategories) : structuredClone((FROZEN_ENEMIES_V2 as any).aiBehaviorCategories)) };
+}
+
 export const MIGRATIONS: Record<SectionId, { from: number; up: (data: any) => any }[]> = {
-  canvas: [], world: [{ from: 1, up: (d: any) => d }, { from: 2, up: (d: any) => d }, { from: 3, up: (d: any) => d }, { from: 4, up: (d: any) => d }], mode: [], enemies: [{ from: 1, up: _enemiesOneToTwo }], library: [], editor: [], panels: [],
+  canvas: [], world: [{ from: 1, up: (d: any) => d }, { from: 2, up: (d: any) => d }, { from: 3, up: (d: any) => d }, { from: 4, up: (d: any) => d }], mode: [], enemies: [{ from: 1, up: _enemiesOneToTwo }, { from: 2, up: _enemiesTwoToThree }], library: [], editor: [], panels: [],
 };
 
 type FrozenTable = { world: Record<string, unknown>; mode: Record<string, unknown>; enemies: Record<string, unknown> };
@@ -52,7 +63,7 @@ const _sv1 = _v1.world.shapeSpawnConfig as { baseShapes: Record<string, Record<s
 const FROZEN: Record<number, FrozenTable> = {
   1: _v1,
   2: { ..._v2, enemies: (ALL_MODES.ON !== 0 ? FROZEN_ENEMIES_V2 : _v1.enemies) as Record<string, unknown> },
-  3: { ...(ALL_MODES.ON !== 0 ? _v2 : _v1), world: { ...(ALL_MODES.ON !== 0 ? _v2 : _v1).world, shapeSpawnConfig: { ..._sv1,
+  3: { ...(ALL_MODES.ON !== 0 ? _v2 : _v1), enemies: { ...(ALL_MODES.ON !== 0 ? FROZEN_ENEMIES_V2 : _v1.enemies), aiBehaviorCategories: _renamedIn((ALL_MODES.ON !== 0 ? FROZEN_ENEMIES_V2 : _v1.enemies as any).aiBehaviorCategories) } as Record<string, unknown>, world: { ...(ALL_MODES.ON !== 0 ? _v2 : _v1).world, shapeSpawnConfig: { ..._sv1,
     baseShapes: { ..._sv1.baseShapes, hexagon: { ..._sv1.baseShapes.hexagon, hp: 2385.2226 }, square: { ..._sv1.baseShapes.square, hp: 46.176 }, triangle: { ..._sv1.baseShapes.triangle, hp: 254.2964 } },
     scaleVariants: { ..._sv1.scaleVariants, alphaPentagon: { ..._sv1.scaleVariants.alphaPentagon, hp: 7663.366, shield: 1043.8033 }, betaPentagon: { ..._sv1.scaleVariants.betaPentagon, hp: 951.7608, shield: 383.3481 }, odHexagon: { ..._sv1.scaleVariants.odHexagon, hp: 16215.3212, shield: 423.2384 }, odNonagon: { ..._sv1.scaleVariants.odNonagon, hp: 41972.6475, shield: 437.6295 }, odOctagon: { ..._sv1.scaleVariants.odOctagon, hp: 31016.7456, shield: 396.972 }, odSeptagon: { ..._sv1.scaleVariants.odSeptagon, hp: 20293.7462, shield: 396.879 } },
   } } },
@@ -322,6 +333,9 @@ function modeLimits(m: Record<string, unknown>, fresh: Record<string, unknown>):
     limitNum(g, 'teams', _one107 ? 1 : 2, 4, true);
     limitNum(g, 'playerTeam', 1, 4, true);
     limitNum(g, 'levelCap', 1, SMALL_FIX.R994 !== 0 ? LEVEL_LIMIT : 1000, true);
+    limitNum(g, 'xpRate', XP_RATE_MIN, XP_RATE_MAX, false);
+    limitNum(g, 'rareXpRate', XP_RATE_MIN, XP_RATE_MAX, false);
+    if (g.largestSize !== undefined) limitNum(g, 'largestSize', LARGEST_SIZE_MIN, LARGEST_SIZE_MAX, true);
     limitNum(g, 'maxTanksAlive', 1, CMD_ROOM_MAX, true);
     limitNum(g, 'growthMaxMultiplier', 1, 1000, false);
     limitNum(g, 'growthPerLevel', 0, 1000, false);
@@ -348,7 +362,7 @@ function modeLimits(m: Record<string, unknown>, fresh: Record<string, unknown>):
     if (g.growthRules !== undefined) { const r = clampGrowthRules(g.growthRules); if (r) g.growthRules = r; else delete g.growthRules; }
     if (g.tankPack !== undefined) { const p = cleanTankPack(g.tankPack); if (p) g.tankPack = p; else delete g.tankPack; }
     if (g.tierLevels !== undefined) { const t = cleanTierLevels(g.tierLevels); if (t) g.tierLevels = t; else delete g.tierLevels; }
-    if (isObj(g.teamEnemyConfig)) for (const k of ['team1', 'team2', 'team3', 'team4', 'ffa']) limitNum(g.teamEnemyConfig, k, 0, MAX_ARENA_TANKS, true);
+    if (isObj(g.teamEnemyConfig)) for (const k of ['team1', 'team2', 'team3', 'team4', 'ffa']) limitNum(g.teamEnemyConfig, k, 0, k === 'ffa' ? MAX_FFA_BOTS : MAX_ARENA_TANKS, true);
   }
   const tb = m.teamBotSettings;
   if (isObj(tb)) for (const k of Object.keys(tb)) {

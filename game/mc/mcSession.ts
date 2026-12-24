@@ -208,8 +208,15 @@ export class McSession {
     this.handBack('the page needs the whole match');
     const t0 = performance.now();
     return new Promise<void>((resolve) => {
+      const on = SMALL_FIX.R1195H !== 0 && SMALL_FIX.MC1187 !== 0;
       const look = (): void => {
-        if (this.phase === 'off' || this.view !== v || performance.now() - t0 > SETTLE_CAP_MS) { resolve(); return; }
+        if (on && this.phase === 'ending' && this.view === v) this.drain();
+        if (this.phase === 'off' || this.view !== v) { resolve(); return; }
+        const cap = on && !this.workerDead ? SLOW_BACK_WAIT_MS + 500 : SETTLE_CAP_MS;
+        if (performance.now() - t0 > cap) {
+          if (on && this.phase === 'ending') { this.takeover('the page leaves the match: no hand-back in ' + cap + ' ms'); this.retire(); }
+          resolve(); return;
+        }
         setTimeout(look, 16);
       };
       look();
@@ -286,6 +293,19 @@ export class McSession {
     this.late1 = 0; this.late2 = 0; this.latePrev = 0; this.lateAt = 0;
     this.pq.length = 0; this.pqNew = 0;
     this.stats.earlyUsed++;
+  }
+
+  private earlyTakes(v: GameLogic, orig: (...a: unknown[]) => unknown, id: unknown): boolean {
+    if (!this.earlyReady || typeof id !== 'string') return false;
+    this.depth++;
+    try {
+      if (orig.apply(v, [id, true]) !== true) return false;
+      v.updateState({ isDebugMenuOpen: false });
+      v.setPaused(false);
+    } finally { this.depth--; }
+    this.calls.push('takeOverTank', 1, id, 'updateState', 1, { isDebugMenuOpen: false }, 'setPaused', 1, false);
+    this.earlyResume(v);
+    return true;
   }
 
   private feedLib(v: GameLogic, budgetMs: number): boolean {
@@ -396,7 +416,7 @@ export class McSession {
       this.worker!.postMessage({ t: 'tick', dt, pt: this.pt, calls: this.calls, pf: this.guardPf, ph: this.guardPh });
       this.calls = []; this.guardPf = 0;
       this.tickAt = nowMs;
-      if (this.phase === 'on') { const why = this.plainWhy(v, SMALL_FIX.MC1140 !== 0); if (why !== '') this.handBack('play is no longer plain: ' + why); }
+      if (this.phase === 'on') { const why = this.plainWhy(v, SMALL_FIX.MC1140 !== 0); if (why !== '') { if (why === 'a trip' && SMALL_FIX.C150 !== 0) GameLogic.tripLoad?.cover?.(() => v.tripRuns()); this.handBack('play is no longer plain: ' + why); } }
     }
     if (SMALL_FIX.MC1133 !== 0) { this.playout(v, dt); return this.fsOn; }
     const e = Math.max(0, (performance.now() - this.aAt) / 1000);
@@ -575,10 +595,11 @@ export class McSession {
     if (chat && (v as any).chat && chat !== (v as any).chat) {
       const got = (v as any).chat;
       chat.speakers.clear(); got.speakers.forEach((x: unknown, k: string) => chat.speakers.set(k, x));
+      chat._rest = got._rest;
       chat.boxOpen = got.boxOpen; chat.boxSince = got.boxSince; chat.unknownInARow = got.unknownInARow; chat.commandsRefused = got.commandsRefused;
       (v as any).chat = chat;
     }
-    v.mcAdopt();
+    v.mcAdopt(true);
     const a = this.pageAcc!;
     a.acc = m.acc[0]; a.lastDt = m.acc[1]; a.steps = m.acc[2];
     if (this.backAskAt >= 0) this.stats.backMs = performance.now() - this.backAskAt;
@@ -604,7 +625,7 @@ export class McSession {
     if (SMALL_FIX.MC1187 !== 0) {
       const h = this.handState, s = (v as any).state as Record<string, unknown> | undefined;
       if (h !== null && s && s !== h) for (const k of Object.keys(h)) if (!(k in s)) s[k] = h[k];
-      try { v.mcAdopt(); } catch (e) { console.error('[second core] the match taken back', e); }
+      try { v.mcAdopt(true); } catch (e) { console.error('[second core] the match taken back', e); }
     }
     this.handState = null;
     this.end();
@@ -651,6 +672,7 @@ export class McSession {
         (v as any)[name] = function (this: unknown, ...args: unknown[]): unknown {
           if (self.phase === 'early') {
             if (self.depth > 0) return orig.apply(this, args);
+            if (name === 'takeOverTank' && SMALL_FIX.R1184T !== 0 && self.earlyTakes(this as GameLogic, orig, args[0])) return true;
             if (kind === 0 || EARLY_FRAME_CALLS.has(name)) { self.depth++; try { return orig.apply(this, args); } finally { self.depth--; } }
             let enc: unknown[] | null = null;
             if (kind === 1 || kind === 3 || EARLY_BOTH_CALLS.has(name)) {

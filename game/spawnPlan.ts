@@ -1,11 +1,13 @@
 import type { ShapeSpawnConfig, ShapeSpawnCrowd } from '../types';
 import { SPAWN_PROFILES, SPAWN_PROFILE_OF_WORLD, SPAWN_PROFILE_SPECIAL, SPAWN_PROFILE_DEFAULT, SPAWN_PROFILE_IDS } from './spawnPlan.generated';
+import { SHAPE_SPAWN_PLAN } from './shapesSwitch';
 
 export { SPAWN_PROFILES, SPAWN_PROFILE_IDS };
 
 const BASE_KEYS = ['egg', 'square', 'triangle', 'pentagon', 'hexagon'] as const;
 
 export const PLAN_ROOMS_MAX = 8;
+export const FOOD_CAP_MAX = SHAPE_SPAWN_PLAN !== 0 ? 3000 : 300;
 
 export function applySpawnProfile(cfg: ShapeSpawnConfig, id: string): ShapeSpawnConfig {
   const key = SPAWN_PROFILES[id] ? id : SPAWN_PROFILE_DEFAULT;
@@ -32,6 +34,9 @@ export function applySpawnProfile(cfg: ShapeSpawnConfig, id: string): ShapeSpawn
   cfg.transChance = p.trans || cfg.transChance;
   cfg.polyhedraChance = p.polyhedraOneIn;
   cfg.foodCap = p.foodCap;
+  const rateBefore = SPAWN_PROFILES[cfg.plan?.profile ?? '']?.baseRateLevel;
+  if (p.baseRateLevel !== undefined) cfg.baseShapeRateLevel = p.baseRateLevel;
+  else if (rateBefore !== undefined && cfg.baseShapeRateLevel === rateBefore) cfg.baseShapeRateLevel = 0;
   cfg.crasherEnabled = p.crasherOneIn > 0;
   cfg.plan = {
     profile: key,
@@ -47,6 +52,7 @@ export function applySpawnProfile(cfg: ShapeSpawnConfig, id: string): ShapeSpawn
     relicOneIn: p.relicOneIn, relicWeights: { ...p.relicWeights },
   };
   if (p.scaledBirthOneIn > 0) cfg.plan.scaledBirthOneIn = p.scaledBirthOneIn;
+  if (p.fillSeconds !== undefined) cfg.plan.fillSeconds = p.fillSeconds;
   if (p.rooms.length > 0) cfg.plan.rooms = p.rooms.map((r) => ({ ...r, ...(r.kinds ? { kinds: { ...r.kinds } } : {}) }));
   return cfg;
 }

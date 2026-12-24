@@ -3173,8 +3173,10 @@
         --k-tag-rest: var(--kc-ink); --k-btn-grey-rest: var(--kc-grey); --k-btn-grey-hover-rest: var(--kc-grey);
       }
 
+      :root { --k-ol: 0px; --k-room: 0px; }
+      :root.ui-classic { --k-ol: 0.2em; --k-room: 4px; }
       :root.ui-classic *:not(.k-hud, .k-hud *) {
-        -webkit-text-stroke: 0.2em var(--kc-ink);
+        -webkit-text-stroke: var(--k-ol) var(--kc-ink);
         paint-order: stroke fill;
         -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
       }
@@ -3415,22 +3417,12 @@
       :root.ui-classic :is(.truncate, .k-fade, .k-split-title, .k-pick-title, .k-pick-meta, .k-lib-tag-sm > span, .k-pb-name, .k-death-label,
         .k-hub-name, .k-hub-foot-text, .k-ev-sentence, .k-ev-mon-line, .k-ev-detail-title, .k-ev-msg-where, .k-ctx-label, .k-hub-foot-facts,
         .k-widest > span):not(.k-hud *) {
-        overflow: clip; overflow-clip-margin: 0.2em;
+        overflow: clip; overflow-clip-margin: var(--k-ol);
       }
+      :root.ui-classic :is(.k-ev-obj-list, .k-ev-mon-body, .k-rm-list, .k-mm-error-text) { padding-left: var(--k-room); margin-left: calc(-1 * var(--k-room)); }
+      :root.ui-classic :is(.k-ev-mon-body, .k-rm-list, .k-mm-error-text) { padding-right: var(--k-room); margin-right: calc(-1 * var(--k-room)); }
       :root.ui-classic .k-list-row > input[type="text"] { padding-inline: 0 0.12em; text-indent: 0.16em; margin-inline: -0.16em -0.12em; }
       :root.ui-classic .k-area-ico { display: none; }
-      :root.ui-classic [data-kfade]:not(input):not(.k-hud *) {
-        -webkit-mask-image: linear-gradient(to right,
-          transparent min(0.2em, calc(var(--kf-l, 0px) * 1000)), #000 min(calc(0.2em + var(--kf-l, 0px)), calc(var(--kf-l, 0px) * 1000)),
-          #000 max(calc(100% - 0.2em - var(--kf-r, 0px)), calc(100% - var(--kf-r, 0px) * 1000)), transparent max(calc(100% - 0.2em), calc(100% - var(--kf-r, 0px) * 1000)));
-                mask-image: linear-gradient(to right,
-          transparent min(0.2em, calc(var(--kf-l, 0px) * 1000)), #000 min(calc(0.2em + var(--kf-l, 0px)), calc(var(--kf-l, 0px) * 1000)),
-          #000 max(calc(100% - 0.2em - var(--kf-r, 0px)), calc(100% - var(--kf-r, 0px) * 1000)), transparent max(calc(100% - 0.2em), calc(100% - var(--kf-r, 0px) * 1000)));
-        -webkit-mask-size: calc(100% + 0.4em) calc(100% + 0.4em); mask-size: calc(100% + 0.4em) calc(100% + 0.4em);
-        -webkit-mask-position: -0.2em -0.2em; mask-position: -0.2em -0.2em;
-        -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-        -webkit-mask-clip: no-clip; mask-clip: no-clip;
-      }
       :root.ui-classic :is(.k-canvas-tools, [class*="bg-[var(--k-strip-bg)]"].p-1) { padding: 6px; }
 
       :root.ui-classic :is(.k-canvas-tools, .k-canvas-note) .k-icon-btn:hover:not(:disabled):not(.k-icon-btn-active) { background: transparent; }
@@ -3491,7 +3483,7 @@
       :root.ui-classic .k-lib-count, :root.ui-classic button .k-count { background: transparent; padding: 0; }
       :root.ui-classic input.bg-transparent:not(:is(.k-search, .k-field, .k-text-in, .k-numbox, .k-value-box, .k-value-field, .k-stepper) *) {
         color: var(--kc-white); -webkit-text-fill-color: var(--kc-white); caret-color: var(--kc-white);
-        -webkit-text-stroke: 0.2em var(--kc-ink); paint-order: stroke fill;
+        -webkit-text-stroke: var(--k-ol) var(--kc-ink); paint-order: stroke fill;
       }
       :root.ui-classic .k-tank-floor, :root.ui-classic .k-preview-well { outline: var(--kc-edge) solid var(--kc-ink); outline-offset: 0; }
 
@@ -3693,7 +3685,7 @@
         min-width: 0;
       }
       :root.ui-classic [data-kfade]:not(input):not(.k-hud *) {
-        padding-left: 0.2em; padding-right: 0.2em; margin-left: -0.2em; margin-right: -0.2em;
+        padding-inline: var(--k-ol); margin-inline: calc(-1 * var(--k-ol));
         -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--kf-l, 0px), #000 calc(100% - var(--kf-r, 0px)), transparent 100%);
                 mask-image: linear-gradient(to right, transparent 0, #000 var(--kf-l, 0px), #000 calc(100% - var(--kf-r, 0px)), transparent 100%);
         -webkit-mask-size: 100% 100%; mask-size: 100% 100%;

@@ -105,6 +105,7 @@ export function* makeScene(g: any, pick: ScenePick, clock: SceneClock, budget: S
 
   g.applyGameMode(resolvePlayConfig(entry));
   g.regenerateMap();
+  g.updateState({ botsChat: false });
   g.enterTestMode();
   g.updateState({ ghostMode: true, godMode: true });
   const normalZoom = g.zoom > 0 ? g.zoom : 1;
@@ -129,6 +130,7 @@ export function* makeScene(g: any, pick: ScenePick, clock: SceneClock, budget: S
     if (pending === 0) break;
     step(1);
   }
+  if (SMALL_FIX.C145 !== 0) for (const e of g.state.enemyTanks) if (e.active && !e.isDying) g._skipFinishChoosing?.(e);
   {
     const now = g.gameNow();
     for (const e of g.state.enemyTanks) if (e.active && !e.isDying && e.graceActive && !e.tripGrace && e.evolutionComplete && e.graceEndTime > now) e.graceEndTime = now;

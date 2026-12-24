@@ -87,7 +87,14 @@ out vec4 fragColor;
 void main() { fragColor = texture(u_tex, v_uv) * u_alpha; }`;
 interface IsoFrame { size: number; msFb: WebGLFramebuffer; msColor: WebGLRenderbuffer; msDepth: WebGLRenderbuffer; rsFb: WebGLFramebuffer; tex: WebGLTexture }
 
-export interface LibPass { x: number; y: number; w: number; h: number; iconPx: number; slots: LibSlot[]; count: number; }
+export interface LibPass { x: number; y: number; w: number; h: number; iconPx: number; slots: LibSlot[]; count: number;
+  units?: number; }
+interface SeenLevel { iso: IsoFrame | null; frame: LibFrame; pass: LibPass; slot: LibSlot; stepPass: LibPass; stepSlot: LibSlot; }
+function newSeenLevel(): SeenLevel {
+  const slot: LibSlot = { pic: null as unknown as LibPicture, x: 0, y: 0, fade: 0 }, stepSlot: LibSlot = { pic: null as unknown as LibPicture, x: 0, y: 0, fade: 0 };
+  return { iso: null, slot, stepSlot, frame: { w: 0, h: 0, dark: false, ink: [0, 0, 0], blend: 0, veil: [1, 1, 1], passes: [], passCount: 0 },
+    pass: { x: 0, y: 0, w: 0, h: 0, iconPx: 0, slots: [slot], count: 1 }, stepPass: { x: 0, y: 0, w: 0, h: 0, iconPx: 0, slots: [stepSlot], count: 1 } };
+}
 
 export interface LibFrame {
   w: number; h: number;
@@ -115,15 +122,14 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
   private veilVAOs = new Map<number, { vao: WebGLVertexArrayObject; vertCount: number }>();
   private veilInst: WebGLBuffer | null = null;
   private veilData = new Float32Array(CT_GPU_PART_STRIDE);
-  private iso: IsoFrame | null = null;
+  private levels: SeenLevel[] = [newSeenLevel()];
+  private level = 0;
+  private target: WebGLFramebuffer | null = null;
   private isoBroken = false;
   private samples = 0;
   private quadProg: WebGLProgram | null = null;
   private quadVao: WebGLVertexArrayObject | null = null;
   private uq: Record<string, WebGLUniformLocation | null> = {};
-  private isoSlot: LibSlot = { pic: null as unknown as LibPicture, x: 0, y: 0, fade: 0 };
-  private isoPass: LibPass = { x: 0, y: 0, w: 0, h: 0, iconPx: 0, slots: [], count: 1 };
-  private isoFrame: LibFrame = { w: 0, h: 0, dark: false, ink: [0, 0, 0], blend: 0, veil: [1, 1, 1], passes: [], passCount: 0 };
   animatedShown = false;
   lastCalls = 0;
 
@@ -187,7 +193,8 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
     this.veilVAOs.clear();
     this.veilInst = gl.createBuffer();
     this.samples = gl.getParameter(gl.SAMPLES) as number;
-    this.iso = null; this.isoBroken = false;
+    for (const l of this.levels) l.iso = null;
+    this.level = 0; this.target = null; this.isoBroken = false;
     this.quadProg = this.compile(LIB_QUAD_VS, LIB_QUAD_FS);
     this.quadVao = null;
     if (this.quadProg) {
@@ -198,15 +205,16 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
       gl.bindVertexArray(null);
       this.quadVao = vao;
     }
-    this.isoPass.slots[0] = this.isoSlot;
     this.ok = true;
   }
 
   private ensureIso(size: number): IsoFrame | null {
     const gl = this.gl!;
     if (this.isoBroken || !this.quadProg || !this.quadVao) return null;
-    if (this.iso && this.iso.size >= size) return this.iso;
-    this.freeIso();
+    if (this.level >= this.levels.length) this.levels.push(newSeenLevel());
+    const L = this.levels[this.level];
+    if (L.iso && L.iso.size >= size) return L.iso;
+    this.freeIso(L);
     const S = Math.max(64, Math.ceil(size / 64) * 64);
     const samples = Math.min(this.samples, gl.getParameter(gl.MAX_SAMPLES) as number);
     const rb = (fmt: number) => {
@@ -233,15 +241,16 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
     gl.bindFramebuffer(gl.FRAMEBUFFER, rsFb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     const okRs = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.iso = { size: S, msFb, msColor, msDepth, rsFb, tex };
-    if (!okMs || !okRs) { this.freeIso(); this.isoBroken = true; return null; }
-    return this.iso;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+    L.iso = { size: S, msFb, msColor, msDepth, rsFb, tex };
+    if (!okMs || !okRs) { this.freeIso(L); this.isoBroken = true; return null; }
+    return L.iso;
   }
 
-  private freeIso(): void {
-    const gl = this.gl, f = this.iso;
-    this.iso = null;
+  freeFrames(): void { for (const l of this.levels) this.freeIso(l); }
+  private freeIso(L: SeenLevel): void {
+    const gl = this.gl, f = L.iso;
+    L.iso = null;
     if (!gl || !f) return;
     gl.deleteFramebuffer(f.msFb); gl.deleteFramebuffer(f.rsFb);
     gl.deleteRenderbuffer(f.msColor); gl.deleteRenderbuffer(f.msDepth);
@@ -250,9 +259,10 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
 
   private drawIsolated(f: LibFrame, pass: LibPass, S: number, iso: IsoFrame): void {
     const gl = this.gl!;
-    const F = this.isoFrame, P = this.isoPass, o = this.isoSlot;
+    const { frame: F, pass: P, slot: o } = this.levels[this.level];
+    const under = this.target, inside = this.isoDrawing;
     F.w = S; F.h = S; F.dark = f.dark; F.ink = f.ink; F.blend = f.blend; F.veil = f.veil;
-    P.w = S; P.h = S; P.iconPx = pass.iconPx; P.count = 1;
+    P.w = S; P.h = S; P.iconPx = pass.iconPx; P.units = pass.units; P.count = 1;
     for (let si = 0; si < pass.count; si++) {
       const slot = pass.slots[si];
       const a = this.slotAlpha(slot);
@@ -264,13 +274,13 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
       gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.depthMask(true);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      this.isoDrawing = true;
+      this.isoDrawing = true; this.target = iso.msFb; this.level++;
       this.drawPass(F, P);
-      this.isoDrawing = false;
+      this.isoDrawing = inside; this.target = under; this.level--;
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, iso.msFb);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, iso.rsFb);
       gl.blitFramebuffer(0, 0, S, S, 0, 0, S, S, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, under);
       gl.viewport(0, 0, f.w, f.h);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(Math.floor(pass.x), Math.floor(f.h - pass.y - pass.h), Math.ceil(pass.w), Math.ceil(pass.h));
@@ -378,7 +388,7 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
       }
       b.count = 0;
     }
-    this.freeIso();
+    this.freeFrames();
     this.canvas.width = 1; this.canvas.height = 1;
   }
 
@@ -393,6 +403,12 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
     gl.clearDepth(1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.drawOver(f);
+  }
+
+  drawOver(f: LibFrame): void {
+    const gl = this.gl;
+    if (!gl || !this.ok) return;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.SCISSOR_TEST);
@@ -413,12 +429,26 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
     return !this.isoDrawing && p.alpha < 1 ? a * p.alpha : a;
   }
 
+  private drawSteps(f: LibFrame, pass: LibPass, slot: LibSlot): void {
+    const gl = this.gl!;
+    if (this.level >= this.levels.length) this.levels.push(newSeenLevel());
+    const { stepPass: P, stepSlot: o } = this.levels[this.level];
+    const steps = slot.pic.steps!, x = slot.x, y = slot.y, fade = slot.fade, turn = slot.turn;
+    P.x = pass.x; P.y = pass.y; P.w = pass.w; P.h = pass.h; P.iconPx = pass.iconPx; P.units = pass.units;
+    for (let i = 0; i < steps.length; i++) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      o.pic = steps[i].pic; o.alpha = steps[i].alpha; o.x = x; o.y = y; o.fade = fade; o.turn = turn;
+      this.drawPass(f, P);
+    }
+  }
+
   private drawPass(f: LibFrame, pass: LibPass): void {
     const gl = this.gl!;
-    const unit = pass.iconPx / LIB_ICON_UNITS;
+    const units = pass.units ?? LIB_ICON_UNITS;
+    const unit = pass.iconPx / units;
     const sx = (2 * unit) / f.w, sy = -(2 * unit) / f.h;
     for (const b of this.batchList) b.count = 0;
-    let veils = 0;
+    let veils = 0, inSteps = 0;
     let isoN = 0;
     for (let si = 0; si < pass.count; si++) { if (this.slotAlpha(pass.slots[si]) < 1) isoN++; }
     const iso = isoN > 0 ? this.ensureIso(Math.ceil(pass.iconPx * 1.6) + 4) : null;
@@ -433,6 +463,7 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
       const sa = this.slotAlpha(slot);
       if (sa < 1 && (iso || !(sa > 0))) continue;
       const p = slot.pic;
+      if (p.steps !== undefined) { inSteps++; continue; }
       const parts = p.parts;
       const n = parts.length / CT_PART_STRIDE;
       if (n === 0) continue;
@@ -471,7 +502,7 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
     for (const x of ['', 'c']) {
       gl.useProgram(x ? this.circProg : this.prog);
       gl.uniform4f(this.u[x + 'cam'], sx, sy, -1, 1);
-      gl.uniform1f(this.u[x + 'icon'], LIB_ICON_UNITS);
+      gl.uniform1f(this.u[x + 'icon'], units);
       gl.uniform3f(this.u[x + 'ink'], f.ink[0], f.ink[1], f.ink[2]);
       gl.uniform1f(this.u[x + 'blend'], f.blend);
       gl.uniform4f(this.u[x + 'solid'], 0, 0, 0, 0);
@@ -517,6 +548,14 @@ export class LibraryGL<C extends HTMLCanvasElement | OffscreenCanvas = HTMLCanva
         gl.bindVertexArray(v.vao);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, v.vertCount, 1);
         this.lastCalls++;
+      }
+    }
+    if (inSteps > 0) {
+      const many = pass.count;
+      for (let si = 0; si < many; si++) {
+        const slot = pass.slots[si], sa = this.slotAlpha(slot);
+        if (slot.pic.steps === undefined || (sa < 1 && (iso || !(sa > 0)))) continue;
+        this.drawSteps(f, pass, slot);
       }
     }
     if (iso) this.drawIsolated(f, pass, iso.size, iso);

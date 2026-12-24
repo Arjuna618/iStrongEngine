@@ -179,6 +179,11 @@ const _LB_JOINS_PREVIOUS = /^[\p{M}\u200d\ufe00-\ufe0f]$/u;
 
 export function lbCharEnds(s: string): number[] {
   const out: number[] = [];
+  if (SMALL_FIX.R1265P !== 0) {
+    let plain = true;
+    for (let k = 0; k < s.length && plain; k++) { const c = s.charCodeAt(k); plain = c >= 32 && c < 127; }
+    if (plain) { for (let k = 1; k <= s.length; k++) out.push(k); return out; }
+  }
   if (_lbSegmenter === undefined) {
     const I = (globalThis as { Intl?: { Segmenter?: new (l?: string, o?: { granularity: string }) => LbSegmenter } }).Intl;
     _lbSegmenter = I && typeof I.Segmenter === 'function' ? new I.Segmenter(undefined, { granularity: 'grapheme' }) : null;

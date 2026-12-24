@@ -70,8 +70,13 @@ import { CM, CM_USE, CM_ARRAS_LIGHT, CM_ARRAS_DARK, cmHex } from '../utils/color
 import type { TankConfig, Turret, ExportFile, LibraryItem } from '../types';
 import { standInBossCopies } from './bossCopies';
 import { SMALL_FIX } from './smallFixSwitch';
+import { isLegionaryKey } from './bossPlay';
 import { TREE_PAGES, BOOK_TREE_ENTRIES, withPageCards, bookTreeRootOf, isBookTreeKey, standInBookTreeFiles, bookTreeFileKey, ISTRONG_PAGE_CARDS } from './bookTrees';
 import { ISTRONG_PACK } from './istrong/packSwitch';
+import { realmMenuGroups, realmMenuReady, realmMenuStep } from './istrong/realmStore';
+import { realmOwns } from './istrong/realm';
+import { DREAD_KEY_HEAD } from './istrong/realmDreads';
+import { REALM_OLD_DREADS } from './istrong/realmPages';
 import { REALM_ON, REALM_TREE_ROOT, REALM_BOSS_TREE_ROOT, realmAsks, realmGroups, realmTreeGroups, newLibMap, realmWarmLists, realmWarmBusy, realmWarmStep, realmGroupsReady, realmGroupsStep, realmTreeGroupsNow, realmAheadStep } from './istrong/realmStore';
 const COLOR_IDX: Record<string, number> = {
   pink: CM.CRASHERS, gold: CM.SQUARES, purple: CM.PENTAGONS, darkGrey: CM.ROGUES, aqua: CM.HEXAGONS,
@@ -117,6 +122,10 @@ if (ISTRONG_FOLDERS) {
     const arrasKey = 'menu_' + label.toLowerCase();
     const body = ARRAS_BOSS_CARDS.includes(arrasKey) ? MENU_TANK_DEFS[arrasKey] : undefined;
     MENU_TANK_DEFS[key] = { label, shape: body ? body.shape : 0, colorIdx: body ? body.colorIdx : COLOR_IDX.blue };
+  }
+  if (SMALL_FIX.R1331 !== 0) {
+    MENU_TANK_DEFS.menu_istrongDreads = { label: 'Dreadnoughts', shape: 0, colorIdx: COLOR_IDX.blue };
+    MENU_TANK_DEFS[REALM_OLD_DREADS] = { label: 'Old Dreadnoughts', shape: 6, colorIdx: COLOR_IDX.aqua };
   }
 }
 
@@ -348,12 +357,32 @@ export function matchTreeGroups(key: string): EvolutionEntry[] | undefined {
   return REALM_ON && realmAsks(key) ? realmGroups(key, own) : own;
 }
 export function treeOwnGroups(key: string): EvolutionEntry[] | undefined { return _ownTreeGroups(key); }
+export function matchTreeChange(key: string): EvolutionEntry[] | undefined { return _mtGroups === null ? undefined : _mtGroups.get(key); }
 export function matchTreeReady(key: string): boolean {
   return !REALM_ON || !realmAsks(key) || realmGroupsReady(key);
 }
 export function matchTreeStep(key: string, ms: number): boolean {
   if (!REALM_ON || !realmAsks(key)) return true;
   return realmGroupsStep(key, _ownTreeGroups(key), ms);
+}
+export function menuTreeGroups(key: string): EvolutionEntry[] | undefined {
+  return REALM_ON && realmOwns(key) ? realmMenuGroups(key, _ownTreeGroups(key)) : matchTreeGroups(key);
+}
+export function menuTreeReady(key: string): boolean {
+  return REALM_ON && realmOwns(key) ? realmMenuReady(key, _ownTreeGroups(key)) : matchTreeReady(key);
+}
+export function menuTreeStep(key: string, ms: number): boolean {
+  return REALM_ON && realmOwns(key) ? realmMenuStep(key, _ownTreeGroups(key), ms) : matchTreeStep(key, ms);
+}
+let _menuAhead: string[] = [];
+let _menuAt = 0;
+function warmMenus(ms: number): void {
+  const end = performance.now() + ms;
+  for (let left = ms; left > 0 && _menuAt < _menuAhead.length; left = end - performance.now()) {
+    const key = _menuAhead[_menuAt];
+    if (!matchTreeReady(key) && realmWarmBusy()) { realmWarmStep(left); continue; }
+    if (menuTreeStep(key, left)) _menuAt++;
+  }
 }
 export function warmTreeGroups(key: string): void {
   if (!REALM_ON) return;
@@ -363,37 +392,52 @@ export function warmTreeGroups(key: string): void {
     if (entries) for (const e of entries) for (const u of e.upgrades) if (keys.indexOf(u) < 0) keys.push(u);
   }
   realmWarmLists(keys, _ownTreeGroups);
+  _menuAhead = SMALL_FIX.R1325 !== 0 ? keys.filter(realmOwns) : []; _menuAt = 0;
 }
 let _warmTank: string | null = null;
+let _warmVer = -1;
 export function warmTreeTick(tank: string, ms: number): void {
   if (!REALM_ON) return;
-  if (tank !== _warmTank) {
+  if (tank !== _warmTank || (SMALL_FIX.G1447 !== 0 && _warmVer !== _mtVersion)) {
     if (SMALL_FIX.R1187W !== 0 && realmAsks(tank)) {
       const t0 = performance.now();
-      if (!realmGroupsStep(tank, _ownTreeGroups(tank), ms)) return;
+      if (!(SMALL_FIX.R1325 !== 0 ? menuTreeStep(tank, ms) : realmGroupsStep(tank, _ownTreeGroups(tank), ms))) return;
       ms -= performance.now() - t0;
     }
-    _warmTank = tank; warmTreeGroups(tank);
+    _warmTank = tank; _warmVer = _mtVersion; warmTreeGroups(tank);
   }
+  if (ms > 0 && _menuAt < _menuAhead.length) { const t0 = performance.now(); warmMenus(ms); ms -= performance.now() - t0; }
   if (ms > 0 && realmWarmBusy()) { const t0 = performance.now(); realmWarmStep(ms); ms -= performance.now() - t0; }
   if (ms > 0) realmAheadStep(ms);
 }
 export function treeViewGroups(key: string, focus: string): EvolutionEntry[] | undefined {
-  if (!REALM_ON || !realmAsks(key)) return matchTreeGroups(key);
-  return realmTreeGroups(key, focus, _ownTreeGroups(key), () => matchTreeGroups(key));
+  if (!REALM_ON || !realmAsks(key)) return _treeNoLeg(matchTreeGroups(key), focus);
+  return _treeNoLeg(realmTreeGroups(key, focus, _ownTreeGroups(key), () => matchTreeGroups(key)), focus);
+}
+let _mtNoLeg = false;
+export function setTreeNoLegionary(on: boolean): void { if (_mtNoLeg !== on) { _mtNoLeg = on; _mtVersion++; } }
+function _treeNoLeg(groups: EvolutionEntry[] | undefined, focus: string): EvolutionEntry[] | undefined {
+  if (!_mtNoLeg || groups === undefined || isLegionaryKey(focus)) return groups;
+  let out: EvolutionEntry[] | null = null;
+  for (let i = 0; i < groups.length; i++) {
+    if (!groups[i].upgrades.some(isLegionaryKey)) continue;
+    if (out === null) out = groups.slice();
+    out[i] = { ...groups[i], upgrades: groups[i].upgrades.filter(u => !isLegionaryKey(u)) };
+  }
+  return out ?? groups;
 }
 export function treeViewGroupsNow(key: string, focus: string, want: (key: string) => void): EvolutionEntry[] | undefined {
-  if (!REALM_ON || !realmAsks(key)) return matchTreeGroups(key);
-  return realmTreeGroupsNow(key, focus, _ownTreeGroups(key), () => matchTreeGroups(key), want);
+  if (!REALM_ON || !realmAsks(key)) return _treeNoLeg(matchTreeGroups(key), focus);
+  return _treeNoLeg(realmTreeGroupsNow(key, focus, _ownTreeGroups(key), () => matchTreeGroups(key), want), focus);
 }
 export function matchTreeVersion(): number { return _mtVersion; }
-export function clearMatchTree(): void { if (_mtGroups !== null) { _mtGroups = null; _mtRoot = null; _mtVersion++; } }
+export function clearMatchTree(): void { setTreeNoLegionary(false); if (_mtGroups !== null) { _mtGroups = null; _mtRoot = null; _mtVersion++; } }
 export const MC_EVOLUTIONTREE_MODULE = {
   name: 'evolutionTree',
-  get: (): unknown => (SMALL_FIX.MC1119 !== 0 ? [_mtGroups, _mtRoot, _mtVersion] : []),
+  get: (): unknown => (SMALL_FIX.MC1119 !== 0 ? [_mtGroups, _mtRoot, _mtVersion, _mtNoLeg] : []),
   set: (v: unknown): void => {
-    if (SMALL_FIX.MC1119 === 0 || !Array.isArray(v) || v.length !== 3) return;
-    _mtGroups = v[0] as Map<string, EvolutionEntry[]> | null; _mtRoot = v[1] as Map<string, string> | null; _mtVersion = v[2] as number;
+    if (SMALL_FIX.MC1119 === 0 || !Array.isArray(v) || v.length !== 4) return;
+    _mtGroups = v[0] as Map<string, EvolutionEntry[]> | null; _mtRoot = v[1] as Map<string, string> | null; _mtVersion = v[2] as number; _mtNoLeg = v[3] === true;
   },
 };
 export function swapMatchTree(from: string, to: string | undefined): void {
@@ -448,6 +492,7 @@ export function getTreeRoot(tankFileName: string): string {
     const c0 = tankFileName.charCodeAt(0);
     if (c0 === 105 && tankFileName.startsWith('ir~')) return REALM_TREE_ROOT;
     if (c0 === 114 && tankFileName.startsWith('rb~')) return REALM_BOSS_TREE_ROOT;
+    if (c0 === 105 && SMALL_FIX.R1331 !== 0 && tankFileName.startsWith(DREAD_KEY_HEAD)) return REALM_OLD_DREADS;
   }
   if (TREE_ROOTS[tankFileName]) return TREE_ROOTS[tankFileName];
   const bookRoot = bookTreeRootOf(tankFileName);
@@ -543,7 +588,7 @@ export function treeTierOfUpgrade(parent: string, pick: string, fromTier: number
   }
   return fromTier + 1;
 }
-function _isRealmKey(k: string): boolean { return REALM_ON && (k.startsWith('ir~') || k.startsWith('rb~')); }
+function _isRealmKey(k: string): boolean { return REALM_ON && (k.startsWith('ir~') || k.startsWith('rb~') || (SMALL_FIX.R1331 !== 0 && k.startsWith(DREAD_KEY_HEAD))); }
 export function getUpgradesForTank(tankName: string, onBook: boolean = false): string[] {
   const entries = SMALL_FIX.R1187W !== 0 && REALM_ON && realmAsks(tankName) ? _ownTreeGroups(tankName) : matchTreeGroups(tankName);
   if (!entries) return [];

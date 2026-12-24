@@ -60,6 +60,12 @@ function evalNumCtx(n: unknown, wave: number, rng: Sfc32, ctx?: RollCtx): number
   return evalNum(n, wave, rng, 0, readerOf(ctx));
 }
 
+export function cardNum(v: unknown, n: number, seed: number, salt: number, ctx?: RollCtx): number {
+  _cardRng.seed(hash32(seed, salt, n, 51), hash32(seed, salt, n, 52), hash32(seed, salt, n, 53), hash32(seed, salt, n, 54));
+  return num(v, n, _cardRng, ctx);
+}
+const _cardRng = new Sfc32();
+
 function roundCount(x: number, how: SpawnGroup['round'], rng: Sfc32): number {
   if (!(x > 0)) return 0;
   if (how === 'floor') return Math.floor(x);

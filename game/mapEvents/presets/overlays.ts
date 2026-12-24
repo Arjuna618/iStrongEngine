@@ -1,13 +1,16 @@
 import type { MapEventsDoc, ZoneLike } from '../doc';
 import { EVENTS_DOC_VERSION } from '../doc';
 import { magicMazeDoc, magicMazeAreas } from './magicMaze';
-import { buildDominationWorld, buildAssaultWorld } from './objectives';
+import { buildDominationWorld, buildAssaultWorld, botsSay } from './objectives';
 import { buildMissingWorld } from './missingModes';
 import { MODE_WORLDS, isWorldId } from '../../modeWorlds';
 import { BASE_AREAS, teamBaseRow } from '../../baseAreas';
 import { SMALL_FIX } from '../../smallFixSwitch';
+import { buildEvolutionWorld } from './asgard';
+import { EVOLUTION_OVERLAY } from '../../asgardWords';
 export const OVERLAY_WORDS = ['blackout', 'outbreak', 'blackout-outbreak', 'soccer', 'magic-maze',
-  'domination', 'assault', 'mothership', 'tag', 'clan-wars', 'ctf', 'labyrinth', 'nexus', 'forge'] as const;
+  'domination', 'assault', 'mothership', 'tag', 'clan-wars', 'ctf', 'labyrinth', 'nexus', 'forge',
+  'istrong-evolution'] as const;
 export type OverlayWord = typeof OVERLAY_WORDS[number];
 export function isOverlayWord(w: unknown): w is OverlayWord { return typeof w === 'string' && (OVERLAY_WORDS as readonly string[]).includes(w); }
 
@@ -26,6 +29,7 @@ function blackoutDoc(): MapEventsDoc {
 
 export const OUTBREAK = { GREY_SECONDS: 3, GREY_DAMAGE_PCT: 10, ZOMBIE_SPEED_PCT: 75, ZOMBIE_PUSH_PCT: 50, END_ASK_SECONDS: 0.25,
   ZOMBIE_SIGHT_PCT: 400, ZOMBIE_UNITS_PCT: 400 } as const;
+export const OUTBREAK_TALK = { FEAR_TIMES: 3, FEAR_REST: 20, FEW_ZOMBIES_EACH: 4, FEW_REST: 60, FEAR_RULE: 240, FEW_RULE: 250 } as const;
 const SLOT_GREY = 16, SLOT_GREEN = 11;
 
 function outbreakDoc(): MapEventsDoc {
@@ -33,6 +37,7 @@ function outbreakDoc(): MapEventsDoc {
   const GREY = { id: 21, name: 'Grey Body' }, RISEN = { id: 22, name: 'Zombie' }, FOLLOW = { id: 23, name: 'Follower' }, TURNED = { id: 24, name: 'Turned' };
   const ref = (t: { id: number; name: string }) => ({ id: t.id, n: t.name });
   const NECRO = ['necromancer'];
+  const FEAR = { id: 230, name: 'Fear Lines' }, T = OUTBREAK_TALK;
   const rise = (base: number, who: unknown) => [
     { id: base, k: 'copy.of', a: { who, side: 'zombies', tags: [ref(ZOMBIE)] } },
     { id: base + 1, k: 'status.add', a: { who: { w: 'lastSpawned' }, status: ref(GREY) } },
@@ -50,6 +55,7 @@ function outbreakDoc(): MapEventsDoc {
     nextId: 400,
     match: { killsPay: 'risen', shareRoom: true },
     tags: [ZOMBIE, FOLLOWER],
+    vars: [{ id: FEAR.id, name: FEAR.name, kind: 'number', start: 0, scope: 'match' }],
     statuses: [
       { id: GREY.id, name: GREY.name, seconds: OUTBREAK.GREY_SECONDS, effects: [
         { id: 31, k: 'colour', a: { slot: SLOT_GREY } }, { id: 32, k: 'damageBy', a: { pct: OUTBREAK.GREY_DAMAGE_PCT } },
@@ -80,6 +86,12 @@ function outbreakDoc(): MapEventsDoc {
           cond: [{ id: 224, k: 'not', a: { list: [{ id: 225, k: 'living.left', a: {} }] } }],
           then: [{ id: 226, k: 'match.end', a: { result: 'lose', team: 'player', then: 'closeArena', closing: 'The zombies have taken over!', closed: 'Arena closed.', screen: 'The Zombies Have Taken Over' } }],
           else: [] } }] },
+      { id: T.FEAR_RULE, name: 'Outbreak: bots fear the dead', cooldown: T.FEAR_REST, when: [{ id: 241, k: 'body.died', a: { by: { player: true } } }],
+        cond: [{ id: 242, k: 'not', a: { list: [{ id: 243, k: 'body.is', a: { who: { w: 'subject' }, is: { tags: [ref(ZOMBIE)] } } }] } }, { id: 244, k: 'cmp', a: { a: { f: `{${FEAR.id}}` }, op: 'lt', b: T.FEAR_TIMES } }],
+        then: [{ id: 245, k: 'var.add', a: { var: ref(FEAR), value: 1 } }, botsSay((k, a) => ({ id: 246, k, a }), { w: 'pick', of: { w: 'allTanks' }, n: 1, how: 'nearest' }, 'dead.rise', 1, 80, [0.6, 2.4])] },
+      { id: T.FEW_RULE, name: 'Outbreak: only a few living are left', cooldown: T.FEW_REST, when: [{ id: 251, k: 'body.died', a: {} }],
+        cond: [{ id: 252, k: 'not', a: { list: [{ id: 253, k: 'body.is', a: { who: { w: 'subject' }, is: { tags: [ref(ZOMBIE)] } } }] } }, { id: 254, k: 'cmp', a: { a: { f: `{${ZOMBIE.id}}` }, op: 'ge', b: { f: `${T.FEW_ZOMBIES_EACH} * players` } } }],
+        then: [botsSay((k, a) => ({ id: 255, k, a }), { w: 'allTanks' }, 'dead.few', 2, 75, [0.5, 2.4])] },
     ],
   } as unknown as MapEventsDoc;
 }
@@ -122,6 +134,14 @@ function soccerDoc(): MapEventsDoc {
       { id: base + 4, k: 'kill', a: { who: { w: 'subject' } } },
     ],
   });
+  const goalTalk = (base: number, area: { id: number; name: string }, by: 'team1' | 'team2') => ({
+    id: base, name: `Soccer: bots talk about a goal of ${by === 'team1' ? 'Blue' : 'Green'}`,
+    when: [{ id: base + 1, k: 'area.entered', a: { area: ref(area), who: isBall } }], cond: [],
+    then: [
+      botsSay((k, a) => ({ id: base + 2, k, a }), { w: 'team', team: by }, 'goal.us', 2, 75, [0.3, 1.8]),
+      botsSay((k, a) => ({ id: base + 3, k, a }), { w: 'team', team: by === 'team1' ? 'team2' : 'team1' }, 'goal.them', 1, 70, [0.8, 2.5]),
+    ], outlives: true,
+  });
   const win = (base: number, vari: { id: number; name: string }, team: string) => ({
     id: base, name: `Soccer: ${vari.name.split(' ')[0]} wins`,
     when: [{ id: base + 1, k: 'var.crossed', a: { var: ref(vari), op: 'ge', value: SOCCER.GOALS_TO_WIN } }], cond: [],
@@ -161,6 +181,8 @@ function soccerDoc(): MapEventsDoc {
       { id: 160, name: 'Soccer: a bot pushes the ball', when: [{ id: 161, k: 'bot.sees', a: { what: 'entity', thing: isBall, again: SOCCER.PUSH_ASK_AGAIN } }],
         cond: [{ id: 162, k: 'chance', a: { pct: SOCCER.PUSH_CHANCE } }],
         then: [{ id: 163, k: 'bot.interest', a: { who: { w: 'subject' }, do: 'push', thing: { w: 'other' }, toward: 'base', giveUp: SOCCER.PUSH_GIVE_UP[0], giveUpTo: SOCCER.PUSH_GIVE_UP[1] } }] },
+      goalTalk(170, BLUE_B, 'team2'),
+      goalTalk(180, GREEN_B, 'team1'),
     ],
   } as unknown as MapEventsDoc;
 }
@@ -175,6 +197,7 @@ function missingOf(word: string | undefined, world: string | undefined, teams: n
     case 'assault': return w?.drawing ? buildAssaultWorld(w.drawing) : null;
     case 'mothership': case 'tag': case 'clan-wars': case 'ctf': case 'labyrinth': case 'nexus': case 'forge':
       return buildMissingWorld(word, world, w?.drawing, t);
+    case EVOLUTION_OVERLAY: return SMALL_FIX.R1264V !== 0 ? buildEvolutionWorld() : null;
     default: return null;
   }
 }

@@ -112,6 +112,7 @@ export class FixedStepInterp {
     if (SMALL_FIX.GH292 !== 0) {
       this.pTur = null; this.pLay = null; this.ringT.length = 0;
       this.portArr = null; this.wallArr = null; this.rockArr = null;
+      if (SMALL_FIX.R1274 !== 0) this.portRef.length = 0;
       if (SMALL_FIX.CH064 !== 0) this.mmArr = null;
     }
   }
@@ -225,7 +226,18 @@ export class FixedStepInterp {
         const na = aP ? aP.length : 0, np = pT ? pT.length : 0;
         this.put(na); for (let a = 0; a < na; a++) this.put(aP[a]);
         this.put(np); for (let q = 0; q < np; q++) this.put(pT[q]);
+        if (SMALL_FIX.R1274 !== 0) {
+          this.portRef[i] = pt;
+          const vT = pt._vT, nv = vT ? pt._vN : 0;
+          this.put(nv); for (let q = 0; q < nv; q++) this.put(vT[q]);
+        }
       }
+      if (this.portRef.length > this.portN) this.portRef.length = this.portN;
+    }
+    {
+      const h = g.spawnerGhost;
+      this.ghostOff = this.n; this.ghostHas = SMALL_FIX.R1274S !== 0 && h !== undefined && h.on && h.rock;
+      if (this.ghostHas) { this.put(h.x); this.put(h.y); }
     }
     {
       const ad = g.admin;
@@ -265,6 +277,10 @@ export class FixedStepInterp {
   private portOff = 0;
   private portN = 0;
   private portDone = false;
+  private portRef: any[] = [];
+  private ghostOff = 0;
+  private ghostHas = false;
+  private ghostDone = false;
   private wallArr: any[] | null = null;
   private wallOff = 0;
   private wallN = 0;
@@ -586,10 +602,11 @@ export class FixedStepInterp {
     this.portDone = false;
     {
       const pts = g.mapState ? g.mapState.portals : null;
-      if (pts !== null && pts === this.portArr && pts.length === this.portN) {
+      const own = SMALL_FIX.R1274 !== 0;
+      if (own ? this.portN > 0 : (pts !== null && pts === this.portArr && pts.length === this.portN)) {
         this.o = this.portOff;
         for (let i = 0; i < this.portN; i++) {
-          const pt = pts[i];
+          const pt = own ? this.portRef[i] : pts[i];
           {
             const px = this.pv[this.o], py = this.pv[this.o + 1], dx = pt.x - px, dy = pt.y - py;
             if (dx * dx + dy * dy < JUMP_DIST_SQ) { pt.x = this.lin(pt.x); pt.y = this.lin(pt.y); }
@@ -604,13 +621,26 @@ export class FixedStepInterp {
           const np = this.pv[this.o]; this.sv[this.o++] = NaN;
           if (pT && pT.length === np) {
             for (let q = 0; q < np; q++) {
-              if (pT[q] < this.pv[this.o]) this.sv[this.o++] = NaN;
+              if (pT[q] < this.pv[this.o] || (own && pT[q] >= 1 && this.pv[this.o] < 0)) this.sv[this.o++] = NaN;
               else pT[q] = this.lin(pT[q]);
             }
           } else for (let q = 0; q < np; q++) this.sv[this.o++] = NaN;
+          if (own) {
+            const vT = pt._vT, nv = this.pv[this.o]; this.sv[this.o++] = NaN;
+            for (let q = 0; q < nv; q++) {
+              const p = this.pv[this.o];
+              if (vT[q] < p || (vT[q] >= 1 && p < 0)) this.sv[this.o++] = NaN;
+              else vT[q] = this.lin(vT[q]);
+            }
+          }
         }
         this.portDone = true;
       }
+    }
+    {
+      const h = g.spawnerGhost;
+      this.ghostDone = this.ghostHas && h.on && h.rock;
+      if (this.ghostDone) { this.o = this.ghostOff; h.x = this.lin(h.x); h.y = this.lin(h.y); }
     }
     this.beginWalls(g);
     this.beginRocks(g);
@@ -734,8 +764,13 @@ export class FixedStepInterp {
         r.x = this.back(r.x); r.y = this.back(r.y); r.r = this.back(r.r); r.opacity = this.back(r.opacity);
       }
     }
+    if (this.ghostDone) {
+      const h = g.spawnerGhost;
+      this.o = this.ghostOff; h.x = this.back(h.x); h.y = this.back(h.y);
+      this.ghostDone = false;
+    }
     if (this.portDone) {
-      const pts = this.portArr!;
+      const own = SMALL_FIX.R1274 !== 0, pts = own ? this.portRef : this.portArr!;
       this.o = this.portOff;
       for (let i = 0; i < this.portN; i++) {
         const pt = pts[i];
@@ -747,6 +782,7 @@ export class FixedStepInterp {
         const pT = pt._particleT;
         const np = this.pv[this.o++];
         if (pT && pT.length === np) { for (let q = 0; q < np; q++) pT[q] = this.back(pT[q]); } else this.o += np;
+        if (own) { const vT = pt._vT, nv = this.pv[this.o++]; for (let q = 0; q < nv; q++) vT[q] = this.back(vT[q]); }
       }
       this.portDone = false;
     }

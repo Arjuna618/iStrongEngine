@@ -27,8 +27,12 @@ interface Entry extends HistoryRow { cap: HistoryCapture }
 const MEMORY_BUDGET = 32 * 1024 * 1024;
 const MAX_ROWS = 5000;
 
+export interface HeldStep { xf: { x: number; y: number; turn: number; size: number }; back: Record<string, unknown> | null }
+const MAX_HELD = 200;
+
 export class DesignHistory {
   private entries: Entry[] = [];
+  private held: { step: HeldStep; at: number }[] = [];
   private nextId = 1;
   private pool = new Map<string, { s: string; n: number }>();
   private units = 0;
@@ -42,7 +46,24 @@ export class DesignHistory {
 
   rows(): readonly HistoryRow[] { return this.entries; }
   get started(): boolean { return this.entries.length > 0; }
-  canUndo(): boolean { return this.entries.length > 1; }
+  canUndo(): boolean { return this.entries.length > 1 || this.heldIsNewest(); }
+  private heldIsNewest(): boolean {
+    const n = this.held.length;
+    return n > 0 && this.entries.length > 0 && this.held[n - 1].at === this.entries[this.entries.length - 1].id;
+  }
+  pushHeld(step: HeldStep): void {
+    if (this.entries.length === 0) return;
+    this.held.push({ step, at: this.entries[this.entries.length - 1].id });
+    if (this.held.length > MAX_HELD) this.held.shift();
+    this.changed();
+  }
+  takeHeld(): HeldStep | null {
+    if (!this.heldIsNewest()) return null;
+    const s = this.held.pop()!.step;
+    this.changed();
+    return s;
+  }
+  dropHeld(): void { if (this.held.length > 0) { this.held = []; this.changed(); } }
 
   private hold(s: string): string {
     const e = this.pool.get(s);

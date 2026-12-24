@@ -3,6 +3,7 @@ import { EVENTS_DOC_VERSION } from '../doc';
 import { MAP_TANK_HEAD } from '../thingWord';
 import { BUTTON_TANK } from './halloweenTanks.generated';
 import { CAGED_CLOSER_TANK } from './colosseumTanks.generated';
+import { botsSay } from './objectives';
 import { MAZE_TYPE_CUSTOM } from '../../../types';
 import type { MapConfig } from '../../../types';
 import { CM } from '../../../utils/colorMap';
@@ -529,6 +530,9 @@ export function buildColosseumWorld(): ColosseumWorld {
       set(vCell[k], 0), add(vTaken, -1),
       row('become', { who: { w: 'entity', ref: ref(b) }, form: ref(fEmpty) }),
     ])), { run: 'queue', perSubject: false, outlives: true }));
+
+  rules.push(rule(fCells, 'Bots Talk: Waiting In The Cells', [row('count.crossed', { tag: ref(tOut), n: 0, dir: 'fallsTo' }), row('time.every', { every: { r: [20, 40] }, first: { r: [6, 14] }, times: 0 })],
+    [isF(`${v(tCaged)} > 0`)], [botsSay(row, { w: 'tag', ref: ref(tCaged) }, 'cells', 2, 60, [0.3, 2.5])]));
 
   const zones: ZoneLike[] = [arena, ...cells, ...doors, ...mouths, ...eyes, chamber, masterSpawn, watch, watchStep, ...pads, ...steps, rainbowPad, rainbowStep, dent, blackPad, blackStep, worm, cleanPad, cleanStep, portal, cage, cageDeep, cageDoor, floor, ...gates, dentExit, wormMid];
   let mid = 1;

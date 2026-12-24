@@ -3,6 +3,7 @@ import { TileType, AI_CONSTANTS } from '@/types';
 import type { ExactNavGrid } from './NavExact';
 import { getExactGrid, exactCompNear, exactPumpNowMs, EXACT_IDLE_EVICT_MS } from './NavExact';
 import { SMALL_FIX } from './smallFixSwitch';
+import { FEEL_LIVE } from './humanFeel';
 import { wallSkips, wallSteerPad, wallSteerPadMax } from './wallTypes';
 import { MAGIC_MAZE, mmOpenKind } from './magicMaze';
 
@@ -2161,6 +2162,7 @@ export function isPathClear(
 
   const rocks = ms.rocks;
   if (rocks.length > 0) {
+    const bodyR = AI_CONSTANTS.HF_ROCKTOUCH !== 0 && FEEL_LIVE && bodyRadius > 0 ? bodyRadius - 0.01 : bodyRadius;
     const wx0 = x0 + rockOffX;
     const wy0 = y0 + rockOffY;
     const wx1 = x1 + rockOffX;
@@ -2182,7 +2184,7 @@ export function isPathClear(
         if (t < 0) t = 0; else if (t > 1) t = 1;
         const px = wx0 + t * sdx - r.x;
         const py = wy0 + t * sdy - r.y;
-        const eff = r.size + bodyRadius;
+        const eff = r.size + bodyR;
         if (px * px + py * py < eff * eff) return false;
       }
     } else {
@@ -2194,7 +2196,7 @@ export function isPathClear(
         if (!r.active) continue;
         const dx = wx1 - r.x;
         const dy = wy1 - r.y;
-        const eff = r.size + bodyRadius;
+        const eff = r.size + bodyR;
         if (dx * dx + dy * dy < eff * eff) return false;
       }
     }

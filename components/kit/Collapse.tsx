@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSwapStage, useGlideSize, FoldMemoryContext } from './motion';
-import { glide, flowChange, motionOff, scrollGlide, noteMotion, leaveStarts, onScrollGlideStart, scrollGlideRuns } from './presence';
+import { glide, cutWhile, flowChange, motionOff, scrollGlide, noteMotion, leaveStarts, onScrollGlideStart, scrollGlideRuns } from './presence';
 import { usePanelsVersion } from './panelMemory';
 import { uiThemeId } from '../../utils/uiTheme';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
@@ -20,6 +20,48 @@ type Phase = 'open' | 'closed' | 'grow' | 'fadeIn' | 'fadeOut' | 'shrink';
 let lastFadeOutAt = -1e9;
 
 const reducedMotion = motionOff;
+
+const leavingFolds = new WeakSet<Element>();
+const gapReaders = new WeakMap<Element, (ms: number, ease: string) => void>();
+function foldsAfter(el: Element): Element[] {
+  const out: Element[] = [];
+  for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (gapReaders.has(n)) out.push(n);
+  return out;
+}
+const readGaps = (folds: readonly Element[], ms = 0, ease = ''): void => { for (const f of folds) if (f.isConnected) gapReaders.get(f)?.(ms, ease); };
+const marginOf = (el: Element): number => parseFloat(getComputedStyle(el).marginTop) || 0;
+function marginWithoutLeaving(o: HTMLElement): number {
+  const marked: HTMLElement[] = [], display: string[] = [];
+  for (let p = o.previousElementSibling as HTMLElement | null; p; p = p.previousElementSibling as HTMLElement | null) {
+    if (!leavingFolds.has(p) || p.hidden) continue;
+    marked.push(p); display.push(p.style.display);
+    p.style.display = getComputedStyle(p).display;
+  }
+  for (const p of marked) p.hidden = true;
+  const m = marginOf(o);
+  marked.forEach((p, k) => { p.hidden = false; p.style.display = display[k]; });
+  return m;
+}
+
+function rowGap(o: HTMLElement): number {
+  let n = o.nextElementSibling;
+  while (n instanceof HTMLElement && n.hidden) n = n.nextElementSibling;
+  if (!(n instanceof HTMLElement) || gapReaders.has(n)) return 0;
+  const leaves = leavingFolds.has(o);
+  leavingFolds.add(o);
+  const d = marginOf(n) - marginWithoutLeaving(n);
+  if (!leaves) leavingFolds.delete(o);
+  return d > 0 ? d : 0;
+}
+function shutRowGap(o: HTMLElement): void {
+  if (SMALL_FIX.C144 === 0 || holdsMeasure(o)) return;
+  const d = rowGap(o);
+  if (d === 0) return;
+  o.style.transitionProperty = 'height, margin-bottom';
+  o.style.marginBottom = `${-d}px`;
+}
+const openRowGap = (o: HTMLElement): void => { if (o.style.marginBottom) o.style.marginBottom = '0px'; };
+const freeRowGap = (o: HTMLElement): void => { if (o.style.marginBottom) { o.style.marginBottom = ''; o.style.transitionProperty = ''; } };
 
 const CENTRE_SLACK = 0.1;
 export function bringIntoView(top: HTMLElement, bottom: HTMLElement = top, grow = 0, follow = 0): void {
@@ -134,6 +176,8 @@ export const Collapse: React.FC<{
   const first = useRef(true);
   const pendingGrow = useRef(false);
   const gapDone = useRef(false);
+  const gapTimer = useRef(0);
+  const after = useRef<Element[]>([]);
   const gapWait = useRef<LayoutWait | null>(null);
   const busyCb = useRef(onBusyChange); busyCb.current = onBusyChange;
   const closedCb = useRef(onClosed); closedCb.current = onClosed;
@@ -155,7 +199,36 @@ export const Collapse: React.FC<{
     if (m <= 0) return;
     o.style.marginTop = '0px';
     if ((parseFloat(getComputedStyle(o).marginTop) || 0) > 0) { o.style.marginTop = ''; return; }
+    if (SMALL_FIX.C140 !== 0) {
+      o.style.marginTop = ''; const stays = marginWithoutLeaving(o); o.style.marginTop = '0px';
+      if (stays > 0) i.style.paddingTop = `${stays}px`;
+      return;
+    }
     i.style.paddingTop = `${m}px`;
+  };
+  const readGapAgain = (ms: number, ease: string) => {
+    const o = outer.current, i = inner.current;
+    if (!o || !i || !gapDone.current || leavingFolds.has(o)) return;
+    window.clearTimeout(gapTimer.current);
+    const hid = holdsMeasure(o);
+    const gap = () => marginOf(o) + (parseFloat(getComputedStyle(i).paddingTop) || 0);
+    const was = hid ? 0 : gap();
+    i.style.transition = ''; o.style.marginTop = ''; i.style.paddingTop = '';
+    gapDone.current = false;
+    applyGap();
+    if (hid || !(ms > 0) || phase.current !== 'open' || Math.abs(was - gap()) < 0.01) return;
+    const pad = i.style.paddingTop;
+    i.style.paddingTop = `${was - marginOf(o)}px`;
+    void i.offsetHeight;
+    i.style.transition = `padding-top ${ms}ms ${ease}`;
+    i.style.paddingTop = pad || '0px';
+    gapTimer.current = window.setTimeout(() => { i.style.transition = ''; i.style.paddingTop = pad; }, ms);
+  };
+  const againRef = useRef(readGapAgain); againRef.current = readGapAgain;
+  const tellAfter = (o: HTMLElement, ms: number) => {
+    if (SMALL_FIX.C140 === 0 || holdsMeasure(o)) return;
+    const f = foldsAfter(o);
+    if (f.length > 0) readGaps(f, ms, getComputedStyle(o).transitionTimingFunction);
   };
 
   const settle = (p: 'open' | 'closed') => {
@@ -163,16 +236,19 @@ export const Collapse: React.FC<{
     setBusy(false);
     const o = outer.current, i = inner.current;
     if (o) {
-      if (p === 'open') { o.style.height = ''; o.style.overflow = ''; o.inert = false; }
+      if (p === 'open') { o.style.height = ''; o.style.overflow = ''; o.inert = false; freeRowGap(o); }
       o.classList.remove('k-fold-moving', 'k-fold-q', 'k-fold-qa', 'k-fold-qc');
     }
     if (i && p === 'open') i.style.opacity = '';
+    if (SMALL_FIX.C140 !== 0 && o) { if (p === 'open') leavingFolds.delete(o); else after.current = foldsAfter(o); }
     if (p === 'closed') { gapDone.current = false; setMounted(false); closedCb.current?.(); }
   };
 
   const grow = () => {
     const o = outer.current, i = inner.current;
     if (!o || !i) return;
+    const back = leavingFolds.delete(o);
+    if (back) readGapAgain(0, '');
     applyGap();
     if (holdsMeasure(o)) { window.clearTimeout(timer.current); settle('open'); return; }
     window.clearTimeout(timer.current);
@@ -188,10 +264,12 @@ export const Collapse: React.FC<{
     if (q) { i.style.transition = 'none'; i.style.opacity = '1'; void i.offsetWidth; i.style.transition = ''; }
     else if (fresh) { i.style.transition = 'none'; i.style.opacity = '0'; void i.offsetWidth; i.style.transition = ''; }
     else i.style.opacity = '0';
-    o.style.overflow = 'hidden';
+    cutWhile(o, true);
     o.classList.add('k-fold-moving');
     if (q) o.classList.add('k-fold-q');
     if (qa) { o.classList.remove('k-fold-qc'); o.classList.add('k-fold-qa'); }
+    if (back) tellAfter(o, growMs);
+    if (fresh && from === 0) shutRowGap(o);
     o.style.height = `${from}px`;
     void o.offsetHeight;
     window.cancelAnimationFrame(startRaf.current);
@@ -200,6 +278,7 @@ export const Collapse: React.FC<{
       if (holdsMeasure(o)) { settle('open'); return; }
       const full = i.offsetHeight;
       o.style.height = `${full}px`;
+      openRowGap(o);
       const reveal = (grow: number) => {
         const rv = revealRef.current;
         if (rv === 'none' || holdsMeasure(o)) return;
@@ -216,6 +295,7 @@ export const Collapse: React.FC<{
         phase.current = 'fadeIn';
         o.style.height = '';
         o.style.overflow = '';
+        freeRowGap(o);
         o.classList.remove('k-fold-moving', 'k-fold-q');
         i.style.opacity = '1';
         if (!q) reveal(0);
@@ -246,10 +326,14 @@ export const Collapse: React.FC<{
     const outMs = qa ? FOLD_QA_FADE_MS : FOLD_FADE_MS, shrinkMs = qa ? FOLD_QA_MS : FOLD_MS;
     noteMotion((q ? FOLD_Q_MS : outMs + shrinkMs) + 20);
     phase.current = q ? 'shrink' : 'fadeOut';
+    if (SMALL_FIX.C140 !== 0) {
+      leavingFolds.add(o);
+      if (gapDone.current && o.style.marginTop === '') o.style.marginTop = getComputedStyle(o).marginTop;
+    }
     if (!q) lastFadeOutAt = performance.now();
     setBusy(true);
     o.style.height = `${o.offsetHeight}px`;
-    o.style.overflow = 'hidden';
+    cutWhile(o, true);
     o.classList.add('k-fold-moving');
     if (q) o.classList.add('k-fold-q');
     if (qa) { o.classList.remove('k-fold-qa'); o.classList.add('k-fold-qc'); }
@@ -261,6 +345,8 @@ export const Collapse: React.FC<{
         startRaf.current = 0;
         if (phase.current !== 'shrink') return;
         o.style.height = '0px';
+        shutRowGap(o);
+        tellAfter(o, FOLD_Q_MS);
         timer.current = window.setTimeout(() => settle('closed'), FOLD_Q_MS);
       });
       return;
@@ -273,12 +359,18 @@ export const Collapse: React.FC<{
         phase.current = 'shrink';
         if (!holdsMeasure(o)) void o.offsetHeight;
         o.style.height = '0px';
+        shutRowGap(o);
+        tellAfter(o, shrinkMs);
         timer.current = window.setTimeout(() => settle('closed'), shrinkMs);
       }, outMs);
     });
   }, [open]);
 
   useLayoutEffect(() => {
+    if (SMALL_FIX.C140 !== 0) {
+      if (mounted && gapInside && outer.current) gapReaders.set(outer.current, (ms, ease) => againRef.current(ms, ease));
+      if (!mounted) { const f = after.current; after.current = []; readGaps(f); }
+    }
     if (mounted) applyGap();
     if (mounted && pendingGrow.current) {
       pendingGrow.current = false;
@@ -290,14 +382,14 @@ export const Collapse: React.FC<{
         phase.current = 'grow';
         setBusy(true);
         i.style.transition = 'none'; i.style.opacity = '0'; void i.offsetWidth; i.style.transition = '';
-        o.style.overflow = 'hidden';
+        cutWhile(o, true);
         o.style.height = '0px';
         timer.current = window.setTimeout(() => { phase.current = 'closed'; grow(); }, wait);
       } else grow();
     }
   }, [mounted]);
 
-  useEffect(() => () => { window.clearTimeout(timer.current); window.cancelAnimationFrame(startRaf.current); if (busyNow.current) busyCb.current?.(false); gapWait.current?.stop(); }, []);
+  useEffect(() => () => { window.clearTimeout(timer.current); window.clearTimeout(gapTimer.current); window.cancelAnimationFrame(startRaf.current); if (busyNow.current) busyCb.current?.(false); gapWait.current?.stop(); }, []);
 
   if (!mounted) return null;
   return (

@@ -13,6 +13,7 @@ import {
   CHAT_BOX_FONT, CHAT_BOX_LINE, chatAbove, chatBubbleFade, chatGlide, chatBoxEase, CHAT_BOX_EASE_S,
 } from '../game/chatRules';
 import { CHAT_PLAYER_ID, type ChatLine } from '../game/chat';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import { chatInputPlace, chatInputHide } from './ChatInput';
 
 const _quads = new Float32Array(TAG_QUAD_FLOATS * 512);
@@ -216,8 +217,7 @@ export function chatDraw(webgl: WebGLBulletRenderer, logic: GameLogic, width: nu
       if (!e.active) continue;
       const sp = rec.speakers.get(e.id);
       if (sp === undefined) continue;
-      rec.prune(sp, now);
-      if (sp.lines.length === 0) { rec.drop(e.id); continue; }
+      if (SMALL_FIX.R1277V === 0) { rec.prune(sp, now); if (sp.lines.length === 0) { rec.drop(e.id); continue; } }
       const px = e.position.x, py = e.position.y, reach = e.size * 4 + 200;
       if (px + reach < bounds.minX || px - reach > bounds.maxX || py + reach < bounds.minY || py - reach > bounds.maxY) continue;
       const r = e.size * 0.5;
@@ -233,8 +233,8 @@ export function chatDraw(webgl: WebGLBulletRenderer, logic: GameLogic, width: nu
   const rP = playerSize * 0.5;
   const psp = rec.speakers.get(CHAT_PLAYER_ID);
   if (psp !== undefined) {
-    rec.prune(psp, now);
-    if (psp.lines.length === 0) rec.drop(CHAT_PLAYER_ID);
+    if (SMALL_FIX.R1277V === 0) rec.prune(psp, now);
+    if (SMALL_FIX.R1277V === 0 && psp.lines.length === 0) rec.drop(CHAT_PLAYER_ID);
     else if (!logic.tankDying) drawSpeaker(atlas, webgl, logic, psp.lines, logic.tankPos.x, logic.tankPos.y, rP, boxOn ? boxA : 0, 1,
       bubbleFill(playerHex(logic, dark), dark), col.text, col.ink, now, clock, width, height);
   }

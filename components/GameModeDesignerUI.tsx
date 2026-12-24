@@ -243,6 +243,27 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
     logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, levelCap: val } });
     onUpdate();
   }, [logic, onUpdate]);
+  const handleXpRateChange = useCallback((val: number) => {
+    if (!logic) return;
+    const v = Math.abs(Math.log(val)) < 0.006 ? 1 : Math.round(val * 100) / 100;
+    logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, xpRate: v } });
+    onUpdate();
+  }, [logic, onUpdate]);
+
+  const handleRareXpChange = useCallback((val: number) => {
+    if (!logic) return;
+    const v = Math.abs(Math.log(val)) < 0.006 ? 1 : Math.round(val * 100) / 100;
+    logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, rareXpRate: v } });
+    onUpdate();
+  }, [logic, onUpdate]);
+
+  const setLargest = useCallback((val: number | undefined) => {
+    if (!logic) return;
+    const n: GameModeConfig = { ...logic.state.gameModeConfig };
+    if (val === undefined) delete n.largestSize; else n.largestSize = Math.round(val);
+    logic.updateState({ gameModeConfig: n });
+    onUpdate();
+  }, [logic, onUpdate]);
 
   const setModeWords = useCallback((patch: Pick<Partial<GameModeConfig>, 'vampirism' | 'startingScore' | 'tierLevels'>) => {
     if (!logic) return;
@@ -399,6 +420,12 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
             ? <FieldRow label="Max Power Level" help="Manhunt has none: skill points and growth go on with every level."><span className="k-value-text">None in Manhunt</span></FieldRow>
             : <FieldRow label="Level Cap" help="Manhunt has no level cap: levels keep going up."><span className="k-value-text">None in Manhunt</span></FieldRow>}
         </Reveal>
+        <SliderRow label="XP Gain" help="How fast every tank earns score: kills, food shapes and everything else. Below 1x everyone grows and earns skill points slower, above 1x faster. A level the game sets, like a spawn level, is not changed. Default: 1x." deferred
+          value={config.xpRate ?? 1} onChange={handleXpRateChange} min={0.1} max={10} step={0.01} logScale
+          format={v => `${Math.round(v * 100) / 100}x`} />
+        <SliderRow label="Rare Shape XP" help="How much score the rare colors of food shapes give, Shiny, Legendary, Shadow, Rainbow and Trans, and the 3D shapes: the Cube, the Dodecahedron and the Icosahedron. Below 1x they give less, above 1x more, on top of the XP Gain. A rare shape never gives less than the same shape in its plain color. How often they appear is set in the Farmable Shapes window. Default: 1x." deferred
+          value={config.rareXpRate ?? 1} onChange={handleRareXpChange} min={0.01} max={10} step={0.01} logScale
+          format={v => `${Math.round(v * 100) / 100}x`} />
         <Reveal when={isOD && (config.levelCap ?? 45) < 45}>
           <p className="k-hint k-hint-strong">
             {SMALL_FIX.R994 !== 0 ? 'Warning: Max Power Level' : 'Warning: Level cap'} ({config.levelCap}) is below the Forge gate (45). Players cannot reach the Forge.
@@ -489,6 +516,13 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
             checked={!!config.smartGrowthCap && mazeEnabled}
             onChange={v => applyConfig({ smartGrowthCap: v })}
             disabled={!mazeEnabled} />
+
+          <ToggleRow label="Largest Tank Size" help="On: no tank grows wider than the size below, whatever its level. Good for a map of rooms and doors you made yourself. It starts with the next match."
+            checked={config.largestSize !== undefined} onChange={v => setLargest(v ? 480 : undefined)} />
+          <Reveal when={config.largestSize !== undefined}>
+            <SliderRow label="Widest" help="How wide the largest tank is, in units. A Basic is born about 50 wide in a growth mode." deferred
+              value={config.largestSize ?? 480} onChange={setLargest} min={60} max={1500} step={10} inputMax={5000} />
+          </Reveal>
 
           <Reveal when={growthModel !== 'rules'}>
           <Dim when={smartCapActive} why="Smart Growth Cap sets the size cap while it is on." className="k-stack">

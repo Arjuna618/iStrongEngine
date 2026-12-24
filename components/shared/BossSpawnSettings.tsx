@@ -30,12 +30,12 @@ import {
   bossGroupChances, bossGroupsWithChance, bossStrengthEveryWay,
   istrongCategoriesOf,
 } from '../../game/BossSpawn';
-import { bossShares } from '../../game/statShares';
+import { bossShares, type StatShares } from '../../game/statShares';
 import { StatSharesRow } from './StatShares';
 
 interface Props {
   config: MapConfig;
-  updateConfig: (partial: Partial<MapConfig>) => void;
+  updateConfig: (partial: Partial<MapConfig>, control?: string) => void;
   tankLibrary: LibraryItem[];
   logic?: GameLogic | null;
   placeKey?: string;
@@ -81,12 +81,17 @@ function bossCatsWithChance(cats: readonly BossCat[], id: string, pct: number): 
   if (!me) return out;
   const p = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
   let others = 0, count = 0;
-  for (const c of out) if (c !== me) { others += Math.max(0, c.weight); count++; }
+  const shares = (c: BossCat): boolean => c !== me && (SMALL_FIX.G1523 === 0 || ISTRONG_BOSS_CATEGORIES.some(k => k.id === c.id));
+  for (const c of out) if (shares(c)) { others += Math.max(0, c.weight); count++; }
   me.weight = Math.round(p * 1000) / 1000;
   if (count === 0) return out;
   const rest = 100 - p;
-  for (const c of out) if (c !== me) c.weight = Math.round((others > 0 ? (rest * Math.max(0, c.weight)) / others : rest / count) * 1000) / 1000;
+  for (const c of out) if (shares(c)) c.weight = Math.round((others > 0 ? (rest * Math.max(0, c.weight)) / others : rest / count) * 1000) / 1000;
   return out;
+}
+function statsMoved(a: StatShares | undefined, b: StatShares | undefined): string {
+  const A = (a ?? {}) as Record<string, unknown>, B = (b ?? {}) as Record<string, unknown>;
+  return Object.keys({ ...A, ...B }).filter(k => A[k] !== B[k]).sort().join('+');
 }
 function bossCatsWithOn(cats: readonly BossCat[], id: string, on: boolean): BossCat[] {
   if (!on) return cats.filter(c => c.id !== id).map(c => ({ id: c.id, weight: c.weight }));
@@ -110,7 +115,7 @@ function durationLabel(ms: number): string {
 const GroupCard: React.FC<{
   groups: readonly BossGroupConfig[];
   index: number;
-  updateConfig: (partial: Partial<MapConfig>) => void;
+  updateConfig: (partial: Partial<MapConfig>, control?: string) => void;
   tankLibrary: LibraryItem[];
   logic?: GameLogic | null;
   onDelete: (index: number) => void;
@@ -176,12 +181,12 @@ const GroupCard: React.FC<{
         label="Chance"
         value={chance}
         disabled={!canChance}
-        onChange={v => updateConfig({ bossGroups: bossGroupsWithChance(groups, index, v, canBuild) })}
+        onChange={v => updateConfig({ bossGroups: bossGroupsWithChance(groups, index, v, canBuild) }, 'group-chance:' + index)}
         min={0} max={100} step={1} suffix="%"
         tooltip="The chance that a boss comes from this group, in percent. All groups together make 100, so moving one moves the others. 0 stops this group. A group with no bosses has no chance until you add some."
       />
 
-      <StatSharesRow value={g.stats} onChange={stats => updateConfig({ bossGroups: withGroup(groups, index, { stats }) })}
+      <StatSharesRow value={g.stats} onChange={stats => updateConfig({ bossGroups: withGroup(groups, index, { stats }) }, 'group-stat:' + index + ':' + statsMoved(g.stats, stats))}
         whose="Its bosses'" asFile="As Their Files"
         help="How strong the bosses of this group are, stat by stat, in percent of their own files. 90 is a tenth weaker, 120 a fifth stronger. Their skill points still count as usual. A boss already out keeps the strength it came with." />
 
@@ -291,7 +296,7 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
           <SliderRow
             label="First Boss"
             value={bossInitialDelay(config)}
-            onChange={v => updateConfig({ bossInitialDelay: v })}
+            onChange={v => updateConfig({ bossInitialDelay: v }, 'first-boss')}
             min={BOSS_MIN_DELAY_MS} max={BOSS_MAX_DELAY_MS} step={5000}
             display={durationLabel}
             tooltip="How long after the game starts before the first boss appears."
@@ -300,7 +305,7 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
           <SliderRow
             label="Between Bosses"
             value={bossSpawnCooldown(config)}
-            onChange={v => updateConfig({ bossSpawnCooldown: v })}
+            onChange={v => updateConfig({ bossSpawnCooldown: v }, 'between-bosses')}
             min={BOSS_MIN_COOLDOWN_MS} max={BOSS_MAX_COOLDOWN_MS} step={5000}
             display={durationLabel}
             tooltip="How long after a boss dies before the next one arrives. A boss that is never killed stays forever, so the next one waits."
@@ -329,7 +334,7 @@ export const BossSpawnSettings: React.FC<Props> = ({ config, updateConfig, tankL
                       desc={`The ${k.label} of the iStrong pack. A boss of this category is a random one of them, at a random tier from its real boss tier up, never a sentry.`} />
                     <Reveal when={on}>
                       <SliderRow label={`${k.label} Chance`} value={catChances[i]}
-                        onChange={v => updateConfig({ bossCategories: bossCatsWithChance(cats, k.id, v) })}
+                        onChange={v => updateConfig({ bossCategories: bossCatsWithChance(cats, k.id, v) }, 'category-chance:' + k.id)}
                         min={0} max={100} step={1} suffix="%"
                         tooltip="The chance that a boss is of this category, in percent. All the categories that are on make 100 together, so moving one moves the others. 0 stops this category." />
                     </Reveal>

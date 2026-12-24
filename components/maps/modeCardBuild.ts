@@ -1,7 +1,7 @@
 import { GameLogic } from '../../game/GameLogic';
 import { INITIAL_GAME_STATE } from '../../types';
 import type { EnemyTank, LibraryItem, TankConfig } from '../../types';
-import { PLAY_MODE_ENTRIES, getPlayEntry, resolvePlayConfig, cardMapKeyOf } from '../../game/gameModeRegistry';
+import { PLAY_MODE_ENTRIES, hiddenEntries, getPlayEntry, resolvePlayConfig, cardMapKeyOf } from '../../game/gameModeRegistry';
 import { MF_EDITOR } from '../../game/mapEvents/gameHost';
 import { picDataOf, ENT_TEAM_BASE, type ModePicEntry, type ModePicFile } from './mapPicData';
 import { MAP_LIB_BUILD_SEED } from './mapCatalog';
@@ -9,9 +9,10 @@ import { MAP_LIB_BUILD_SEED } from './mapCatalog';
 export function modeCardMapKeys(): string[] {
   const out: string[] = [];
   for (const e of PLAY_MODE_ENTRIES) { const k = cardMapKeyOf(e.key); if (!out.includes(k) && mapEntryOf(k)) out.push(k); }
+  for (const e of hiddenEntries()) out.push(cardMapKeyOf(e.key));
   return out;
 }
-function mapEntryOf(k: string) { return getPlayEntry(k) ?? PLAY_MODE_ENTRIES.find(e => cardMapKeyOf(e.key) === k) ?? null; }
+function mapEntryOf(k: string) { return getPlayEntry(k) ?? PLAY_MODE_ENTRIES.find(e => cardMapKeyOf(e.key) === k) ?? hiddenEntries().find(e => cardMapKeyOf(e.key) === k) ?? null; }
 
 const DESIGN_SKIP = new Set(['projectileType', 'projectileBehaviors', 'subTurretProjectile', 'description', 'statNames', 'skillCaps', 'preDefinedSkills']);
 function designOf(t: TankConfig): string { return JSON.stringify(t, (k, v) => (DESIGN_SKIP.has(k) ? undefined : v)); }

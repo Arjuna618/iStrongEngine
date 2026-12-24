@@ -1,5 +1,7 @@
-import { REALM_ON, realmBossSource, realmEnv, realmGroups, realmGroupsStep, realmRowOf, realmRowReady, realmRowsStep } from './realmStore';
-import { bossRealmRoots, bossRealmForm, bossRealmFormTier, bossRealmTier } from './realmBosses';
+import { REALM_ON, realmBossSource, realmBossWalkStep, realmEnv, realmGroups, realmGroupsStep, realmRowOf, realmRowReady, realmRowsStep } from './realmStore';
+import { bossRealmRoots, bossRealmForm, bossRealmFormTier, bossRealmTier, bossRootsWarmGen } from './realmBosses';
+const _rootWarm = new Map<string, Generator<void, void, void>>();
+import { SMALL_FIX } from '../smallFixSwitch';
 import { realmArRoot } from './realm';
 import { botStopSeed, botStopNext, botStopValue } from '../botStop';
 
@@ -15,7 +17,8 @@ export const ISTRONG_BOSS_CATEGORIES: readonly IstrongBossCategory[] = Object.fr
   { id: 'rogues', label: 'Rogues' },
   { id: 'nesters', label: 'Nesters' },
   { id: 'rammers', label: 'Rammers' },
-  { id: 'celestials', label: 'Celestials' },
+  ...(SMALL_FIX.R1264A !== 0 ? [{ id: 'terrestrials', label: 'Terrestrials' }, { id: 'celestial', label: 'Celestials' }, { id: 'eternals', label: 'Eternals' }]
+    : [{ id: 'celestials', label: 'Celestials' }]),
 ]);
 
 export const ISTRONG_GAR_CATEGORIES: readonly { id: string; weight: number }[] = Object.freeze([
@@ -28,14 +31,25 @@ export const ISTRONG_GAR_CATEGORIES: readonly { id: string; weight: number }[] =
 
 interface CatRule { family: string; take: readonly string[] | null; through: readonly string[] | null; floor: number; leave: readonly string[]; }
 const RULES: Readonly<Record<string, CatRule>> = {
-  elites: { family: 'elites', take: ['l', 'e'], through: ['s', 'l'], floor: bossRealmFormTier('l'), leave: [] },
-  deltas: { family: 'elites', take: ['d'], through: ['s', 'l', 'e'], floor: bossRealmFormTier('d'), leave: [] },
+  elites: { family: 'elites', take: ['l', 'e'], through: ['s', 'l'], floor: bossRealmFormTier('l', false), leave: [] },
+  deltas: { family: 'elites', take: ['d'], through: ['s', 'l', 'e'], floor: bossRealmFormTier('d', false), leave: [] },
   mysticals: { family: 'mysticals', take: null, through: null, floor: 0, leave: [] },
   rogues: { family: 'rogues', take: null, through: null, floor: 0, leave: ['genghis', 'julius', 'napoleon'] },
   nesters: { family: 'nesters', take: null, through: null, floor: 0, leave: [] },
   rammers: { family: 'rammers', take: null, through: null, floor: 0, leave: [] },
   celestials: { family: 'celestials', take: null, through: null, floor: 0, leave: [] },
+  terrestrials: { family: 'terrestrials', take: null, through: null, floor: 0, leave: [] },
+  celestial: { family: 'celestials', take: null, through: null, floor: 0, leave: [] },
+  eternals: { family: 'eternals', take: null, through: null, floor: 0, leave: [] },
 };
+const RULES_EO: Readonly<Record<string, CatRule>> = {
+  elites: { family: 'elites', take: ['e'], through: ['s', 'e'], floor: bossRealmFormTier('e', true), leave: [] },
+  deltas: { family: 'elites', take: ['d'], through: ['s', 'e', 'd'], floor: bossRealmFormTier('d', true), leave: [] },
+};
+function ruleOf(category: string): CatRule | undefined {
+  if (!Object.prototype.hasOwnProperty.call(RULES, category)) return undefined;
+  return SMALL_FIX.R1187EO !== 0 && Object.prototype.hasOwnProperty.call(RULES_EO, category) ? RULES_EO[category] : RULES[category];
+}
 
 const QUEUE = 2;
 const GIVE_UP_WALKS = 100;
@@ -61,8 +75,8 @@ function mayWalk(rule: CatRule, key: string): boolean {
   return (rule.take === null || rule.take.indexOf(f) >= 0) || (rule.through === null || rule.through.indexOf(f) >= 0);
 }
 export function bossPickMayTake(category: string, key: string): boolean {
-  const rule = RULES[category];
-  if (rule === undefined || !Object.prototype.hasOwnProperty.call(RULES, category)) return false;
+  const rule = ruleOf(category);
+  if (rule === undefined) return false;
   const f = formOf(key);
   if (f === '' || rule.leave.indexOf(f) >= 0 || (rule.take !== null && rule.take.indexOf(f) < 0)) return false;
   return bossRealmTier(key) >= rule.floor;
@@ -94,6 +108,16 @@ function catStep(c: CatState, s: PickSet, ms: number): void {
     return;
   }
   if (c.roots === null) {
+    if (SMALL_FIX.G1453 !== 0) {
+      let w = _rootWarm.get(c.rule.family);
+      if (w === undefined) { w = bossRootsWarmGen(c.rule.family, realmBossSource()); _rootWarm.set(c.rule.family, w); }
+      const end = performance.now() + ms;
+      let done = false;
+      try { do { done = w.next().done === true; } while (!done && performance.now() < end); }
+      catch (e) { console.error('[iStrong bosses] the first bosses of a family cannot be measured: ' + c.rule.family, e); done = true; }
+      if (!done) return;
+      _rootWarm.delete(c.rule.family);
+    }
     const all = bossRealmRoots(c.rule.family, realmBossSource());
     c.roots = all.filter((k) => mayWalk(c.rule, k));
     return;
@@ -104,9 +128,11 @@ function catStep(c: CatState, s: PickSet, ms: number): void {
   const f = formOf(at);
   let next: string | null = null;
   if (c.rule.through === null || c.rule.through.indexOf(f) >= 0) {
-    if (!realmGroupsStep(at, undefined, ms)) return;
-    const g = realmGroups(at, undefined);
+    const all = SMALL_FIX.R1294 !== 0 ? realmBossWalkStep(at, ms) : null;
+    if (SMALL_FIX.R1294 !== 0 ? all === null : !realmGroupsStep(at, undefined, ms)) return;
+    const g = all ? null : realmGroups(at, undefined);
     const kids: string[] = [];
+    if (all) for (const u of all) if (c.walk.indexOf(u) < 0 && mayWalk(c.rule, u)) kids.push(u);
     if (g) for (const e of g) for (const u of e.upgrades) if (kids.indexOf(u) < 0 && c.walk.indexOf(u) < 0 && mayWalk(c.rule, u)) kids.push(u);
     if (kids.length > 0) next = kids[draw(c, kids.length)];
   }
@@ -127,10 +153,11 @@ export function bossPickStart(cats: readonly { id: string; weight: number }[], s
   for (const c of cats) {
     if (!c || !Object.prototype.hasOwnProperty.call(RULES, c.id) || s.cats.some((x) => x.id === c.id)) continue;
     const w = Number.isFinite(c.weight) ? Math.max(0, c.weight) : 0;
-    s.cats.push({ id: c.id, weight: w, rule: RULES[c.id], r: botStopSeed(s.seed + '~' + c.id), roots: null, ready: [], walk: null, pick: null, misses: 0 });
+    s.cats.push({ id: c.id, weight: w, rule: ruleOf(c.id) as CatRule, r: botStopSeed(s.seed + '~' + c.id), roots: null, ready: [], walk: null, pick: null, misses: 0 });
     s.total += w;
   }
   _picks = s;
+  _rootWarm.clear();
 }
 export function bossPickStep(ms: number): boolean {
   const s = _picks;
@@ -159,8 +186,7 @@ export function bossPickTake(r: number): { key: string; category: string } | nul
   if (c === null || c.ready.length === 0 || !realmRowReady(c.ready[0])) return null;
   return { key: c.ready.shift() as string, category: c.id };
 }
-export function bossPickClear(): void { _picks = null; }
-
+export function bossPickClear(): void { _picks = null; _rootWarm.clear(); }
 export function bossPickQueued(category: string): string[] {
   const c = _picks?.cats.find((x) => x.id === category);
   return c ? c.ready.slice() : [];

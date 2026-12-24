@@ -57,6 +57,7 @@ if (TREE_PAGES !== 0) {
       (BOOK_TREE_ENTRIES[parent] ??= []).push({ tier: 0, layoutTier: list[1], upgrades: ups });
       if (def.listColours) _startsListColours.add(parent);
     }
+    if (data.page === 'istrong-dreads') for (let i = 1; i < own; i++) _startsListColours.add(keys[i]);
     for (let i = 0; i < own; i++) _rootOf.set(keys[i], root);
     if (isIstrong) { for (let i = 0; i < keys.length; i++) _istrong.add(keys[i]); _istrongRoots.add(root); }
     for (let i = 0; i < data.files.length; i++) _fileOf.set(keys[data.files[i][0]], data.files[i][1]);

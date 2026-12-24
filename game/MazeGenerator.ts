@@ -201,6 +201,8 @@ export class MazeGenerator {
   private _growW = 0;
   private _growH = 0;
   private _growArea = 1;
+  private _sizeOnly = false;
+  private _sizeKnown(): void { if (this._sizeOnly) throw new RangeError('size known'); }
 
   constructor(gridCells: number = 32) {
     this.type = 0;
@@ -213,6 +215,15 @@ export class MazeGenerator {
   public setGrowTarget(w: number, h: number): void {
     this._growW = Math.max(0, Math.floor(w));
     this._growH = Math.max(0, Math.floor(h));
+  }
+
+  public drawnSize(mazeType: number): { width: number; height: number } {
+    const rand = this.rand;
+    let s = 12345;
+    this.rand = () => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return s / 2147483648; };
+    this._sizeOnly = true;
+    try { this.runTrial(mazeType); } finally { this._sizeOnly = false; this.rand = rand; }
+    return { width: this.width, height: this.height };
   }
 
   private ei(n: number): number {
@@ -237,7 +248,7 @@ export class MazeGenerator {
         Array(h).fill(null).map((_, y) => map[y][x])
       );
       this.width = w;
-      this.height = h;
+      this.height = h; this._sizeKnown();
     } else {
       this.maze = Array(32).fill(null).map(() => Array(32).fill(false));
       this.width = 32;
@@ -726,8 +737,7 @@ export class MazeGenerator {
 
     this.maze = Array(w).fill(null).map(() => Array(h).fill(SOLID));
     this.width = w;
-    this.height = h;
-
+    this.height = h; this._sizeKnown();
     for (let i = 0; i < w; i++) {
       this.maze[i][0] = OPEN;
       this.maze[i][h - 1] = OPEN;
@@ -1676,7 +1686,7 @@ export class MazeGenerator {
     const w = grow ? Math.max(32, this._growW) : 32, h = grow ? Math.max(32, this._growH) : 32;
     const N = (w - 2) * (h - 2), s = N / 900, nx = grow ? Math.max(1, Math.round(7 * (w - 2) / 30)) : 7, ny = grow ? Math.max(1, Math.round(7 * (h - 2) / 30)) : 7;
     this.maze = Array(w).fill(null).map((_, x) => Array(h).fill(null).map((_, y) => x > 0 && y > 0 && x < w - 1 && y < h - 1));
-    this.width = w; this.height = h; this._growArea = 1;
+    this.width = w; this.height = h; this._growArea = 1; this._sizeKnown();
     let cells = N;
     const keep = (n: number) => Math.max(Math.round(120 * s), Math.round(N - (N - n * s) * this._erosionIntensity));
     const lo = keep(427), hi = keep(349);
@@ -1775,7 +1785,7 @@ export class MazeGenerator {
     const w = this._growW > 0 ? Math.max(33, odd(this._growW)) : 33;
     const h = this._growH > 0 ? Math.max(33, odd(this._growH)) : 33;
     this.maze = Array(w).fill(null).map(() => Array(h).fill(false));
-    this.width = w; this.height = h; this._growArea = 1;
+    this.width = w; this.height = h; this._growArea = 1; this._sizeKnown();
     const cx = (w - 1) / 2, cy = (h - 1) / 2;
     const clear = (x: number, y: number): boolean => {
       if (!rooms) return false;
@@ -1853,7 +1863,7 @@ export class MazeGenerator {
   private runMagicMaze(): void {
     const w = Math.max(MAGIC_MAZE_MIN_GRID, this._growW > 0 ? this._growW : this._requestedGridCells), h = Math.max(MAGIC_MAZE_MIN_GRID, this._growH > 0 ? this._growH : this._requestedGridCells);
     this.maze = Array(w).fill(null).map(() => Array(h).fill(false));
-    this.width = w; this.height = h; this._growArea = 1;
+    this.width = w; this.height = h; this._growArea = 1; this._sizeKnown();
     const L = latticeIn(0, 0, w, h, magicMazeDefaults(), Math.floor(this.rand() * 2147483647));
     if (L === null) return;
     const cells: number[] = [];
@@ -1868,7 +1878,7 @@ export class MazeGenerator {
     if (pw > pw0 || ph > ph0) rows = growTemplateRows(rows, pw, ph).rows;
     const w = 2 * rows[0].length + 1, h = 2 * rows.length + 1;
     this.maze = Array(w).fill(null).map(() => Array(h).fill(false));
-    this.width = w; this.height = h; this._growArea = 1;
+    this.width = w; this.height = h; this._growArea = 1; this._sizeKnown();
     const group = new Int32Array(w * h).fill(-1);
     for (let py = 0; py < rows.length; py++) for (let px = 0; px < rows[py].length; px++) {
       if (rows[py].charCodeAt(px) !== 64) continue;

@@ -152,7 +152,7 @@ function clearFade(el: HTMLElement): void {
 }
 let _fitRange: Range | null = null;
 const ownPad = new WeakMap<HTMLElement, number>();
-function fitsInFractions(el: HTMLElement): boolean {
+function fitsInFractions(el: HTMLElement, extra = 0): boolean {
   if (_fitRange === null) {
     if (typeof document === 'undefined' || typeof document.createRange !== 'function') return false;
     _fitRange = document.createRange();
@@ -165,21 +165,72 @@ function fitsInFractions(el: HTMLElement): boolean {
   const cs = getComputedStyle(el);
   const pad = el.hasAttribute('data-kfade') && indentsAll() ? (ownPad.get(el) ?? 0) : parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   const inner = r.width - (pad + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)) * k;
-  return words <= inner + 0.5 * k;
+  return words + extra * k <= inner + 0.5 * k;
+}
+const TIGHT_EM = 0.045;
+const TIGHT_SPARE = 1.5;
+const tights = new WeakMap<HTMLElement, number>();
+const tightWords = new WeakMap<HTMLElement, string>();
+function letterCount(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 0xDC00 || c > 0xDFFF) n++; }
+  return n;
+}
+function untighten(el: HTMLElement): void {
+  if (!tights.has(el)) return;
+  tights.delete(el); tightWords.delete(el);
+  el.style.removeProperty('letter-spacing');
+}
+function tighten(el: HTMLElement, over: number): boolean {
+  const words = el.textContent || '';
+  const n = letterCount(words);
+  const each = (over + TIGHT_SPARE) / Math.max(1, n);
+  if (n < 2 || each > TIGHT_EM * (parseFloat(getComputedStyle(el).fontSize) || 12)) { untighten(el); return false; }
+  const was = tights.get(el);
+  tights.set(el, each); tightWords.set(el, words);
+  if (was === undefined || Math.abs(was - each) > 0.02) { el.style.setProperty('letter-spacing', `${(-each).toFixed(3)}px`); schedule(el); }
+  return true;
+}
+function heldTight(el: HTMLElement, over: number): number {
+  const each = tights.get(el) ?? 0;
+  const words = el.textContent || '';
+  if (tightWords.get(el) !== words) { untighten(el); schedule(el); return -1; }
+  const loose = each * letterCount(words);
+  if (over <= 1) {
+    if (!fitsInFractions(el, loose)) return -1;
+    untighten(el);
+    return 0;
+  }
+  if (tighten(el, over + loose)) { restWhole(el); return -1; }
+  return over + loose;
+}
+function restWhole(el: HTMLElement): void {
+  if (el.hasAttribute('data-kfade')) { el.removeAttribute('data-kfade'); el.style.removeProperty('--kf-l'); el.style.removeProperty('--kf-r'); }
+  if (indents.get(el)) setIndent(el, 0);
+  if (el.scrollLeft !== 0) el.scrollLeft = 0;
+}
+const REST = 'data-kfade-rest';
+const showing = new WeakSet<HTMLElement>();
+function restOf(el: HTMLElement, over: number): number { const v = el.getAttribute(REST); return v === null ? 0 : Math.max(0, Math.min(over, parseFloat(v) || 0)); }
+function showRested(el: HTMLElement): void {
+  if (showing.has(el)) return;
+  showing.add(el);
+  const over = overOf(el), x = posOf(el);
+  if (x < 0.5 || x > restOf(el, over) + 0.5) { glide(el, over, READ_PX_S, x > 0 ? 0 : HOVER_WAIT_MS); return; }
+  glide(el, 0, BACK_PX_S, glides.has(el) ? 0 : HOVER_WAIT_MS, () => { if (showing.has(el)) glide(el, overOf(el), READ_PX_S, HOVER_WAIT_MS); });
 }
 function paint(el: HTMLElement, over: number): void {
   if (typingIn(el)) { clearFade(el); return; }
-  if (over <= 1 || (over <= 3 && !isTextBox(el) && fitsInFractions(el))) {
-    if (el.hasAttribute('data-kfade')) { el.removeAttribute('data-kfade'); el.style.removeProperty('--kf-l'); el.style.removeProperty('--kf-r'); }
-    if (indents.get(el)) setIndent(el, 0);
-    if (el.scrollLeft !== 0) el.scrollLeft = 0;
-    return;
-  }
+  if (tights.has(el)) { const cut = heldTight(el, over); if (cut < 0) return; over = cut; }
+  if (over <= 1 || (over <= 3 && !isTextBox(el) && fitsInFractions(el))) { restWhole(el); return; }
+  if (SMALL_FIX.R1203 !== 0 && !isTextBox(el) && tighten(el, over)) { restWhole(el); return; }
   if (!el.hasAttribute('data-kfade')) {
     if (!isTextBox(el) && indentsAll()) { const cs = getComputedStyle(el); ownPad.set(el, parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)); }
     el.setAttribute('data-kfade', '');
   }
   if (!glides.has(el) && (indents.get(el) ?? 0) > over + 0.5) setIndent(el, over);
+  const rest = restOf(el, over);
+  if (rest > 0 && !glides.has(el) && !showing.has(el) && Math.abs(posOf(el) - rest) > 0.5) setPos(el, rest);
   setEnds(el, fadeLen(el), over, posOf(el));
 }
 function setEnds(el: HTMLElement, f: number, over: number, x: number): void {
@@ -233,7 +284,7 @@ function stop(el: HTMLElement): void {
   glides.delete(el);
 }
 
-function glide(el: HTMLElement, to: number, speed: number, delay: number): void {
+function glide(el: HTMLElement, to: number, speed: number, delay: number, then?: () => void): void {
   stop(el);
   foldScroll(el);
   const over = overOf(el);
@@ -253,7 +304,7 @@ function glide(el: HTMLElement, to: number, speed: number, delay: number): void 
     setPos(el, x);
     if (t < 1 && glides.get(el) === g) { setEnds(el, f, over, x); g.raf = requestAnimationFrame(step); return; }
     paint(el, overOf(el));
-    if (glides.get(el) === g) glides.delete(el);
+    if (glides.get(el) === g) { glides.delete(el); then?.(); }
   };
   const begin = () => { g.raf = requestAnimationFrame(step); };
   if (delay > 0) g.wait = window.setTimeout(begin, delay); else begin();
@@ -309,6 +360,7 @@ export function installTextFade(): () => void {
     const el = fadeUnder(e.target as Element | null);
     if (!el || !el.hasAttribute('data-kfade')) return;
     if (typingIn(el)) return;
+    if (el.hasAttribute(REST)) { showRested(el); return; }
     const g = glides.get(el);
     if (g && g.to > 0) return;
     glide(el, overOf(el), READ_PX_S, posOf(el) > 0 ? 0 : HOVER_WAIT_MS);
@@ -319,6 +371,7 @@ export function installTextFade(): () => void {
     const to = e.relatedTarget as Node | null;
     if (to && (el.closest(ROW_HOST) ?? el).contains(to)) return;
     if (typingIn(el)) { typingHome.delete(el); return; }
+    if (el.hasAttribute(REST)) { showing.delete(el); glide(el, restOf(el, overOf(el)), BACK_PX_S, 0); return; }
     if (posOf(el) > 0 || glides.has(el)) glide(el, 0, BACK_PX_S, 0);
   };
   const focusIn = (e: FocusEvent) => {

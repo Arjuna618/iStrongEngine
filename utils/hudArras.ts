@@ -186,6 +186,42 @@ export function hudUpNameFit(w: number, keyW: number, out: number[]): void {
   else if (x + w > r) x = r - w;
   out[0] = l; out[1] = r; out[2] = x; out[3] = over;
 }
+export function hudUpNameRests(names: readonly string[], roomOf: (i: number) => number, widthOf: (s: string) => number, line: number, fade: number, out: number[]): void {
+  const n = names.length, at: number[] = [], cut: number[] = [], done: number[] = [];
+  for (let i = 0; i < n; i++) { out[i] = 0; at.push(0); done.push(-1); cut.push(widthOf(names[i]) + line - roomOf(i)); }
+  const restOf = (i: number): number => (at[i] === 0 ? 0 : Math.max(0, Math.min(cut[i], widthOf(names[i].slice(0, at[i])) - HUD_UP_REST_LEAD * fade)));
+  const same = (a: string, b: string): number => { let c = 0; while (c < a.length && c < b.length && a[c] === b[c]) c++; return c; };
+  const shows = (i: number, c: number): boolean => {
+    const r = restOf(i);
+    return widthOf(names[i].slice(0, c + 3)) + line - r <= roomOf(i) - (r < cut[i] - 0.5 ? fade / 2 : 0);
+  };
+  const alike = (i: number, j: number): boolean => {
+    if (at[i] !== at[j] || names[i] === names[j]) return false;
+    const c = same(names[i], names[j]);
+    return c > at[i] && !(shows(i, c) && shows(j, c));
+  };
+  for (let round = 0, moved = true; moved && round < 12; round++) {
+    moved = false;
+    for (let i = 0; i < n; i++) {
+      if (cut[i] <= 0 || done[i] === round) continue;
+      const group = [i];
+      done[i] = round;
+      for (let g = 0; g < group.length; g++) for (let j = 0; j < n; j++) if (cut[j] > 0 && done[j] !== round && alike(group[g], j)) { done[j] = round; group.push(j); }
+      if (group.length < 2) continue;
+      const a = names[i], s = at[i];
+      let c = a.length;
+      for (let g = 1; g < group.length; g++) c = Math.min(c, same(a, names[group[g]]));
+      let p = a.lastIndexOf(' ', c - 1) + 1;
+      if (p <= s) p = a.lastIndexOf('-', c - 1) + 1;
+      if (p <= s) p = c;
+      if (p <= s) continue;
+      for (let g = 0; g < group.length; g++) at[group[g]] = p;
+      moved = true;
+    }
+  }
+  for (let i = 0; i < n; i++) if (cut[i] > 0) out[i] = restOf(i);
+}
+const HUD_UP_REST_LEAD = 0.7;
 export const HUD_DU_TEXT = "Don't Upgrade";
 export const HUD_DU_W = 100;
 export const HUD_DU_H = 20;

@@ -1,4 +1,4 @@
-import { PLAY_MODE_ENTRIES, isSandboxEntry, cardMapKeyOf, type PlayModeEntry } from '../../game/gameModeRegistry';
+import { PLAY_MODE_ENTRIES, hiddenEntries, isSandboxEntry, cardMapKeyOf, type PlayModeEntry } from '../../game/gameModeRegistry';
 import { buildPresetWorld } from '../../game/mapEvents/presets/index';
 import { createDefaultMapConfig } from '../../types';
 import type { GameModeFile, LibraryItem, MapConfig } from '../../types';
@@ -14,6 +14,7 @@ export function modeCardEntries(): readonly PlayModeEntry[] {
     const k = cardMapKeyOf(e.key);
     if ((e.preset || e.world) && !isSandboxEntry(e) && !have.has(k)) { have.add(k); out.push(e); }
   }
+  out.push(...hiddenEntries());
   return out;
 }
 

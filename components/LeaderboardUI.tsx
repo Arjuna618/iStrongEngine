@@ -91,6 +91,7 @@ interface LeaderboardEntry {
   tankSize: number;
   bodyLayers?: BodyLayer[];
   isHealer?: boolean;
+  bodyOpacity?: number;
   tankShapeDepth?: number;
   tankShapeCurved?: boolean;
   teamColorOverride: boolean;
@@ -292,19 +293,20 @@ interface LbIconProps {
   themeV?: number;
   bodyLayers?: BodyLayer[];
   isHealer?: boolean;
+  bodyOpacity?: number;
   teamColorOverride?: boolean;
   layerTeamColor?: string;
 }
 
 const TankPreviewMini: React.FC<LbIconProps & { left: number; top: number }> = (props) => {
-  const { tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, left, top, iconSize, isDark, themeV, bodyLayers, isHealer, teamColorOverride, layerTeamColor } = props;
+  const { tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, left, top, iconSize, isDark, themeV, bodyLayers, isHealer, bodyOpacity, teamColorOverride, layerTeamColor } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const solidKey = ctSolidKey(bodyLayers);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas) paintLbIcon(canvas, props);
-  }, [tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, themeV, bodyLayers, isHealer, teamColorOverride, layerTeamColor, solidKey]);
+  }, [tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, themeV, bodyLayers, isHealer, bodyOpacity, teamColorOverride, layerTeamColor, solidKey]);
 
   return (
     <canvas
@@ -321,7 +323,7 @@ const TankPreviewMini: React.FC<LbIconProps & { left: number; top: number }> = (
 };
 
 export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
-  const { tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, bodyLayers, isHealer, teamColorOverride, layerTeamColor } = p;
+  const { tankColor, tankSides, tankShapeDepth, tankShapeCurved, turrets, tankSize, previewSize, iconSize, isDark, bodyLayers, isHealer, bodyOpacity, teamColorOverride, layerTeamColor } = p;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -329,8 +331,9 @@ export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
 
     const rawDpr = getEffectiveDPR();
     const total = Math.max(2, Math.min(rawDpr, 2));
-    canvas.width = Math.round(previewSize * total);
-    canvas.height = Math.round(previewSize * total);
+    const _side = Math.max(SMALL_FIX.C156 !== 0 ? 1 : 0, Math.round(previewSize * total));
+    canvas.width = _side;
+    canvas.height = _side;
     canvas.style.width = `${previewSize}px`;
     canvas.style.height = `${previewSize}px`;
     ctx.scale(total, total);
@@ -342,7 +345,7 @@ export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
 
     const availableSize = iconSize;
 
-    const cc = computeCircumcircle(turrets, tankSizePx, tankSides, bodyLayers);
+    const cc = computeCircumcircle(turrets, tankSizePx, tankSides, bodyLayers, bodyOpacity);
 
     const scale = availableSize / (cc.radius * 2);
 
@@ -418,7 +421,10 @@ export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
         ctx.restore();
       } else if (!isAuto && t.look !== undefined) {
         const _ll = lookList(t.look);
-        drawOtherList(ctx, _ll, 0, 0, lookUnit(t.look, lookHost > 0 ? lookHost : effSizePx) * 2, 0, _ll.rest, screenStroke, lookFill, lookLine);
+        const _la = SMALL_FIX.R1267 !== 0 ? partOpacityOf(t.look.alpha) : 1;
+        const _lc = _la < 1 ? _lbScratch.begin(ctx) : ctx;
+        drawOtherList(_lc, _ll, 0, 0, lookUnit(t.look, lookHost > 0 ? lookHost : effSizePx) * 2, 0, _ll.rest, screenStroke, lookFill, lookLine);
+        if (_la < 1) _lbScratch.paste(ctx, _lc, _la);
       } else if (!isAuto) {
         const widthCorr = sideCorr;
         const lengthCorr = sideCorr < 1 ? Math.pow(sideCorr, 0.25) : 1.0;
@@ -586,6 +592,8 @@ export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
       }
     }
 
+    const _bop = SMALL_FIX.R1267 !== 0 ? partOpacityOf(bodyOpacity) : 1;
+    const drawMainBody = (ctx: CanvasRenderingContext2D) => {
     const drawBody = () => {
       const half = tankSizePx / 2;
       const rawSides = tankSides;
@@ -621,6 +629,9 @@ export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
     if (isHealer) {
       _lbDrawHealerCross(ctx, tankSizePx, screenStroke);
     }
+    };
+    if (_bop < 1) { const sc = _lbScratch.begin(ctx); drawMainBody(sc); _lbScratch.paste(ctx, sc, _bop); }
+    else drawMainBody(ctx);
 
     if (sortedT) {
       for (let i = 0; i < sortedT.length; i++) {
@@ -666,7 +677,7 @@ export function paintLbIcon(canvas: HTMLCanvasElement, p: LbIconProps): void {
 
 const LeaderboardRow = React.memo(function LeaderboardRow({
   row, s, isDark, themeV, leaving, tankColor, barColor, tankSides, tankShapeDepth, tankShapeCurved, turrets,
-  tankSize, bodyLayers, isHealer, teamColorOverride, layerTeamColor,
+  tankSize, bodyLayers, isHealer, bodyOpacity, teamColorOverride, layerTeamColor,
 }: {
   row: LbRowView;
   s: number;
@@ -682,6 +693,7 @@ const LeaderboardRow = React.memo(function LeaderboardRow({
   tankSize: number;
   bodyLayers?: BodyLayer[];
   isHealer?: boolean;
+  bodyOpacity?: number;
   teamColorOverride: boolean;
   layerTeamColor?: string;
 }) {
@@ -712,6 +724,7 @@ const LeaderboardRow = React.memo(function LeaderboardRow({
         themeV={themeV}
         bodyLayers={bodyLayers}
         isHealer={isHealer}
+        bodyOpacity={bodyOpacity}
         teamColorOverride={teamColorOverride}
         layerTeamColor={layerTeamColor}
       />
@@ -792,7 +805,7 @@ function _lbIconPic(r: LbRowView, s: number): HcKept {
     const solid = ctSolidKey(e.bodyLayers);
     if (p === null || p.tankColor !== e.tankColor || p.tankSides !== e.tankSides || p.tankShapeDepth !== e.tankShapeDepth
         || p.tankShapeCurved !== e.tankShapeCurved || p.turrets !== e.turrets || p.tankSize !== e.tankSize || p.bodyLayers !== e.bodyLayers
-        || p.isHealer !== e.isHealer || p.teamColorOverride !== e.teamColorOverride || p.layerTeamColor !== e.layerTeamColor
+        || p.isHealer !== e.isHealer || p.bodyOpacity !== e.bodyOpacity || p.teamColorOverride !== e.teamColorOverride || p.layerTeamColor !== e.layerTeamColor
         || solid !== r.cvIconSolid) stale = true;
     r.cvIconE = e; r.cvIconSolid = solid;
   }
@@ -802,7 +815,7 @@ function _lbIconPic(r: LbRowView, s: number): HcKept {
     paintLbIcon(_lbIconScratch, {
       tankColor: e.tankColor, tankSides: e.tankSides, tankShapeDepth: e.tankShapeDepth, tankShapeCurved: e.tankShapeCurved,
       turrets: e.turrets, tankSize: e.tankSize, previewSize: box, iconSize: LB_ICON_SIZE * s, isDark: hc.dark, themeV: hc.themeV,
-      bodyLayers: e.bodyLayers, isHealer: e.isHealer, teamColorOverride: e.teamColorOverride, layerTeamColor: e.layerTeamColor,
+      bodyLayers: e.bodyLayers, isHealer: e.isHealer, bodyOpacity: e.bodyOpacity, teamColorOverride: e.teamColorOverride, layerTeamColor: e.layerTeamColor,
     });
     const D = box * hc.dpr;
     const c = pic.begin(D, D);
@@ -1055,6 +1068,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
       tankSize: logic.state.tankSize,
       bodyLayers: logic.state.bodyLayers.length > 0 ? logic.state.bodyLayers : undefined,
       isHealer: logic.state.isHealer,
+      bodyOpacity: logic.state.tankOpacity,
       teamColorOverride: _pIcon >= 0 || _pLiveFill !== '',
       layerTeamColor: !(_pIcon >= 0 || _pLiveFill !== '') && anyForcedTeamLayer(logic.state.bodyLayers) ? lbLayerTeam(logic.playerLayerTeamIndex(), _teamPalette) : undefined,
     });
@@ -1092,6 +1106,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
         tankSize: originalTankSize,
         bodyLayers: enemy.bodyLayers.length > 0 ? enemy.bodyLayers : undefined,
         isHealer: enemy.isHealer,
+        bodyOpacity: enemy.bodyOpacity,
         teamColorOverride: _eIcon >= 0 || _eLiveFill !== '',
         layerTeamColor: !(_eIcon >= 0 || _eLiveFill !== '') && anyForcedTeamLayer(enemy.bodyLayers) ? lbLayerTeam(logic.enemyLayerTeamIndex(enemy), _teamPalette) : undefined,
       });
@@ -1210,6 +1225,7 @@ export const LeaderboardUI: React.FC<Props> = ({ logic }) => {
           tankSize={r.entry.tankSize}
           bodyLayers={r.entry.bodyLayers}
           isHealer={r.entry.isHealer}
+          bodyOpacity={r.entry.bodyOpacity}
           teamColorOverride={r.entry.teamColorOverride}
           layerTeamColor={r.entry.layerTeamColor}
         />

@@ -118,6 +118,13 @@ export function glide(el: HTMLElement, prop: Prop, to: string | number, ms: numb
   return a;
 }
 
+export function cutWhile(el: HTMLElement, h: boolean, w = false): void {
+  if (SMALL_FIX.R1263 === 0) { el.style.overflow = 'hidden'; return; }
+  el.style.overflow = w ? 'clip' : h ? 'visible clip' : 'hidden';
+  if (w) el.style.setProperty('overflow-clip-margin', '0.2em');
+}
+export function cutDone(el: HTMLElement): void { el.style.overflow = ''; if (SMALL_FIX.R1263 !== 0) el.style.removeProperty('overflow-clip-margin'); }
+
 export type LeaveKind = 'pop' | 'fade' | 'tip' | 'menu' | 'toast';
 const LEAVE_TO: Record<LeaveKind, Keyframe> = {
   pop: { opacity: 0, transform: 'translateY(6px) scale(0.98)' },
@@ -288,9 +295,9 @@ export function arriveAfterWait(box: HTMLElement, skel: HTMLElement | null, h0: 
   } else skelGone();
   const h1 = box.offsetHeight;
   if (h0 > 0 && Math.abs(h1 - h0) >= 2) {
-    box.style.overflow = 'hidden';
+    cutWhile(box, true);
     const g = box.animate([{ height: `${h0}px` }, { height: `${h1}px` }], { duration: ARRIVE_GLIDE_MS, delay: t, easing: EASE, fill: 'backwards' });
-    g.onfinish = g.oncancel = () => { box.style.overflow = ''; };
+    g.onfinish = g.oncancel = () => { cutDone(box); };
     anims.push(g);
     t += ARRIVE_GLIDE_MS;
   }

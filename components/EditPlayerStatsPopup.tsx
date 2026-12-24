@@ -407,7 +407,7 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
 
   const currentTankConfig = useMemo(() => {
     if (editTankLibraryId) {
-      const libItem = logic.state.tankLibrary.find(l => l.id === editTankLibraryId);
+      const libItem = logic.libraryItemOfId(editTankLibraryId);
       if (libItem) return libItem.fileData.data as TankConfig;
     }
     if (selectedEntityId === logic.state.playerId) {
@@ -416,7 +416,7 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
     const enemy = logic.state.enemyTanks.find(e => e.id === selectedEntityId);
     if (!enemy) return null;
     if (enemy.currentTankName) {
-      const libItem = tankLibByFileName.get(enemy.currentTankName);
+      const libItem = (SMALL_FIX.G1468 !== 0 ? logic.libraryItemOfKey(enemy.currentTankName) : null) ?? tankLibByFileName.get(enemy.currentTankName);
       if (libItem) return libItem.fileData.data as TankConfig;
     }
     const config = logic.state.enemyConfigs.find(c => c.id === enemy.configId);
@@ -458,7 +458,7 @@ export const EditPlayerStatsPopup: React.FC<Props> = ({ logic, onClose: onCloseN
 
   const isPlayerSelected = selectedEntityId === logic.state.playerId;
   const tankName = editTankLibraryId
-    ? (logic.state.tankLibrary.find(l => l.id === editTankLibraryId)?.name || 'Selected')
+    ? (logic.libraryItemOfId(editTankLibraryId)?.name || 'Selected')
     : isPlayerSelected ? (logic.playerTankDisplayName() ?? logic.resolveTankDisplayName(null)) : (selectedEntity?.tankType ?? 'Tank');
 
   const noteOpen = !!(editTankLibraryId && preview?.changesTank);

@@ -246,6 +246,11 @@ export class MagicMover {
   }
 
   isSliding(k: number): boolean { return this.st[k] === 1; }
+  slidesNear(x: number, y: number, r: number): boolean {
+    if (this.sliding === 0) return false;
+    for (let k = 0; k < this.n; k++) if (this.st[k] === 1) { const dx = (this.fx[k] + this.tx[k]) / 2 - x, dy = (this.fy[k] + this.ty[k]) / 2 - y; if (dx * dx + dy * dy < r * r) return true; }
+    return false;
+  }
   wallOf(k: number): WallEntity { return this.ms.walls[this.wi[k]]; }
   mine(k: number): boolean { return this.st[k] !== 2; }
   spotX(k: number): number { return this._cx(this.at[k]); }

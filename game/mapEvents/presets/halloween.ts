@@ -1,7 +1,7 @@
 import type { EntityType, Id, MapEventsDoc, PlacedEntity, Ref, Row, Rule, ZoneLike } from '../doc';
 import { EVENTS_DOC_VERSION } from '../doc';
 import { MAP_TANK_HEAD } from '../thingWord';
-import { buildOverlayEvents } from './overlays';
+import { buildOverlayEvents, OUTBREAK_TALK } from './overlays';
 import { ASYLUM_GRID, ASYLUM_WALLS, ASYLUM_DOORS, ASYLUM_BUTTONS, ASYLUM_GENERATORS, ASYLUM_WORMHOLES, ASYLUM_FLOOR, ASYLUM_WEST_WING, ASYLUM_EAST_WING, ASYLUM_SPLIT, ASYLUM_PATCH, ASYLUM_NESTS, ASYLUM_DOOR_GREEN, ASYLUM_LOOT } from './asylum.generated';
 import { BUTTON_TANK, LOCKED_BUTTON_TANK } from './halloweenTanks.generated';
 import { DEFAULT_SHAPE_SPAWN_CONFIG, SHAPE_SPAWN_CONFIG_OF_BEFORE, MAZE_TYPE_CUSTOM } from '../../../types';
@@ -304,7 +304,10 @@ export function buildHalloweenWorld(): HalloweenWorld {
       [row('bot.interest', { who: SUB, do: 'destroy', thing: { w: 'other' }, until: 'never', giveUp: 120 })]),
   );
   const notMapThing = (): Row => row('not', { list: [row('body.is', { who: SUB, is: { types: [ref(westGen.type), ref(eastGen.type), ref(buttonType)] } })] });
+  const itRises = (at: Id): Row[] => [{ is: { tags: [ref(cursedTag)] } }, { is: { types: [ref(westGen.type), ref(eastGen.type), ref(buttonType)] } }]
+    .map((a, i) => ({ id: at + i * 2, k: 'not', a: { list: [{ id: at + i * 2 + 1, k: 'body.is', a: { who: SUB, ...a } }] } }));
   const obRules = (outbreak.rules ?? []).map(r => {
+    if (r.id === OUTBREAK_TALK.FEAR_RULE || r.id === OUTBREAK_TALK.FEW_RULE) return { ...r, cond: [...(r.cond ?? []), ...itRises(r.id + 50)] };
     if (r.id === 100) return { ...r, cond: [...(r.cond ?? []), notCursed(), notMapThing()] };
     if (r.id === 120) return { ...r, cond: [...(r.cond ?? []), notCursed()] };
     return r;
@@ -327,7 +330,7 @@ export function buildHalloweenWorld(): HalloweenWorld {
     meta: { ...(outbreak.meta ?? {}), shipped: 'halloween' },
     tags: [...(outbreak.tags ?? []), cursedTag, shakenTag, doomedTag],
     statuses: [...(outbreak.statuses ?? []), ...statuses] as MapEventsDoc['statuses'],
-    vars: [westPower, eastPower] as MapEventsDoc['vars'],
+    vars: [westPower, eastPower, ...(outbreak.vars ?? [])] as MapEventsDoc['vars'],
     types: [westGen.type, eastGen.type, buttonType],
     tanks: [buttonTank, lockedTank],
     placed,

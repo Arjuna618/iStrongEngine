@@ -159,7 +159,7 @@ export const ArrasDeathScreen: React.FC<Props> = ({ logic, onRespawn, onExit, on
   const deadTank = useMemo(() => (kept !== null ? kept.tank : logic.getTankExportData()),
     [logic, SMALL_FIX.R1098 !== 0 ? 0 : s.currentTankFileName, SMALL_FIX.R1098 !== 0 ? 0 : s.playerDead]);
   const circ = useMemo(() => {
-    const c = computeCircumcircle(deadTank.turrets, 2, deadTank.tankSides, deadTank.bodyLayers);
+    const c = computeCircumcircle(deadTank.turrets, 2, deadTank.tankSides, deadTank.bodyLayers, deadTank.tankOpacity);
     const axis = Math.max(1e-3, c.radius * 2);
     return { axis, mx: c.centerX, my: c.centerY };
   }, [deadTank]);

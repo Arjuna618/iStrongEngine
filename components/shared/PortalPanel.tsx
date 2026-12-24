@@ -2,7 +2,7 @@ import React from 'react';
 import type { GameLogic } from '../../game/GameLogic';
 import type { MapConfig, AreaConfig, PlacedPortal } from '../../types';
 import { ToggleItem } from './mapDesignerControls';
-import { PortalLinkRow, PortalTimingRow, PortalLevelRow, PortalKindRows, PortalPhysicsRows, PortalBotOddsRow, PortalBossBlacklistRow, portalLeads } from './PortalSettings';
+import { PortalLinkRow, PortalTimingRow, PortalLevelRow, PortalWhoRow, PortalKindRows, PortalPhysicsRows, PortalBotOddsRow, PortalBossBlacklistRow, portalLeads } from './PortalSettings';
 import { Reveal } from '../kit/Collapse';
 import { SelectRow } from '../kit/kit';
 import { editZones, opUpdatePortal, opPortalAppear, portalAppearOf, portalBuiltCell } from '../../game/MapEditor';
@@ -54,6 +54,7 @@ export const PortalPanel: React.FC<Props> = ({ logic, config, updateConfig, acti
         </Reveal>
         <PortalTimingRow logic={logic} config={config} updateConfig={updateConfig} activeArea={activeArea} isMultiArea={isMultiArea} portalId={id} variant="named" />
         <PortalLevelRow logic={logic} config={config} updateConfig={updateConfig} activeArea={activeArea} isMultiArea={isMultiArea} portalId={id} variant="named" />
+        {SMALL_FIX.R1331 !== 0 && <PortalWhoRow logic={logic} config={config} updateConfig={updateConfig} activeArea={activeArea} isMultiArea={isMultiArea} portalId={id} variant="named" />}
         <Reveal when={portalLeads(config, id, isMultiArea, SMALL_FIX.R826 ? areas : undefined, SMALL_FIX.R826 ? areaId : undefined)}>
           <PortalBotOddsRow logic={logic} config={config} updateConfig={updateConfig} activeArea={activeArea} isMultiArea={isMultiArea} portalId={id} variant="named" />
           <PortalBossBlacklistRow logic={logic} config={config} updateConfig={updateConfig} activeArea={activeArea} isMultiArea={isMultiArea} portalId={id} variant="named" />

@@ -5,6 +5,7 @@ import { ALL_MODES } from './allModesSwitch';
 import { SMALL_FIX } from './smallFixSwitch';
 import { ARRAS_ROCK_VARIATION } from './constants';
 import { MISSING_MODES } from './missingModesSwitch';
+import { EVOLUTION_OVERLAY } from './asgardWords';
 
 export type BaseLayout = 'strips' | 'corner-tile' | 'corner-room' | 'strips-10' | 'corner-tile-10' | 'goal-mouths'
   | `drawn:${string}`;
@@ -35,11 +36,13 @@ export interface MapPool { on: boolean; rows: MapPoolRow[] }
 export interface ModeWorld {
   mode: GameModeType;
   title: string;
+  titleWhole?: boolean;
   short: string;
   about: string;
   goal: string;
   tags: readonly string[];
   gridCells: number;
+  gridCellsY?: number;
   mapScale: number;
   maze?: number;
   rocks?: RockFormationWord;
@@ -158,7 +161,7 @@ export const MODE_WORLDS: Readonly<Record<WorldId, ModeWorld>> = {
   'magic-maze': { mode: 'maze', title: 'Magic Maze', short: 'Free For All in a maze whose walls move', about: 'Free For All in a maze of special walls that slide to new places all the time.', goal: 'Find your way, use the walls and outlast everyone.', tags: ['Solo', 'Maze', 'Magic Maze'], gridCells: 35, mapScale: 7, maze: P.magic, eventOnly: true, bosses: false },
   ...(MISSING_MODES.ON !== 0 ? MISSING_WORLDS() : {}),
   [SANDBOX_WORLD]: { mode: 'sandbox', title: 'Sandbox', short: 'An empty arena to spawn and build in', about: 'An empty arena where you are an operator from the start.', goal: 'Spawn tanks and walls, build, and play around.', tags: ['Sandbox', 'Operator'], gridCells: 30, mapScale: 5, noCard: true, fixedBots: true, bosses: false },
-  'istrong-evolution': { mode: 'maze', title: 'iStrong Evolution', short: 'Start as a Basic and evolve every few levels', about: 'Free For All in a vast maze. Everyone starts as a Basic with one upgrade, then a new tier opens every few levels, each wait a little longer.', goal: 'Level up, evolve tier by tier and outgrow everyone.', tags: ['Solo', 'Maze'], gridCells: 33, mapScale: 10, maze: 26, erosion: 1, istrong: true },
+  'istrong-evolution': { mode: 'maze', title: 'iStrong Evolution', titleWhole: true, short: 'Start as a Basic and evolve every few levels', about: 'Free For All in a vast maze. Everyone starts as a Basic with one upgrade, then a new tier opens every few levels, each wait a little longer.', goal: 'Level up, evolve tier by tier and outgrow everyone.', tags: ['Solo', 'Maze'], gridCells: 80, gridCellsY: 40, mapScale: 20, maze: 26, erosion: 1, istrong: true, ...(SMALL_FIX.R1264V !== 0 ? { overlay: EVOLUTION_OVERLAY } : {}) },
 } as Record<WorldId, ModeWorld>;
 export const WORLD_IDS = Object.keys(MODE_WORLDS) as WorldId[];
 export function isPlaySandbox(gm: { mode: GameModeType; world?: string }): boolean { return gm.mode === 'sandbox' && gm.world === SANDBOX_WORLD; }
@@ -220,7 +223,7 @@ export function writeWorldMap(m: MapConfig, id: WorldId, growth: boolean, teams:
   if (!worldWritesMap(id)) return;
   m.gridCells = w.gridCells;
   m.mapScale = w.mapScale;
-  delete m.gridCellsY;
+  if (w.gridCellsY !== undefined) m.gridCellsY = w.gridCellsY; else delete m.gridCellsY;
   m.enableMaze = w.maze !== undefined;
   if (w.maze !== undefined) m.mazeType = w.maze;
   if (w.erosion !== undefined) m.erosionIntensity = w.erosion;
@@ -284,5 +287,6 @@ export function worldHudName(id: WorldId, growth: boolean, armsRace: boolean, ov
   const own814 = SMALL_FIX.G814 !== 0 && overlay !== undefined && MODE_WORLDS[id].overlay === overlay;
   if (overlay && overlay !== id && !own814) t = `${overlay.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')} ${t}`;
   if (t !== 'FFA' && t.endsWith(' FFA')) t = t.slice(0, -4);
+  if (SMALL_FIX.R1211 !== 0 && MODE_WORLDS[id].titleWhole === true) return t;
   return `${growth ? 'Growth ' : ''}${armsRace ? 'Arms Race ' : ''}${t}`;
 }

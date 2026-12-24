@@ -3,15 +3,19 @@ import { SIDE_WORDS } from './doc';
 import type { MapEventsVM } from './vm';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { WALL_RULES } from '../wallTypes';
+import { BC_TOPICS, type BcTopic } from '../botChat/topics';
+import type { Wish } from '../botChat/read/types';
 const planOk = (slot: number): boolean => (SMALL_FIX.G910 !== 0 ? slot === -1 : slot < 0);
 
 export type Field =
   | { t: 'num'; def: Num; min?: number; max?: number; unit?: string; label?: string; quiet?: true }
   | { t: 'int'; def: number; min: number; max: number; label?: string }
   | { t: 'bool'; def: boolean; label?: string }
-  | { t: 'enum'; of: readonly string[]; shown?: readonly string[]; def: string; label?: string }
+  | { t: 'enum'; of: readonly string[]; shown?: readonly string[]; def: string; label?: string;
+      strict?: true;
+      groups?: readonly { label: string; of: readonly string[] }[]; tips?: readonly string[] }
   | { t: 'text'; def: string; tokens: readonly string[]; max: number; label?: string }
-  | { t: 'target'; def: Target; only?: readonly string[]; label?: string }
+  | { t: 'target'; def: Target; only?: readonly string[]; label?: string; quiet?: true }
   | { t: 'ref'; of: RefOf; optional?: boolean; label?: string; none?: string }
   | { t: 'refs'; of: RefOf; label?: string }
   | { t: 'tank'; label?: string }
@@ -28,7 +32,8 @@ export type Field =
   | { t: 'steps'; label?: string }
   | { t: 'conds'; label?: string }
   | { t: 'rows'; family: string; label?: string }
-  | { t: 'json'; label?: string };
+  | { t: 'json'; label?: string;
+lines?: { n: number; len: number } };
 export type RefOf = 'area' | 'entity' | 'type' | 'form' | 'plan' | 'rule' | 'var' | 'timer' | 'signal' | 'tag' | 'status' | 'seq' | 'behavior' | 'group';
 
 export type Family = 'trigger' | 'cond' | 'step' | 'behavior' | 'effect' | 'order';
@@ -61,7 +66,7 @@ export const NEXT = 0, WAIT = -1, END = -2;
 const TOK_WAVE = ['wave'] as const;
 const TOK_SUBJECT = ['wave', 'seconds', 'tier', 'name', 'tank', 'team', 'TEAM', 'killer', 'area', 'count', 'special'] as const;
 export const TEXT_TOKENS: readonly string[] = TOK_SUBJECT;
-const ANY_SUBJECT_TARGET = ['subject', 'other', 'killer', 'self', 'lastSpawned', 'player', 'allPlayers', 'allTanks', 'leader', 'followers', 'homeMates', 'entity', 'type', 'tag', 'inArea', 'tank', 'team', 'colour', 'pick'] as const;
+const ANY_SUBJECT_TARGET = ['subject', 'other', 'killer', 'self', 'lastSpawned', 'player', 'allPlayers', 'allTanks', 'leader', 'sideLeader', 'mates', 'foes', 'followers', 'homeMates', 'entity', 'type', 'tag', 'inArea', 'tank', 'team', 'colour', 'pick'] as const;
 export const AREA_BEHAVIOR_WORDS = ['spawnPlace', 'spawn', 'kill', 'bounce', 'solid', 'say', 'darkness', 'food', 'door', 'glow'] as const;
 
 const ALL: KindDef[] = [];
@@ -96,6 +101,65 @@ function darkLightFields(): Record<string, Field> {
   };
 }
 
+export const SAY_LINES_MAX = 64, SAY_LINE_MAX = 60;
+export interface SayChoice { word: string; shown: string; tip: string; group: string; about: boolean }
+export const SAY_CASES: Readonly<Record<string, string>> = {
+  'flag.took#me': 'It Carries It Itself', 'flag.took#mate': 'A Mate Carries It',
+  'asgard#in': 'It Just Came In', 'asgard#wave': 'A Wave Comes', 'asgard#clear': 'A Wave Is Beaten',
+  'hunted#me': 'It Is Hunted Itself', 'hunted#other': 'Somebody Else Is Hunted',
+};
+const SAY_GROUPS: readonly [string, string][] = [['any', 'All Of Them'], ['lines', 'Your Own Words'], ['match', 'What Happens In A Match'], ['own', 'What Happens To The Bot'], ['friend', 'As A Friend Of The Player'], ['you', 'Talking With The Player']];
+function topicTip(tp: BcTopic): string {
+  let t = tp.when.replace(/ \{\w+\}[^.]*\.$/, '');
+  for (const c of tp.cases ?? []) t = t.replace(` (${c})`, '');
+  return t;
+}
+const topicChoice = (tp: BcTopic, c = ''): SayChoice => ({
+  word: c ? `${tp.id}#${c}` : tp.id, shown: c ? `${tp.title}: ${SAY_CASES[`${tp.id}#${c}`] ?? c}` : tp.title, tip: topicTip(tp), group: tp.group,
+  about: !!tp.facts && (tp.facts.includes('name') || tp.facts.includes('tank')),
+});
+export const SAY_CHOICES: readonly SayChoice[] = [
+  { word: 'lines', shown: 'My Own Lines', tip: 'One of the lines you write below, by chance. None comes a second time until all of them were said.', group: 'lines', about: false },
+  ...BC_TOPICS.flatMap(tp => (tp.group === 'match' && tp.cases ? tp.cases.map(c => topicChoice(tp, c)) : [topicChoice(tp)])),
+];
+const SAY_AT = new Map(SAY_CHOICES.map(c => [c.word, c]));
+function sayField(list: readonly SayChoice[], def: string, label: string): Field {
+  return { t: 'enum', of: list.map(c => c.word), shown: list.map(c => c.shown), tips: list.map(c => c.tip), def, label, strict: true,
+    groups: SAY_GROUPS.map(([g, name]) => ({ label: name, of: list.filter(c => c.group === g).map(c => c.word) })).filter(g => g.of.length > 0) };
+}
+export function botsSayHides(a: Record<string, unknown>, k: string): boolean {
+  const c = SAY_AT.get(typeof a.what === 'string' ? a.what : 'lines');
+  if (k === 'lines') return c?.word !== 'lines';
+  return k === 'about' && c?.about !== true;
+}
+const WISH_CHOICES: readonly [Wish | 'any', string, string][] = [
+  ['any', 'Anything', 'Any line the player writes, also one no bot understands.'],
+  ['peace', 'Wants Peace', 'The player wants no fight, like "peace?" or "do not shoot me".'],
+  ['team', 'Wants To Play Together', 'The player asks a bot to play along, like "team?" or "follow me".'],
+  ['provoke', 'Provokes It', 'The player threatens a bot or makes fun of it.'],
+  ['leave', 'Sends It Away', 'The bot shall go away or stop following the player.'],
+  ['keepup', 'Wants To Follow It', 'The player follows the bot, or asks to.'],
+  ['help', 'Calls For Help', 'The player calls for help.'],
+  ['attack', 'Wants Somebody Attacked', 'The bot shall attack another tank.'],
+  ['come', 'Says Come', 'The bot shall come to the player.'],
+  ['wait', 'Says Wait', 'The bot shall wait.'],
+  ['stop', 'Says Stop', 'The bot shall stop what it does.'],
+  ['move', 'Says Out Of My Way', 'The bot shall make room.'],
+  ['hello', 'Says Hello', 'The player greets.'],
+  ['bye', 'Says Goodbye', 'The player says goodbye.'],
+  ['thanks', 'Says Thanks', 'The player thanks the bot.'],
+  ['sorry', 'Says Sorry', 'The player says sorry.'],
+  ['laugh', 'Laughs', 'The player laughs.'],
+  ['praise', 'Praises It', 'The player praises the bot, or says good game.'],
+  ['howareyou', 'Asks How It Is', 'The player asks how the bot is.'],
+  ['doing', 'Asks What It Does', 'The player asks what the bot is doing.'],
+  ['why', 'Asks Why', 'The player asks why the bot attacks.'],
+  ['areyoubot', 'Asks If It Is A Bot', 'The player asks whether it is a bot.'],
+  ['yes', 'Says Yes', 'The player says yes, like an answer to a question of your own.'],
+  ['no', 'Says No', 'The player says no, like an answer to a question of your own.'],
+];
+export const WISH_WORDS: readonly string[] = WISH_CHOICES.map(w => w[0]);
+
 k({ kind: 'match.started', family: 'trigger', v: 1, group: 'Time', label: 'The Match Starts', tip: 'Fires once, when the match begins.', sentence: 'the match starts', fields: {}, proof: 'T01' });
 k({ kind: 'time.at', family: 'trigger', v: 1, group: 'Time', armed: 'clock', label: 'At A Time', tip: 'Fires once, this many seconds into the match.', sentence: '{at} seconds into the match', fields: { at: { t: 'num', def: 60, min: 0, unit: 's', label: 'Seconds' } }, proof: 'T02' });
 k({ kind: 'time.every', family: 'trigger', v: 1, group: 'Time', armed: 'clock', label: 'Every So Often', tip: 'Fires again and again. A random range is rolled anew each time.', sentence: 'every {every} seconds', fields: { every: { t: 'num', def: 30, min: 0.05, unit: 's', label: 'Every' }, first: { t: 'num', def: 30, min: 0, unit: 's', label: 'First After' }, times: { t: 'int', def: 0, min: 0, max: 1000000, label: 'How Many Times, 0 Is For Ever' } }, proof: 'T03' });
@@ -129,6 +193,25 @@ k({ kind: 'bot.sees', family: 'trigger', v: 1, group: 'Bots', label: 'A Bot Sees
   again: { t: 'num', def: 30, min: 1, max: 3600, unit: 's', label: 'Asks Again After' },
 }, match: (vm, ip, s) => vm.sigC[s] === ip, proof: 'T21' });
 k({ kind: 'bot.joined', family: 'trigger', v: 1, group: 'Bots', label: 'A Bot Joins The Match', tip: 'Fires each time a bot of the mode joins the match or comes back after a death, and once for each bot already there when the match starts. The bot is It (the Subject). Bodies that Map Events makes fire Something Is Born instead, and a base guard never fires it.', sentence: '{who} joins the match', fields: { who: { t: 'bodytest', label: 'Which Bots' } }, match: (vm, ip, s) => vm.bodyMatch(vm.code[ip + 1], s), proof: 'T23' });
+k({ kind: 'chat.player', family: 'trigger', v: 1, group: 'Bots', label: 'The Player Says Something', tip: 'Fires when the player writes a line in the chat. It can wait for what the player wants, as the bots understand the line, and for words of your own that stand in it; what you set must all hold. The player is It (the Subject), the bot the line was for is What Hit It (the Other). A line it waited for counts as answered: no bot says that it did not understand it. A command (a line that begins with $) never fires it.', sentence: 'the player says something: {wish} {words}', fields: {
+  wish: { t: 'enum', of: WISH_WORDS, shown: WISH_CHOICES.map(w => w[1]), tips: WISH_CHOICES.map(w => w[2]), def: 'any', label: 'What The Player Wants', strict: true },
+  words: { t: 'json', label: 'These Words Are In It', lines: { n: 32, len: 40 } },
+  who: { t: 'bodytest', label: 'Said To' },
+}, match: (vm, ip, s) => vm.sigC[s] === ip, proof: 'T27' });
+k({ kind: 'chat.bot', family: 'trigger', v: 1, group: 'Bots', label: 'A Bot Said Something', tip: 'Fires when a bot has said something of its own accord, by its topic. The bot is It (the Subject), the tank it spoke about is What Hit It (the Other). What a Map Event made it say never fires it.', sentence: '{who} said: {what}', fields: {
+  what: sayField([{ word: 'any', shown: 'Anything', tip: 'Whatever it said.', group: 'any', about: false }, ...BC_TOPICS.map(tp => topicChoice(tp))], 'any', 'Which Topic'),
+  who: { t: 'bodytest', label: 'Which Bots', none: 'a bot' },
+}, match: (vm, ip, s) => (vm.code[ip + 1] === 0 || vm.code[ip + 1] - 1 === vm.sigA[s]) && vm.bodyMatch(vm.code[ip + 2], s), proof: 'T28' });
+k({ kind: 'friend.changed', family: 'trigger', v: 1, group: 'Bots', label: 'A Friend Is Made Or Lost', tip: 'Fires when a bot becomes a friend that walks with the player, because the player asked it to in the chat, and when such a friend leaves: in peace, or angry because it was hurt too much. The bot is It (the Subject), the player is What Hit It (the Other).', sentence: 'a friend of the player: {what}', fields: {
+  what: { t: 'enum', of: ['made', 'peace', 'angry'], shown: ['It Becomes A Friend', 'It Leaves In Peace', 'It Leaves Angry'], tips: ['The player asked it to play together, and it walks with him now.', 'It goes its own way: it was with him for a while, or he sent it away.', 'He hurt it too much.'], def: 'made', label: 'What Happened', strict: true },
+  who: { t: 'bodytest', label: 'Which Bots' },
+}, match: (vm, ip, s) => vm.code[ip + 1] === vm.sigA[s] && vm.bodyMatch(vm.code[ip + 2], s), proof: 'T29' });
+k({ kind: 'carry.changed', family: 'trigger', v: 1, group: 'Bodies', label: 'A Carried Shape Is Taken Or Dropped', tip: 'Fires when a tank takes up a shape that Can Be Carried By Its Killer, like a flag, and when it loses it on the way. The shape is It (the Subject), the tank that carries it is What Hit It (the Other). A shape that is gone for good, like a flag brought home, is not dropped.', sentence: '{which}: {what}', fields: {
+  what: { t: 'enum', of: ['taken', 'dropped'], shown: ['It Is Taken', 'It Is Dropped'], tips: ['A tank carries it from now on.', 'The tank that carried it lost it.'], def: 'taken', label: 'What Happened', strict: true },
+  which: { t: 'bodytest', label: 'Which Shape', none: 'a carried shape' },
+  by: { t: 'bodytest', label: 'Carried By' },
+}, match: (vm, ip, s) => vm.code[ip + 1] === vm.sigA[s] && vm.bodyMatch(vm.code[ip + 2], s) && vm.otherMatch(vm.code[ip + 3], s), proof: 'T30' });
+k({ kind: 'side.changed', family: 'trigger', v: 1, group: 'Bodies', label: 'A Tank Changes Sides', tip: 'Fires when a tank plays for another side from now on: a Map Event moved it there (Change Side), or it comes back on the side of the one that destroyed it, as in Tag. The tank is It (the Subject), the one who did it is What Hit It (the Other).', sentence: '{who} changes sides', fields: { who: { t: 'bodytest', label: 'Which Tanks', none: 'a tank' } }, match: (vm, ip, s) => vm.bodyMatch(vm.code[ip + 1], s), proof: 'T31' });
 k({ kind: 'wall.touched', family: 'trigger', v: 1, group: 'Walls', label: 'A Tank Touches A Wall', tip: "Fires when a tank (the player or a bot) starts to touch a wall of these types (none chosen: any wall with a type). The tank is It (the Subject).", sentence: '{who} touches {walls}', fields: { who: { t: 'bodytest', label: 'Which Tanks' }, walls: { t: 'walls', def: [], label: 'These Wall Types' } }, match: (vm, ip, s) => vm.bodyMatch(vm.code[ip + 1], s) && vm.wallMatch(vm.code[ip + 2], s), proof: 'T24' });
 k({ kind: 'entity.touched', family: 'trigger', v: 1, group: 'Bodies', label: 'A Tank Touches A Map Entity', tip: 'Fires when a tank (the player or a bot) starts to touch, with its own body, a Map Entity that has a tank\'s body. The tank is It (the Subject), the Map Entity is What Hit It (the Other). A tank that stays against it fires it once, and again only after it moved away. A round never touches it, nor a tank in Ghost Mode.', sentence: '{who} touches {one} {thing}', fields: { who: { t: 'bodytest', label: 'Which Tanks' }, thing: { t: 'bodytest', label: 'Which Map Entity', none: '' }, one: { t: 'ref', of: 'entity', optional: true, label: 'Only This One', none: 'a Map Entity' } }, match: (vm, ip, s) => vm.bodyMatch(vm.code[ip + 1], s) && vm.touchMatch(vm.code[ip + 2], vm.code[ip + 3], s), proof: 'T26' });
 k({ kind: 'wall.left', family: 'trigger', v: 1, group: 'Walls', label: 'A Tank Leaves A Wall', tip: "Fires when a tank stops touching a wall of these types it was touching (none chosen: any wall with a type). The tank is It (the Subject).", sentence: '{who} leaves {walls}', fields: { who: { t: 'bodytest', label: 'Which Tanks' }, walls: { t: 'walls', def: [], label: 'These Wall Types' } }, match: (vm, ip, s) => vm.bodyMatch(vm.code[ip + 1], s) && vm.wallMatch(vm.code[ip + 2], s), proof: 'T25' });
@@ -159,12 +242,15 @@ for (const [kind, label] of [['level.is', 'The Level Is'], ['score.is', 'The Sco
   k({ kind, family: 'cond', v: 1, door: true, group: 'Later', label, tip: 'Comes in a later version.', sentence: label.toLowerCase(), fields: { args: { t: 'json' } }, proof: 'D1' });
 }
 
+k({ kind: 'friend.is', family: 'cond', v: 1, group: 'Bots', label: 'Is A Friend Of The Player', tip: 'Holds if the first of these is a bot that walks with the player as a friend, because the player asked it to in the chat.', sentence: '{who} is a friend of the player', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' } }, test: (vm, f, ip) => vm.friendIsTest(f, ip), proof: 'C16' });
+k({ kind: 'hurt.lately', family: 'cond', v: 1, group: 'Bodies', label: 'Was Hurt Lately', tip: 'Holds if one of these lost health or shield to a hit in the last seconds.', sentence: '{who} was hurt in the last {seconds} seconds', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, seconds: { t: 'num', def: 1, min: 0.1, max: 7, unit: 's', label: 'In The Last' } }, test: (vm, f, ip) => vm.hurtLatelyTest(f, ip), proof: 'C17' });
+
 k({ kind: 'spawn', family: 'step', v: 1, group: 'Bodies', label: 'Spawn', tip: 'Makes tanks or shapes. Each one picks one of the cards: a card with a bigger share is picked more often. Spread Out above 0 (a spot: a point, the Subject, a Home): they are born that far from it, evenly round it, facing out, and one Thrown Out When Born is thrown that way (the three flags of an Outpost).', sentence: 'Spawn {count} of {what} at {at}', fields: { what: { t: 'cards', label: 'What' }, count: { t: 'num', def: 1, min: 0, max: 2000, label: 'How Many' }, at: { t: 'place', label: 'Where' }, side: { t: 'team', label: 'Side' }, name: { t: 'text', def: '', tokens: TOK_SUBJECT, max: 64, label: 'Name' }, tags: { t: 'refs', of: 'tag', label: 'Tags' }, showName: { t: 'bool', def: false, label: 'Show Name' }, spread: { t: 'num', def: 0, min: 0, max: 5000, unit: 'units', label: 'Spread Out', quiet: true } }, run: (vm, f, ip) => vm.opSpawn(f, ip), proof: 'S01' });
 k({ kind: 'kill', family: 'step', v: 1, group: 'Bodies', label: 'Kill', tip: 'Kills it with the normal death. No one gets credit. A share below 100 % kills that share of them, picked at random.', sentence: 'Kill {who}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, share: { t: 'num', def: 100, min: 0, max: 100, unit: '%', label: 'Share Of Them' } }, run: (vm, f, ip) => vm.opKill(f, ip), proof: 'S02' });
 k({ kind: 'remove', family: 'step', v: 1, group: 'Bodies', label: 'Remove', tip: 'Takes it away at once, with no death and no signal.', sentence: 'Remove {who}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' } }, run: (vm, f, ip) => vm.opRemove(f, ip), proof: 'S03' });
 k({ kind: 'become', family: 'step', v: 1, group: 'Bodies', label: 'Become', tip: 'A new body on the same spot at full health. The old one plays the normal death.', sentence: '{who} Becomes {to}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, form: { t: 'ref', of: 'form', optional: true, label: 'Form' }, tank: { t: 'tank', label: 'Or Tank' }, team: { t: 'team', label: 'Side' }, grace: { t: 'num', def: 0, min: 0, unit: 's', label: 'Cannot Be Hurt For' } }, run: (vm, f, ip) => vm.opBecome(f, ip), proof: 'S04' });
 k({ kind: 'morph', family: 'step', v: 1, group: 'Bodies', label: 'Change Tank', tip: 'It turns into another tank on the spot. It keeps the same share of its health, with no death or birth to see.', sentence: '{who} Changes Tank To {to}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, form: { t: 'ref', of: 'form', optional: true, label: 'Form' }, tank: { t: 'tank', label: 'Or Tank' }, refill: { t: 'enum', of: ['none', 'shield', 'all'], shown: ['Nothing', 'The Shield', 'Health And Shield'], def: 'none', label: 'Fills' } }, run: (vm, f, ip) => vm.opMorph(f, ip), proof: 'S05' });
-k({ kind: 'setTeam', family: 'step', v: 1, group: 'Bodies', label: 'Change Side', tip: 'Moves it to another side. For the player this asks the side rule first and says so if it refuses.', sentence: 'Move {who} to {team}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, team: { t: 'team', label: 'Side' } }, run: (vm, f, ip) => vm.opSetTeam(f, ip), proof: 'S06' });
+k({ kind: 'setTeam', family: 'step', v: 1, group: 'Bodies', label: 'Change Side', tip: 'Moves it to another side. For the player this asks the side rule first and says so if it refuses.', sentence: 'Move {who} to {team}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, team: { t: 'team', label: 'Side' }, follow: { t: 'bool', def: false, label: 'Follows The Player As An Ally' } }, run: (vm, f, ip) => vm.opSetTeam(f, ip), proof: 'S06' });
 k({ kind: 'setName', family: 'step', v: 1, group: 'Bodies', label: 'Set Name', tip: 'Changes the name it shows.', sentence: 'Name {who} {text}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, text: { t: 'text', def: '', tokens: TOK_SUBJECT, max: 64, label: 'Name' } }, run: (vm, f, ip) => vm.opSetName(f, ip), proof: 'S07' });
 k({ kind: 'heal', family: 'step', v: 1, group: 'Bodies', label: 'Heal', tip: 'Gives back health, a number or a share of its full health.', sentence: 'Heal {who} by {amount}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, amount: { t: 'num', def: 100, min: 0, label: 'How Much' }, share: { t: 'bool', def: true, label: 'A Percent Of Full Health' } }, run: (vm, f, ip) => vm.opHeal(f, ip), proof: 'S08' });
 k({ kind: 'damage', family: 'step', v: 1, group: 'Bodies', label: 'Damage', tip: 'Takes health away through the shield, like any hit. No one gets credit.', sentence: 'Hurt {who} by {amount}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, amount: { t: 'num', def: 10, min: 0, label: 'How Much' }, share: { t: 'bool', def: false, label: 'A Percent Of Full Health' } }, run: (vm, f, ip) => vm.opDamage(f, ip), proof: 'S09' });
@@ -177,7 +263,7 @@ k({ kind: 'body.throw', family: 'step', v: 1, group: 'Bodies', label: 'Throw', t
 k({ kind: 'body.grace', family: 'step', v: 1, group: 'Bodies', label: 'Spawn Protection', tip: 'Gives it the protection a trip through a portal gives. The player stays safe for at least 2 seconds whatever is pressed, then until moving or firing. A bot stands still and holds its fire for a moment, safe and left alone.', sentence: 'Protect {who} as after a spawn', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' } }, run: (vm, f, ip) => vm.opGrace(f, ip), proof: 'S66' });
 k({ kind: 'skill.add', family: 'step', v: 2, up: [() => ({})], group: 'Bodies', label: 'Give Skill Points', tip: 'Gives it skill points to spend, on top of the ones it has. A bot spends them by its own build and keeps them when it upgrades its tank. A level up still gives its own.', sentence: 'Give {who} {points} skill points', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, points: { t: 'num', def: 10, min: 0, max: 200, label: 'Skill Points To Give' } }, run: (vm, f, ip) => vm.opSkillAdd(f, ip), proof: 'S67' });
 k({ kind: 'portal.open', family: 'step', v: 2, up: [() => ({})], group: 'Game', label: 'Open Or Close A Portal', tip: "Opens or closes one of this map's portals, by its number as the Map Designer lists them (Portal 1, Portal 2). It stays so until a rule changes it again: its own timing stops. It opens where it stands, with its own pull, trip and throw, and closes with its fade. A new match gives every portal its own timing back.", sentence: '{do} Portal {portal}', fields: { portal: { t: 'int', def: 1, min: 1, max: 16, label: 'Portal' }, do: { t: 'enum', of: ['open', 'close'], shown: ['Open', 'Close'], def: 'open', label: 'Open Or Close' } }, run: (vm, f, ip) => vm.opPortalOpen(f, ip), proof: 'S68' });
-k({ kind: 'body.say', family: 'step', v: 1, group: 'Bodies', label: 'Say From A Tank', tip: 'A speech bubble over it.', sentence: '{who} says {text}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, text: { t: 'text', def: '', tokens: TOK_SUBJECT, max: 160, label: 'Words' } }, run: (vm, f, ip) => vm.opBodySay(f, ip), proof: 'S15' });
+k({ kind: 'body.say', family: 'step', v: 1, group: 'Bodies', label: 'Say From A Tank', tip: 'A speech bubble over it. A text longer than 60 letters is said in parts, one after another.', sentence: '{who} says {text}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, text: { t: 'text', def: '', tokens: TOK_SUBJECT, max: 160, label: 'Words' } }, run: (vm, f, ip) => vm.opBodySay(f, ip), proof: 'S15' });
 k({ kind: 'order', family: 'step', v: 1, group: 'Bodies', label: 'Give A Walking Order', tip: 'Changes how it moves from now on.', sentence: 'Order {who} to {order}', fields: { who: { t: 'target', def: SUB, only: ANY_SUBJECT_TARGET, label: 'Which' }, order: { t: 'rows', family: 'order', label: 'Order' } }, run: (vm, f, ip) => vm.opOrder(f, ip), proof: 'S16' });
 
 k({ kind: 'bot.interest', family: 'step', v: 1, group: 'Bots', label: 'Send A Bot To It', tip: 'Gives a bot an errand, done as it does food: a fight or a flight comes first, then it goes back to it. Go In And Stay: it walks into the area and roams inside until its end. Destroy It: it hunts that body until it dies. Go Through It: it drives into the portal. Forget It: the errand ends. Push It Toward: it stands behind that body on the line to the other side\'s base (or a Custom Area) and shoots it along that line, a rammer pushes it with its body. It gives up after a while in any case, at a time between the two numbers.', sentence: 'Send {who} to {do}', fields: {
@@ -192,6 +278,16 @@ k({ kind: 'bot.interest', family: 'step', v: 1, group: 'Bots', label: 'Send A Bo
   toward: { t: 'enum', of: ['base', 'area'], shown: ['The Other Side\'s Base', 'A Custom Area'], def: 'base', label: 'Toward' },
   giveUpTo: { t: 'num', def: 0, min: 0, max: 3600, unit: 's', label: 'Gives Up By' },
 }, run: (vm, f, ip) => vm.opBotInterest(f, ip), proof: 'S31' });
+k({ kind: 'bots.say', family: 'step', v: 1, group: 'Bots', label: 'A Bot Says Something', tip: 'Bots write in the chat, each in a speech bubble over its tank. The tanks of Who Speaks are asked one after another, in a random order, until enough of them speak. A tank speaks only while the player sees it and when it said nothing a moment ago, and of a whole side only the bots that play, never its Dominators or guards. The player never speaks by it. While Bots Chat is off in the settings nobody does.', sentence: 'a bot says: {what} ({who})', fields: {
+  who: { t: 'target', def: { w: 'mates' }, only: ANY_SUBJECT_TARGET.filter(w => w !== 'player' && w !== 'allPlayers'), label: 'Who Speaks' },
+  what: sayField(SAY_CHOICES, 'lines', 'What It Says'),
+  lines: { t: 'json', label: 'My Own Lines', lines: { n: SAY_LINES_MAX, len: SAY_LINE_MAX } },
+  most: { t: 'num', def: 1, min: 1, max: 20, label: 'How Many Speak At Most', quiet: true },
+  chance: { t: 'num', def: 100, min: 0, max: 100, unit: '%', label: 'Chance Of Each', quiet: true },
+  from: { t: 'num', def: 0, min: 0, max: 10, unit: 's', label: 'Speaks After At Least', quiet: true },
+  to: { t: 'num', def: 1.5, min: 0, max: 10, unit: 's', label: 'Speaks After At Most', quiet: true },
+  about: { t: 'target', def: { w: 'other' }, only: [...ANY_SUBJECT_TARGET, 'nobody'], label: 'Whom It Is About', quiet: true },
+}, run: (vm, f, ip) => vm.opBotsSay(f, ip), proof: 'S69' });
 k({ kind: 'behavior.set', family: 'step', v: 1, group: 'Custom Areas', label: 'Switch A Behaviour', tip: 'Turns one behaviour of a Custom Area on or off.', sentence: 'Turn {behavior} {on}', fields: { behavior: { t: 'ref', of: 'behavior', label: 'Behaviour' }, on: { t: 'bool', def: true, label: 'On' } }, run: (vm, f, ip) => vm.opBehaviorSet(f, ip), proof: 'S17' });
 k({ kind: 'area.behaviors', family: 'step', v: 1, group: 'Custom Areas', label: 'Switch A Kind Of Behaviour', tip: 'Turns every behaviour of one kind in a Custom Area on or off: a named area, or the Home of a body, so one rule serves every place.', sentence: 'Turn the {kind} of {area} {on}', fields: { area: { t: 'ref', of: 'area', optional: true, label: 'Custom Area' }, homeOf: { t: 'target', def: SUB, only: ['subject', 'other', 'self', 'entity'], label: 'Or The Home Of' }, kind: { t: 'enum', of: AREA_BEHAVIOR_WORDS, shown: ['Player Spawn Place', 'Spawn Entities', 'Damaging Area', 'Bounce', 'Solid For', 'Message On Enter Or Leave', 'Darkness', 'Food Shapes', 'Door', 'Gives Light'], def: 'spawnPlace', label: 'Which' }, on: { t: 'bool', def: true, label: 'On' },
   flip: { t: 'bool', def: false, label: 'The Other Way' } }, run: (vm, f, ip) => vm.opAreaBehaviors(f, ip), proof: 'S17b' });

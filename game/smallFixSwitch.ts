@@ -1868,7 +1868,330 @@ type SmallFixKeys = {
   R1187H: number;
   R1187E: number;
   R1187Y: number;
+  R1187AC: number;
+  R1195H: number;
+  G1509: number;
+  G1462: number;
+  R1187O: number;
+  R1187TS: number;
+  R1187WK: number;
+  G1441: number;
+  G1452: number;
+  G1485: number;
+  G1455: number;
+  G1468: number;
+  G1486: number;
+  G1463: number;
+  G1496: number;
+  G1446: number;
+  G1439: number;
+  G1447: number;
+  G1501: number;
+  G1448: number;
+  G1440: number;
+  G1506: number;
+  G1443: number;
+  G1458: number;
+  G1494: number;
+  G1547: number;
+  G1529: number;
+  G1527: number;
+  G1538: number;
+  G1523: number;
+  G1544: number;
+  G1522: number;
+  G1525: number;
+  G1437: number;
+  G1436: number;
+  G1493: number;
+  G1445: number;
+  G1518: number;
+  G1500: number;
+  G1453: number;
+  G1451: number;
+  G1444: number;
+  G1459: number;
+  G1489: number;
+  G1505: number;
+  G1464: number;
+  G1530: number;
+  G1491: number;
+  G1537: number;
+  G1467: number;
+  G1502: number;
+  G1466: number;
+  G1442: number;
+  G1454: number;
+  G1465: number;
+  G1456: number;
+  G1474: number;
+  G1524: number;
+  R1220: number;
+  G1540: number;
+  G1511: number;
+  G1541: number;
+  G1541S: number;
+  G1541R: number;
+  G1541F: number;
+  G1490: number;
+  R1218: number;
+  R1221: number;
+  R1221A: number;
+  R1226: number;
+  R1227: number;
+  R1228: number;
+  R1313A: number;
+  R1313B: number;
+  R1278: number;
+  R1279: number;
+  R1280: number;
+  R1284: number;
+  R1285: number;
+  R1290: number;
+  R1304: number;
+  G1550: number;
+  G1552: number;
+  R1282: number;
+  R1303: number;
+  R1293: number;
+  R1324: number;
+  R1329: number;
+  R1334: number;
+  R1335: number;
+  R1336: number;
+  R1337: number;
+  R1330: number;
+  R1331: number;
+  R1331T: number;
+  R1327: number;
+  R1328: number;
+  R1325: number;
+  R1326: number;
+  R1291: number;
+  R1300: number;
+  R1314K: number;
+  R1292: number;
+  R1292B: number;
+  R1281B: number;
+  R1284C: number;
+  R1278B: number;
+  R1278C: number;
+  R1284B: number;
+  R1280B: number;
+  R1199B: number;
+  R1283: number;
+  R1302: number;
+  R1301: number;
+  R1281: number;
+  G1553: number;
+  G1549: number;
+  R1266: number;
+  R1313C: number;
+  R1313D: number;
+  R1313F: number;
+  R1239: number;
+  R1253: number;
+  R1254: number;
+  R1259: number;
+  R1241: number;
+  R1249: number;
+  R1237: number;
+  R1229B: number;
+  R1229C: number;
+  R1238: number;
+  R1244: number;
+  R1287: number;
+  R1288: number;
+  G1555: number;
+  R1295: number;
+  R1294: number;
+  R1296: number;
+  R1313E: number;
+  R1248: number;
+  R1234: number;
+  R1250: number;
+  R1229D: number;
+  R1247: number;
+  R1252: number;
+  R1305: number;
+  R1308: number;
+  R1306: number;
+  R1306B: number;
+  R1310: number;
+  R1311: number;
+  R1312: number;
+  R1309: number;
+  R1309B: number;
+  C126: number;
+  R1307: number;
+  R1233: number;
+  R1236: number;
+  R1260: number;
+  R1261: number;
+  R1264A: number;
+  R1264L: number;
+  R1264M: number;
+  R1264B: number;
+  R1264P: number;
+  R1264R: number;
+  R1264V: number;
+  R1264T: number;
+  R1264G: number;
+  R1264W: number;
+  R1264S: number;
+  R1264C: number;
+  R1264N: number;
+  R1264D: number;
+  R1264H: number;
+  R1264E: number;
+  R1264F: number;
+  R1264J: number;
+  R1264K: number;
+  R1264Q: number;
+  R1264X: number;
+  R1264Z: number;
+  R1264U: number;
+  R1271: number;
+  R1272: number;
+  R1314: number;
+  R1314G: number;
+  R1277R: number;
+  R1277N: number;
+  R1277K: number;
+  R1277V: number;
+  R1277Q: number;
+  R1277QC: number;
+  R1277QS: number;
+  R1277QK: number;
+  R1277QT: number;
+  R1277QD: number;
+  R1277QH: number;
+  R1277QR: number;
+  R1277QB: number;
+  R1277P: number;
+  R1277PA: number;
+  R1277PB: number;
+  R1277PF: number;
+  R1277PD: number;
+  R1277PE: number;
+  R1277PC: number;
+  R1277PG: number;
+  R1258: number;
+  R1257: number;
+  R1251: number;
+  R1246: number;
+  R1255: number;
+  R1286: number;
+  R1322: number;
+  R1322B: number;
+  R1265P: number;
+  R1265: number;
+  R1298: number;
+  R1269: number;
+  R1270: number;
+  R1268: number;
+  R1268B: number;
+  R1297: number;
+  R1274: number;
+  R1274L: number;
+  R1274S: number;
+  R1275: number;
+  R1245: number;
+  R1245W: number;
+  R1299: number;
+  R1267: number;
+  R1263: number;
+  W948: number;
+  R1180: number;
+  R1232: number;
+  R261: number;
+  R1184T: number;
+  R1192: number;
+  R1231: number;
+  G1422L: number;
+  R1199: number;
+  R1207: number;
+  R1230: number;
+  C122: number;
+  C123: number;
+  C135: number;
+  C137: number;
+  C131: number;
+  C132: number;
+  C133: number;
+  C133S: number;
+  C134: number;
+  C134B: number;
+  C136: number;
+  C124: number;
+  C127: number;
+  C125: number;
+  C128: number;
+  C129: number;
+  C130: number;
+  C139: number;
+  C140: number;
+  C142: number;
+  C143: number;
+  C144: number;
+  C145: number;
+  C146: number;
+  C147: number;
+  C148: number;
+  C150: number;
+  C151: number;
+  C152: number;
+  C153: number;
+  C154: number;
+  C155: number;
+  C156: number;
+  C157: number;
+  C149: number;
+  R1277PN: number;
+  R1277DT: number;
+  R1333: number;
+  R1229: number;
+  R1191: number;
+  R1222: number;
+  R1205: number;
+  R1204W: number;
+  R1225: number;
+  R1200: number;
+  R1197: number;
+  R1206: number;
+  SPD1207: number;
+  R1204F: number;
+  R1219A: number;
+  R1219B: number;
+  R1219C: number;
+  R1219D: number;
+  G1472: number;
+  R1187OS: number;
+  R1187WS: number;
+  R1187EV: number;
+  R1187LY: number;
+  R1187FV: number;
+  R1187S: number;
+  R1187Q: number;
+  R1202: number;
+  R1203: number;
+  R1204: number;
+  R1211: number;
+  R1212: number;
+  R1213: number;
+  R1210: number;
+  R1187SK: number;
+  R1215: number;
+  R1215B: number;
+  R1216: number;
+  R1209: number;
+  R1187RW: number;
+  R1196: number;
+  R1195L: number;
+  R1195K: number;
+  R1187PO: number;
   R1187WH: number;
+  R1187SW: number;
   R1195C: number;
   R1195D: number;
   R1195E: number;
@@ -1880,6 +2203,7 @@ type SmallFixKeys = {
   R1187Z: number;
   R1187B: number;
   R1187J: number;
+  R1187EO: number;
   R1195A: number;
   R1195B: number;
 };
@@ -3750,7 +4074,330 @@ const SMALL_FIX_DEF: SmallFixKeys = {
   R1187H: _on('R1187H'),
   R1187E: _on('R1187E'),
   R1187Y: _on('R1187Y'),
+  R1187AC: _on('R1187AC'),
+  R1195H: _on('R1195H'),
+  G1509: _on('G1509'),
+  G1462: _on('G1462'),
+  R1187O: _on('R1187O'),
+  R1187TS: _on('R1187TS'),
+  R1187WK: _on('R1187WK'),
+  G1441: _on('G1441'),
+  G1452: _on('G1452'),
+  G1485: _on('G1485'),
+  G1455: _on('G1455'),
+  G1468: _on('G1468'),
+  G1486: _on('G1486'),
+  G1463: _on('G1463'),
+  G1496: _on('G1496'),
+  G1446: _on('G1446'),
+  G1439: _on('G1439'),
+  G1447: _on('G1447'),
+  G1501: _on('G1501'),
+  G1448: _on('G1448'),
+  G1440: _on('G1440'),
+  G1506: _on('G1506'),
+  G1443: _on('G1443'),
+  G1458: _on('G1458'),
+  G1494: _on('G1494'),
+  G1547: _on('G1547'),
+  G1529: _on('G1529'),
+  G1527: _on('G1527'),
+  G1538: _on('G1538'),
+  G1523: _on('G1523'),
+  G1544: _on('G1544'),
+  G1522: _on('G1522'),
+  G1525: _on('G1525'),
+  G1437: _on('G1437'),
+  G1436: _on('G1436'),
+  G1493: _on('G1493'),
+  G1445: _on('G1445'),
+  G1518: _on('G1518'),
+  G1500: _on('G1500'),
+  G1453: _on('G1453'),
+  G1451: _on('G1451'),
+  G1444: _on('G1444'),
+  G1459: _on('G1459'),
+  G1489: _on('G1489'),
+  G1505: _on('G1505'),
+  G1464: _on('G1464'),
+  G1530: _on('G1530'),
+  G1491: _on('G1491'),
+  G1537: _on('G1537'),
+  G1467: _on('G1467'),
+  G1502: _on('G1502'),
+  G1466: _on('G1466'),
+  G1442: _on('G1442'),
+  G1454: _on('G1454'),
+  G1465: _on('G1465'),
+  G1456: _on('G1456'),
+  G1474: _on('G1474'),
+  G1524: _on('G1524'),
+  R1220: _on('R1220'),
+  G1540: _on('G1540'),
+  G1511: _on('G1511'),
+  G1541: _on('G1541'),
+  G1541S: _on('G1541S'),
+  G1541R: _on('G1541R'),
+  G1541F: _on('G1541F'),
+  G1490: _on('G1490'),
+  R1218: _on('R1218'),
+  R1221: _on('R1221'),
+  R1221A: _on('R1221A'),
+  R1226: _on('R1226'),
+  R1227: _on('R1227'),
+  R1228: _on('R1228'),
+  R1313A: _on('R1313A'),
+  R1313B: _on('R1313B'),
+  R1278: _on('R1278'),
+  R1279: _on('R1279'),
+  R1280: _on('R1280'),
+  R1284: _on('R1284'),
+  R1285: _on('R1285'),
+  R1290: _on('R1290'),
+  R1304: _on('R1304'),
+  G1550: _on('G1550'),
+  G1552: _on('G1552'),
+  R1282: _on('R1282'),
+  R1303: _on('R1303'),
+  R1293: _on('R1293'),
+  R1324: _on('R1324'),
+  R1329: _on('R1329'),
+  R1334: _on('R1334'),
+  R1335: _on('R1335'),
+  R1336: _on('R1336'),
+  R1337: _on('R1337'),
+  R1330: _on('R1330'),
+  R1331: _on('R1331'),
+  R1331T: _on('R1331T'),
+  R1327: _on('R1327'),
+  R1328: _on('R1328'),
+  R1325: _on('R1325'),
+  R1326: _on('R1326'),
+  R1291: _on('R1291'),
+  R1300: _on('R1300'),
+  R1314K: _on('R1314K'),
+  R1292: _on('R1292'),
+  R1292B: _on('R1292B'),
+  R1281B: _on('R1281B'),
+  R1284C: _on('R1284C'),
+  R1278B: _on('R1278B'),
+  R1278C: _on('R1278C'),
+  R1284B: _on('R1284B'),
+  R1280B: _on('R1280B'),
+  R1199B: _on('R1199B'),
+  R1283: 0,
+  R1302: _on('R1302'),
+  R1301: _on('R1301'),
+  R1281: _on('R1281'),
+  G1553: _on('G1553'),
+  G1549: _on('G1549'),
+  R1266: _on('R1266'),
+  R1313C: _on('R1313C'),
+  R1313D: _on('R1313D'),
+  R1313F: _on('R1313F'),
+  R1239: _on('R1239'),
+  R1253: _on('R1253'),
+  R1254: _on('R1254'),
+  R1259: _on('R1259'),
+  R1241: _on('R1241'),
+  R1249: _on('R1249'),
+  R1237: _on('R1237'),
+  R1229B: _on('R1229B'),
+  R1229C: _on('R1229C'),
+  R1238: _on('R1238'),
+  R1244: _on('R1244'),
+  R1287: _on('R1287'),
+  R1288: _on('R1288'),
+  G1555: _on('G1555'),
+  R1295: _on('R1295'),
+  R1294: _on('R1294'),
+  R1296: _on('R1296'),
+  R1313E: _on('R1313E'),
+  R1248: _on('R1248'),
+  R1234: _on('R1234'),
+  R1250: _on('R1250'),
+  R1229D: _on('R1229D'),
+  R1247: _on('R1247'),
+  R1252: _on('R1252'),
+  R1305: _on('R1305'),
+  R1308: _on('R1308'),
+  R1306: _on('R1306'),
+  R1306B: _on('R1306B'),
+  R1310: _on('R1310'),
+  R1311: _on('R1311'),
+  R1312: _on('R1312'),
+  R1309: _on('R1309'),
+  R1309B: _on('R1309B'),
+  C126: _on('C126'),
+  R1307: _on('R1307'),
+  R1233: _on('R1233'),
+  R1236: _on('R1236'),
+  R1260: _on('R1260'),
+  R1261: _on('R1261'),
+  R1264A: _on('R1264A'),
+  R1264L: _on('R1264L'),
+  R1264M: _on('R1264M'),
+  R1264B: _on('R1264B'),
+  R1264P: _on('R1264P'),
+  R1264R: _on('R1264R'),
+  R1264V: _on('R1264V'),
+  R1264T: _on('R1264T'),
+  R1264G: _on('R1264G'),
+  R1264W: _on('R1264W'),
+  R1264S: _on('R1264S'),
+  R1264C: _on('R1264C'),
+  R1264N: _on('R1264N'),
+  R1264D: _on('R1264D'),
+  R1264H: _on('R1264H'),
+  R1264E: _on('R1264E'),
+  R1264F: _on('R1264F'),
+  R1264J: _on('R1264J'),
+  R1264K: _on('R1264K'),
+  R1264Q: _on('R1264Q'),
+  R1264X: _on('R1264X'),
+  R1264Z: _on('R1264Z'),
+  R1264U: _on('R1264U'),
+  R1271: _on('R1271'),
+  R1272: _on('R1272'),
+  R1314: _on('R1314'),
+  R1314G: _on('R1314G'),
+  R1277R: _on('R1277R'),
+  R1277N: _on('R1277N'),
+  R1277K: _on('R1277K'),
+  R1277V: _on('R1277V'),
+  R1277Q: _on('R1277Q'),
+  R1277QC: _on('R1277QC'),
+  R1277QS: _on('R1277QS'),
+  R1277QK: _on('R1277QK'),
+  R1277QT: _on('R1277QT'),
+  R1277QD: _on('R1277QD'),
+  R1277QH: _on('R1277QH'),
+  R1277QR: _on('R1277QR'),
+  R1277QB: _on('R1277QB'),
+  R1277P: _on('R1277P'),
+  R1277PA: _on('R1277PA'),
+  R1277PB: _on('R1277PB'),
+  R1277PF: _on('R1277PF'),
+  R1277PD: _on('R1277PD'),
+  R1277PE: _on('R1277PE'),
+  R1277PC: _on('R1277PC'),
+  R1277PG: _on('R1277PG'),
+  R1258: _on('R1258'),
+  R1257: _on('R1257'),
+  R1251: _on('R1251'),
+  R1246: _on('R1246'),
+  R1255: _on('R1255'),
+  R1286: _on('R1286'),
+  R1322: _on('R1322'),
+  R1322B: _on('R1322B'),
+  R1265P: _on('R1265P'),
+  R1265: _on('R1265'),
+  R1298: _on('R1298'),
+  R1269: _on('R1269'),
+  R1270: _on('R1270'),
+  R1268: _on('R1268'),
+  R1268B: _on('R1268B'),
+  R1297: _on('R1297'),
+  R1274: _on('R1274'),
+  R1274L: _on('R1274L'),
+  R1274S: _on('R1274S'),
+  R1275: _on('R1275'),
+  R1245: _on('R1245'),
+  R1245W: _on('R1245W'),
+  R1299: _on('R1299'),
+  R1267: _on('R1267'),
+  R1263: _on('R1263'),
+  W948: _on('W948'),
+  R1180: _on('R1180'),
+  R1232: _on('R1232'),
+  R261: _on('R261'),
+  R1184T: _on('R1184T'),
+  R1192: _on('R1192'),
+  R1231: _on('R1231'),
+  G1422L: _on('G1422L'),
+  R1199: _on('R1199'),
+  R1207: _on('R1207'),
+  R1230: _on('R1230'),
+  C122: _on('C122'),
+  C123: _on('C123'),
+  C135: _on('C135'),
+  C137: _on('C137'),
+  C131: _on('C131'),
+  C132: _on('C132'),
+  C133: _on('C133'),
+  C133S: _on('C133S'),
+  C134: _on('C134'),
+  C134B: _on('C134B'),
+  C136: _on('C136'),
+  C124: _on('C124'),
+  C127: _on('C127'),
+  C125: _on('C125'),
+  C128: _on('C128'),
+  C129: _on('C129'),
+  C130: _on('C130'),
+  C139: _on('C139'),
+  C140: _on('C140'),
+  C142: _on('C142'),
+  C143: _on('C143'),
+  C144: _on('C144'),
+  C145: _on('C145'),
+  C146: _on('C146'),
+  C147: _on('C147'),
+  C148: _on('C148'),
+  C150: _on('C150'),
+  C151: _on('C151'),
+  C152: _on('C152'),
+  C153: _on('C153'),
+  C154: _on('C154'),
+  C155: _on('C155'),
+  C156: _on('C156'),
+  C157: _on('C157'),
+  C149: _on('C149'),
+  R1277PN: _on('R1277PN'),
+  R1277DT: _on('R1277DT'),
+  R1333: _on('R1333'),
+  R1229: _on('R1229'),
+  R1191: _on('R1191'),
+  R1222: _on('R1222'),
+  R1205: _on('R1205'),
+  R1204W: _on('R1204W'),
+  R1225: _on('R1225'),
+  R1200: _on('R1200'),
+  R1197: _on('R1197'),
+  R1206: _on('R1206'),
+  SPD1207: _on('SPD1207'),
+  R1204F: _on('R1204F'),
+  R1219A: _on('R1219A'),
+  R1219B: _on('R1219B'),
+  R1219C: _on('R1219C'),
+  R1219D: _on('R1219D'),
+  G1472: _on('G1472'),
+  R1187OS: _on('R1187OS'),
+  R1187WS: _on('R1187WS'),
+  R1187EV: _on('R1187EV'),
+  R1187LY: _on('R1187LY'),
+  R1187FV: _on('R1187FV'),
+  R1187S: _on('R1187S'),
+  R1187Q: _on('R1187Q'),
+  R1202: _on('R1202'),
+  R1203: _on('R1203'),
+  R1204: _on('R1204'),
+  R1211: _on('R1211'),
+  R1212: _on('R1212'),
+  R1213: _on('R1213'),
+  R1210: _on('R1210'),
+  R1187SK: _on('R1187SK'),
+  R1215: _on('R1215'),
+  R1215B: _on('R1215B'),
+  R1216: _on('R1216'),
+  R1209: _on('R1209'),
+  R1187RW: _on('R1187RW'),
+  R1196: _on('R1196'),
+  R1195L: _on('R1195L'),
+  R1195K: _on('R1195K'),
+  R1187PO: _on('R1187PO'),
   R1187WH: _on('R1187WH'),
+  R1187SW: _on('R1187SW'),
   R1195C: _on('R1195C'),
   R1195D: _on('R1195D'),
   R1195E: _on('R1195E'),
@@ -3762,6 +4409,7 @@ const SMALL_FIX_DEF: SmallFixKeys = {
   R1187Z: _on('R1187Z'),
   R1187B: _on('R1187B'),
   R1187J: _on('R1187J'),
+  R1187EO: _on('R1187EO'),
   R1195A: _on('R1195A'),
   R1195B: _on('R1195B'),
 };
@@ -5630,7 +6278,304 @@ function SmallFixShell(this: SmallFixKeys, d: SmallFixKeys): void {
   this.R1187H = d.R1187H;
   this.R1187E = d.R1187E;
   this.R1187Y = d.R1187Y;
+  this.R1187AC = d.R1187AC;
+  this.R1195H = d.R1195H;
+  this.G1509 = d.G1509;
+  this.G1462 = d.G1462;
+  this.R1187O = d.R1187O;
+  this.R1187TS = d.R1187TS;
+  this.R1187WK = d.R1187WK;
+  this.G1441 = d.G1441;
+  this.G1452 = d.G1452;
+  this.G1485 = d.G1485;
+  this.G1455 = d.G1455;
+  this.G1468 = d.G1468;
+  this.G1486 = d.G1486;
+  this.G1463 = d.G1463;
+  this.G1496 = d.G1496;
+  this.G1446 = d.G1446;
+  this.G1439 = d.G1439;
+  this.G1447 = d.G1447;
+  this.G1501 = d.G1501;
+  this.G1448 = d.G1448;
+  this.G1440 = d.G1440;
+  this.G1506 = d.G1506;
+  this.G1443 = d.G1443;
+  this.G1458 = d.G1458;
+  this.G1494 = d.G1494;
+  this.G1547 = d.G1547;
+  this.G1529 = d.G1529;
+  this.G1527 = d.G1527;
+  this.G1538 = d.G1538;
+  this.G1523 = d.G1523;
+  this.G1544 = d.G1544;
+  this.G1522 = d.G1522;
+  this.G1525 = d.G1525;
+  this.G1437 = d.G1437;
+  this.G1436 = d.G1436;
+  this.G1493 = d.G1493;
+  this.G1445 = d.G1445;
+  this.G1518 = d.G1518;
+  this.G1500 = d.G1500;
+  this.G1453 = d.G1453;
+  this.G1451 = d.G1451;
+  this.G1444 = d.G1444;
+  this.G1459 = d.G1459;
+  this.G1489 = d.G1489;
+  this.G1505 = d.G1505;
+  this.G1464 = d.G1464;
+  this.G1530 = d.G1530;
+  this.G1491 = d.G1491;
+  this.G1537 = d.G1537;
+  this.G1467 = d.G1467;
+  this.G1502 = d.G1502;
+  this.G1466 = d.G1466;
+  this.G1442 = d.G1442;
+  this.G1454 = d.G1454;
+  this.G1465 = d.G1465;
+  this.G1456 = d.G1456;
+  this.G1474 = d.G1474;
+  this.G1524 = d.G1524;
+  this.R1220 = d.R1220;
+  this.G1540 = d.G1540;
+  this.G1511 = d.G1511;
+  this.G1541 = d.G1541;
+  this.G1541S = d.G1541S;
+  this.G1541R = d.G1541R;
+  this.G1541F = d.G1541F;
+  this.G1490 = d.G1490;
+  this.R1218 = d.R1218;
+  this.R1221 = d.R1221;
+  this.R1221A = d.R1221A;
+  this.R1226 = d.R1226;
+  this.R1227 = d.R1227;
+  this.R1228 = d.R1228;
+  this.R1313A = d.R1313A;
+  this.R1313B = d.R1313B;
+  this.R1278 = d.R1278;
+  this.R1279 = d.R1279;
+  this.R1280 = d.R1280;
+  this.R1284 = d.R1284;
+  this.R1285 = d.R1285;
+  this.R1290 = d.R1290;
+  this.R1304 = d.R1304;
+  this.G1550 = d.G1550;
+  this.G1552 = d.G1552;
+  this.R1282 = d.R1282;
+  this.R1303 = d.R1303;
+  this.R1293 = d.R1293;
+  this.R1324 = d.R1324;
+  this.R1329 = d.R1329;
+  this.R1334 = d.R1334;
+  this.R1335 = d.R1335;
+  this.R1336 = d.R1336;
+  this.R1337 = d.R1337;
+  this.R1330 = d.R1330;
+  this.R1331 = d.R1331;
+  this.R1331T = d.R1331T;
+  this.R1327 = d.R1327;
+  this.R1328 = d.R1328;
+  this.R1325 = d.R1325;
+  this.R1326 = d.R1326;
+  this.R1291 = d.R1291;
+  this.R1300 = d.R1300;
+  this.R1314K = d.R1314K;
+  this.R1292 = d.R1292;
+  this.R1292B = d.R1292B;
+  this.R1281B = d.R1281B;
+  this.R1284C = d.R1284C;
+  this.R1278B = d.R1278B;
+  this.R1278C = d.R1278C;
+  this.R1284B = d.R1284B;
+  this.R1280B = d.R1280B;
+  this.R1199B = d.R1199B;
+  this.R1283 = d.R1283;
+  this.R1302 = d.R1302;
+  this.R1301 = d.R1301;
+  this.R1281 = d.R1281;
+  this.G1553 = d.G1553;
+  this.G1549 = d.G1549;
+  this.R1266 = d.R1266;
+  this.R1313C = d.R1313C;
+  this.R1313D = d.R1313D;
+  this.R1313F = d.R1313F;
+  this.R1239 = d.R1239;
+  this.R1253 = d.R1253;
+  this.R1254 = d.R1254;
+  this.R1259 = d.R1259;
+  this.R1241 = d.R1241;
+  this.R1249 = d.R1249;
+  this.R1237 = d.R1237;
+  this.R1229B = d.R1229B;
+  this.R1229C = d.R1229C;
+  this.R1238 = d.R1238;
+  this.R1244 = d.R1244;
+  this.R1287 = d.R1287;
+  this.R1288 = d.R1288;
+  this.G1555 = d.G1555;
+  this.R1295 = d.R1295;
+  this.R1294 = d.R1294;
+  this.R1296 = d.R1296;
+  this.R1313E = d.R1313E;
+  this.R1248 = d.R1248;
+  this.R1234 = d.R1234;
+  this.R1250 = d.R1250;
+  this.R1229D = d.R1229D;
+  this.R1247 = d.R1247;
+  this.R1252 = d.R1252;
+  this.R1305 = d.R1305;
+  this.R1308 = d.R1308;
+  this.R1306 = d.R1306;
+  this.R1306B = d.R1306B;
+  this.R1310 = d.R1310;
+  this.R1311 = d.R1311;
+  this.R1312 = d.R1312;
+  this.R1309 = d.R1309;
+  this.R1309B = d.R1309B;
+  this.C126 = d.C126;
+  this.R1307 = d.R1307;
+  this.R1233 = d.R1233;
+  this.R1236 = d.R1236;
+  this.R1260 = d.R1260;
+  this.R1261 = d.R1261;
+  this.R1264A = d.R1264A;
+  this.R1264L = d.R1264L;
+  this.R1264M = d.R1264M;
+  this.R1264B = d.R1264B;
+  this.R1264P = d.R1264P;
+  this.R1264R = d.R1264R;
+  this.R1264V = d.R1264V;
+  this.R1264T = d.R1264T;
+  this.R1264G = d.R1264G;
+  this.R1264W = d.R1264W;
+  this.R1264S = d.R1264S;
+  this.R1264C = d.R1264C;
+  this.R1264N = d.R1264N;
+  this.R1264D = d.R1264D; this.R1264H = d.R1264H; this.R1264E = d.R1264E; this.R1264F = d.R1264F; this.R1264J = d.R1264J; this.R1264K = d.R1264K; this.R1264Q = d.R1264Q; this.R1264X = d.R1264X; this.R1264Z = d.R1264Z; this.R1264U = d.R1264U; this.R1271 = d.R1271; this.R1272 = d.R1272; this.R1314 = d.R1314; this.R1314G = d.R1314G; this.R1277R = d.R1277R; this.R1277N = d.R1277N; this.R1277K = d.R1277K; this.R1277V = d.R1277V; this.R1277Q = d.R1277Q; this.R1277QC = d.R1277QC; this.R1277QS = d.R1277QS; this.R1277QK = d.R1277QK; this.R1277QT = d.R1277QT; this.R1277QD = d.R1277QD; this.R1277QH = d.R1277QH; this.R1277QR = d.R1277QR; this.R1277QB = d.R1277QB;
+  this.R1277P = d.R1277P;
+  this.R1277PA = d.R1277PA;
+  this.R1277PB = d.R1277PB;
+  this.R1277PF = d.R1277PF;
+  this.R1277PD = d.R1277PD;
+  this.R1277PE = d.R1277PE;
+  this.R1277PC = d.R1277PC;
+  this.R1277PG = d.R1277PG;
+  this.R1258 = d.R1258;
+  this.R1257 = d.R1257;
+  this.R1251 = d.R1251;
+  this.R1246 = d.R1246;
+  this.R1255 = d.R1255;
+  this.R1286 = d.R1286;
+  this.R1322 = d.R1322;
+  this.R1322B = d.R1322B;
+  this.R1265P = d.R1265P;
+  this.R1265 = d.R1265;
+  this.R1298 = d.R1298;
+  this.R1269 = d.R1269;
+  this.R1270 = d.R1270;
+  this.R1268 = d.R1268;
+  this.R1268B = d.R1268B;
+  this.R1297 = d.R1297;
+  this.R1274 = d.R1274;
+  this.R1274L = d.R1274L;
+  this.R1274S = d.R1274S;
+  this.R1275 = d.R1275;
+  this.R1245 = d.R1245;
+  this.R1245W = d.R1245W;
+  this.R1299 = d.R1299;
+  this.R1267 = d.R1267;
+  this.R1263 = d.R1263;
+  this.W948 = d.W948;
+  this.R1180 = d.R1180;
+  this.R1232 = d.R1232;
+  this.R261 = d.R261;
+  this.R1184T = d.R1184T;
+  this.R1192 = d.R1192;
+  this.R1231 = d.R1231;
+  this.G1422L = d.G1422L;
+  this.R1199 = d.R1199;
+  this.R1207 = d.R1207;
+  this.R1230 = d.R1230;
+  this.C122 = d.C122;
+  this.C123 = d.C123;
+  this.C135 = d.C135;
+  this.C137 = d.C137;
+  this.C131 = d.C131;
+  this.C132 = d.C132;
+  this.C133 = d.C133;
+  this.C133S = d.C133S;
+  this.C134 = d.C134;
+  this.C134B = d.C134B;
+  this.C136 = d.C136;
+  this.C124 = d.C124;
+  this.C127 = d.C127;
+  this.C125 = d.C125;
+  this.C128 = d.C128;
+  this.C129 = d.C129;
+  this.C130 = d.C130;
+  this.C139 = d.C139;
+  this.C140 = d.C140;
+  this.C142 = d.C142;
+  this.C143 = d.C143;
+  this.C144 = d.C144;
+  this.C145 = d.C145;
+  this.C146 = d.C146;
+  this.C147 = d.C147;
+  this.C148 = d.C148;
+  this.C150 = d.C150;
+  this.C151 = d.C151;
+  this.C152 = d.C152;
+  this.C153 = d.C153;
+  this.C154 = d.C154;
+  this.C155 = d.C155;
+  this.C156 = d.C156;
+  this.C157 = d.C157;
+  this.C149 = d.C149;
+  this.R1277PN = d.R1277PN;
+  this.R1277DT = d.R1277DT;
+  this.R1333 = d.R1333;
+  this.R1229 = d.R1229;
+  this.R1191 = d.R1191;
+  this.R1222 = d.R1222;
+  this.R1205 = d.R1205;
+  this.R1204W = d.R1204W;
+  this.R1225 = d.R1225;
+  this.R1200 = d.R1200;
+  this.R1197 = d.R1197;
+  this.R1206 = d.R1206;
+  this.SPD1207 = d.SPD1207;
+  this.R1204F = d.R1204F;
+  this.R1219A = d.R1219A;
+  this.R1219B = d.R1219B;
+  this.R1219C = d.R1219C;
+  this.R1219D = d.R1219D;
+  this.G1472 = d.G1472;
+  this.R1187OS = d.R1187OS;
+  this.R1187WS = d.R1187WS;
+  this.R1187EV = d.R1187EV;
+  this.R1187LY = d.R1187LY;
+  this.R1187FV = d.R1187FV;
+  this.R1187S = d.R1187S;
+  this.R1187Q = d.R1187Q;
+  this.R1202 = d.R1202;
+  this.R1203 = d.R1203;
+  this.R1204 = d.R1204;
+  this.R1211 = d.R1211;
+  this.R1212 = d.R1212;
+  this.R1213 = d.R1213;
+  this.R1210 = d.R1210;
+  this.R1187SK = d.R1187SK;
+  this.R1215 = d.R1215;
+  this.R1215B = d.R1215B;
+  this.R1216 = d.R1216;
+  this.R1209 = d.R1209;
+  this.R1187RW = d.R1187RW;
+  this.R1196 = d.R1196;
+  this.R1195L = d.R1195L;
+  this.R1195K = d.R1195K;
+  this.R1187PO = d.R1187PO;
   this.R1187WH = d.R1187WH;
+  this.R1187SW = d.R1187SW;
   this.R1195C = d.R1195C;
   this.R1195D = d.R1195D;
   this.R1195E = d.R1195E;
@@ -5642,6 +6587,7 @@ function SmallFixShell(this: SmallFixKeys, d: SmallFixKeys): void {
   this.R1187Z = d.R1187Z;
   this.R1187B = d.R1187B;
   this.R1187J = d.R1187J;
+  this.R1187EO = d.R1187EO;
   this.R1195A = d.R1195A;
   this.R1195B = d.R1195B;
 }

@@ -3,6 +3,7 @@ import { getEffectiveViewportWidth, getEffectiveViewportHeight } from './zoomCom
 import { mobileActive, subscribeMobile } from './mobileMode';
 import { mobHudFactor } from './mobileArras';
 import { safeInsets } from './safeArea';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 
 export function getGuiScale(): number {
   const w = getEffectiveViewportWidth();
@@ -43,13 +44,15 @@ export function useGuiScaleUnclamped(): number {
   return scale;
 }
 
+let _hudScaleLast = 0;
 export function getNewArrasHudScale(): number {
   let w = getEffectiveViewportWidth();
   let h = getEffectiveViewportHeight();
   const mob = mobileActive();
   if (mob) { w -= safeInsets.l + safeInsets.r; h -= safeInsets.t + safeInsets.b; }
   const s1 = Math.max(w / 1920, h / 1080);
-  return mob ? s1 * mobHudFactor(w, h) : s1;
+  if (!(s1 > 1 / 30) && _hudScaleLast > 0 && SMALL_FIX.C156 !== 0) return _hudScaleLast;
+  return (_hudScaleLast = mob ? s1 * mobHudFactor(w, h) : s1);
 }
 
 export function getHudScale(): number {

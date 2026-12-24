@@ -22,21 +22,23 @@ import { Plus, Trash2, Copy, ChevronRight, MevEvents, MevProblems, MevWaves } fr
 import { Split, DetailHead } from './pages';
 import { StatSharesRow } from '../shared/StatShares';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { bossCardWord } from '../../game/bossPlayWords';
 
 const num = (s: string): number | undefined => { const v = Number(s); return s.trim() !== '' && Number.isFinite(v) ? v : undefined; };
 type Tab = 'every' | 'grid' | 'special' | 'exact' | 'timing' | 'actions' | 'where' | 'preview';
 
+const holdsNext = (g: SpawnGroup): boolean => g.blocks !== false && (g.shapesHold === true || g.cards.length === 0 || g.cards.some(c => !c.shape));
 export function readsAs(g: SpawnGroup): string {
-  const who = g.cards.length === 1 ? (g.cards[0].type?.n ?? g.cards[0].tank ?? g.cards[0].shape ?? 'nothing') : `${g.cards.length} kinds`;
+  const who = g.cards.length === 1 ? (g.cards[0].boss ? bossCardWord(g.cards[0].boss) : g.cards[0].type?.n ?? g.cards[0].tank ?? g.cards[0].shape ?? 'nothing') : `${g.cards.length} kinds`;
   const test = g.test ? (g.test.from ? ` from wave ${g.test.from}` : '') + (g.test.to ? ` to wave ${g.test.to}` : '') + (g.test.every ? ` every ${g.test.every}` : '') : '';
   const at = g.at === 'plan' ? 'any area of this plan' : g.at.map(a => a.n).join(', ');
-  return `In every wave${test}, ${wordOfNum(g.count)} of ${who}, in ${at || 'no place'}${g.blocks === false ? '.' : ', and they must die before the next wave.'}`;
+  return `In every wave${test}, ${wordOfNum(g.count)} of ${who}, in ${at || 'no place'}${!holdsNext(g) ? '.' : ', and they must die before the next wave.'}`;
 }
 
 export function lineFacts(g: SpawnGroup, thing: (word: string) => string): string[] {
   const test = g.test ? (g.test.list?.length ? `Waves ${g.test.list.join(', ')}` : [g.test.from ? `From Wave ${g.test.from}` : '', g.test.to ? `To Wave ${g.test.to}` : '', g.test.every ? `Every ${g.test.every}` : ''].filter(Boolean).join(', ')) : '';
   const at = g.at === 'plan' ? 'Any Area Of This Plan' : g.at.length === 0 ? 'No Place' : g.at.map(a => a.n).join(', ');
-  return [test || 'Every Wave', tagWords(wordOfNum(g.count)), wordOfCards(g.cards, thing), at, g.blocks === false ? '' : 'Holds The Next Wave', g.off ? 'Off' : ''];
+  return [test || 'Every Wave', tagWords(wordOfNum(g.count)), wordOfCards(g.cards, thing), at, holdsNext(g) ? 'Holds The Next Wave' : '', g.off ? 'Off' : ''];
 }
 
 const SpawnAt: React.FC<{ value: Ref[] | 'plan'; onChange: (v: Ref[] | 'plan') => void; ctx: EvCtx }> = ({ value, onChange, ctx }) => {
@@ -64,6 +66,7 @@ const LineDetail: React.FC<{ g: SpawnGroup; path: Path; ctx: EvCtx }> = ({ g, pa
         <FieldRow label="Random, More Or Less" help="0.2: up to a fifth more or less."><NumberBox keepText className="k-field k-ev-num" value={g.spread ?? 0} step={0.05} min={0} max={1} onChange={e => put('spread', num(e.target.value) ?? 0)} /></FieldRow>
         <SelectRow label="Rounding" help="How a count like 2.5 becomes whole: by chance 2 or 3, down to 2, or to the nearest." value={g.round ?? 'chance'} onChange={v => put('round', v)} options={[{ value: 'chance', label: 'By Chance' }, { value: 'floor', label: 'Down' }, { value: 'nearest', label: 'Nearest' }]} />
         <ToggleRow label="Holds The Next Wave" help="On: the next wave waits until these are gone. Off: they do not count." checked={g.blocks !== false} onChange={v => put('blocks', v)} />
+        <Reveal when={g.blocks !== false && g.cards.some(c => !!c.shape)}><ToggleRow label="Its Shapes Hold It Too" help="On: the next wave waits until its shapes are gone as well. Off: only its tanks count." checked={g.shapesHold === true} onChange={v => put('shapesHold', v ? true : undefined)} /></Reveal>
         <ToggleRow label="On" help="Off: this line brings nothing." checked={!g.off} onChange={v => put('off', v ? undefined : true)} />
       </Group>
       <Group title="Spawn At"><SpawnAt value={g.at} onChange={v => put('at', v)} ctx={ctx} /></Group>
@@ -84,11 +87,13 @@ const LineDetail: React.FC<{ g: SpawnGroup; path: Path; ctx: EvCtx }> = ({ g, pa
         <SelectRow label="Mind" help="Thinks For Itself: as any bot. Follows Its Order: walks by How They Move and shoots what it sees. None: it does nothing." value={g.body?.brain ?? ''} onChange={v => put('body', { ...g.body, brain: v || undefined })} options={[{ value: '', label: 'Thinks For Itself' }, { value: 'order', label: 'Follows Its Order' }, { value: 'none', label: 'None' }]} />
         <FieldRow stacked label="How They Move" help="A walking order. Stands Where It Is: none."><OrderField value={g.body?.order} path={[...path, 'body', 'order']} ctx={ctx} /></FieldRow>
         <ToggleRow label="Counts As A Boss" help="In kill counts and in how others decide to hunt it." checked={!!g.body?.bossTier} onChange={v => put('body', { ...g.body, bossTier: v || undefined })} />
+        <ToggleRow label="Never Flees" help="On: it never runs away and never gives up a fight it is losing." checked={!!g.body?.neverFlees} onChange={v => put('body', { ...g.body, neverFlees: v || undefined })} />
+        <ToggleRow label="Presses In" help="On: it comes in close and stays close, and never steps back at random. It does not ram." checked={!!g.body?.presses} onChange={v => put('body', { ...g.body, presses: v || undefined })} />
         <StatSharesRow value={g.body?.stats} onChange={v => put('body', { ...g.body, stats: v })} whose="Their" asFile="As Their Files"
           help="How strong they are, stat by stat, in percent of their own files. 90 is a tenth weaker, 120 a fifth stronger. Their skill points still count as usual. A card with an Entity Type takes the Type's own." />
         <FieldRow label="Score" help="The score it carries. Empty: its file's."><NumberBox className="k-field k-ev-num" value={g.body?.score ?? ''} min={0} onChange={e => put('body', { ...g.body, score: num(e.target.value) })} /></FieldRow>
         <SelectRow label="Worth" help="What its killer gets: its score, or nothing." value={g.body?.worth ?? 'score'} onChange={v => put('body', { ...g.body, worth: v })} options={[{ value: 'score', label: 'Its Score' }, { value: 'none', label: 'Nothing' }]} />
-        <FieldRow label="Sight" help="How far it sees, in world units. Empty: its file's."><NumberBox className="k-field k-ev-num" value={g.body?.sight ?? ''} min={0} onChange={e => put('body', { ...g.body, sight: num(e.target.value) })} /></FieldRow>
+        <FieldRow label="Sight" help="How far it sees, in world units. Empty: its file's, a crasher's the Chase Range of its area."><NumberBox className="k-field k-ev-num" value={g.body?.sight ?? ''} min={0} onChange={e => put('body', { ...g.body, sight: num(e.target.value) })} /></FieldRow>
         <FieldRow stacked label="Kill Line" help="The line its killer reads."><TextField value={g.body?.killLine ?? ''} onChange={v => put('body', { ...g.body, killLine: v || undefined })} /></FieldRow>
         <SelectRow label="Show Name" help="Its name, drawn over it in a match." value={g.showName === undefined ? '' : g.showName ? 'yes' : 'no'} onChange={v => put('showName', v === '' ? undefined : v === 'yes')} options={yesNo} />
         <SelectRow label="On Leaderboard" help="Whether it stands on the leaderboard." value={g.body?.onLeaderboard === undefined ? '' : g.body.onLeaderboard ? 'yes' : 'no'} onChange={v => put('body', { ...g.body, onLeaderboard: v === '' ? undefined : v === 'yes' })} options={yesNo} />
@@ -102,7 +107,7 @@ const LineDetail: React.FC<{ g: SpawnGroup; path: Path; ctx: EvCtx }> = ({ g, pa
 
 let _copiedLine: SpawnGroup | null = null;
 const _copyHear = new Set<React.Dispatch<React.SetStateAction<number>>>();
-const lineSays = (g: SpawnGroup, q: string): boolean => g.name.toLowerCase().includes(q) || g.cards.some(c => (c.tank ?? c.shape ?? c.type?.n ?? '').toLowerCase().includes(q));
+const lineSays = (g: SpawnGroup, q: string): boolean => g.name.toLowerCase().includes(q) || g.cards.some(c => (c.boss ? bossCardWord(c.boss) : c.tank ?? c.shape ?? c.type?.n ?? '').toLowerCase().includes(q));
 interface LinePick { path: Path; id: number }
 const LinesTable: React.FC<{ groups: SpawnGroup[]; path: Path; ctx: EvCtx; firstPlace?: Ref[] | 'plan'; search?: string; picked?: number | null; onPick?: (p: LinePick) => void }> = ({ groups, path, ctx, search = '', picked = null, onPick }) => {
   const [, bump] = useState(0);

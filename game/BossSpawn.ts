@@ -1,5 +1,6 @@
 import type { MapConfig, GameModeType, BossGroupConfig } from '../types';
 import { bossShares, clampStatShares, STAT_SHARES, type StatShares } from './statShares';
+import { SMALL_FIX } from './smallFixSwitch';
 
 export type { BossGroupConfig };
 
@@ -318,6 +319,10 @@ export function clampBossCategories(raw: unknown): { id: string; weight: number 
     const id = typeof c.id === 'string' ? c.id.trim().slice(0, BOSS_CATEGORY_ID_MAX) : '';
     if (id === '' || out.some(o => o.id === id)) continue;
     const w = typeof c.weight === 'number' && isFinite(c.weight) ? c.weight : 0;
+    if (id === 'celestials' && SMALL_FIX.R1264A !== 0) {
+      for (const k of ['terrestrials', 'celestial', 'eternals']) if (out.length < BOSS_MAX_CATEGORIES && !out.some(o => o.id === k)) out.push({ id: k, weight: Math.max(0, Math.min(BOSS_MAX_WEIGHT, w)) / 3 });
+      continue;
+    }
     out.push({ id, weight: Math.max(0, Math.min(BOSS_MAX_WEIGHT, w)) });
   }
   return out.length > 0 ? out : undefined;

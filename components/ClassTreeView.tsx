@@ -8,10 +8,11 @@ import type { GameLogic } from '../game/GameLogic';
 import {
   treeViewGroups, treeViewGroupsNow, treeOwnGroups, EVOLUTION_TREE, ICON_COLOR_ORDER,
   DEFAULT_TREE_ROOT, buildTankLibraryMap, getMenuTankLibraryItems, getTreeRoot, getMenuTankColorIdx, isMenuTank,
+  matchTreeVersion,
 } from '../game/evolutionTree';
 import { pageCardLabel, bookTreeStartsListColours, bookTreeIsIstrongRoot } from '../game/bookTrees';
 import { packRowUnbuilt } from '../game/istrong/packStore';
-import { realmRowReady, realmPageWant, realmPageDrop } from '../game/istrong/realmStore';
+import { realmRowReady, realmPageWant, realmPageDrop, realmTreeAhead, realmWalked } from '../game/istrong/realmStore';
 import { isGameDark } from '../utils/gameColors';
 import { CM, CM_USE, cmTable } from '../utils/colorMap';
 import { borderBlendFor } from '../utils/gameTheme';
@@ -244,6 +245,7 @@ interface TreeInput {
   shiftX: number; shiftY: number;
   hx: number; hy: number; hIn: boolean;
   rL: number; rT: number; rW: number; rH: number;
+  hold: boolean; waits: boolean; openAt: number;
 }
 
 const _slideTile = new Int32Array(CT_SLIDES).fill(-1);
@@ -331,6 +333,34 @@ function treeNamesFirst(also: Iterable<string>): string[] {
 const _partsPending: CtPartsPending = ctNewPartsPending();
 const _nowMs = (): number => performance.now();
 
+export const CT_FIRST_WAIT_MS = 300;
+function _namesWait(at: ClassTreeGL['atlas']): boolean {
+  if (_treeNames === null) return false;
+  for (const nm of _treeNames) if (!at.cells.has(nm)) return _pendingNames !== null || at.pending();
+  return false;
+}
+function ctOpenView(data: ClassTreeData): void {
+  ctOnOpen(_view, data.root, data.full);
+  if (_view.query !== '') setClassTreeQuery(data, _view.query);
+  ctClampCentre(_view, data.lay);
+}
+export const ClassTreeAhead: React.FC<{ tank: string; ahead: boolean; cards: readonly string[] }> = React.memo(({ tank, ahead, cards }) => {
+  const was = useRef<{ tank: string; cards: readonly string[] }>({ tank: '', cards: [] });
+  useEffect(() => {
+    const w = was.current;
+    if (w.tank !== tank) {
+      if (w.cards.indexOf(tank) >= 0) realmWalked(w.tank, tank);
+      w.tank = tank; w.cards = cards;
+    } else if (cards.length > 0) w.cards = cards;
+  }, [tank, cards]);
+  useEffect(() => {
+    if (SMALL_FIX.R1187TS === 0 || SMALL_FIX.R1187W === 0) return undefined;
+    realmTreeAhead(ahead ? tank : '', treeOwnGroups);
+    return () => realmPageDrop('treeAhead');
+  }, [tank, ahead]);
+  return null;
+});
+
 const _ctNoBox: { readonly current: HTMLElement | null } = { current: null };
 
 const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
@@ -353,10 +383,15 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     dark: isGameDark(), cTest: false, cMode: '', cTeam: -1, cCrown: false,
     shiftX: 0, shiftY: 0,
     hx: 0, hy: 0, hIn: false, rL: 0, rT: 0, rW: 0, rH: 0,
+    hold: SMALL_FIX.R1187TS !== 0, waits: false, openAt: 0,
   });
 
   const tankMapRef = useRef<Map<string, LibraryItem>>(new Map());
   const dataRef = useRef<ClassTreeData | null>(null);
+  const openView = (data: ClassTreeData): void => {
+    ctOpenView(data);
+    if (inputRef.current && inputRef.current.value !== _view.query) inputRef.current.value = _view.query;
+  };
 
   useEffect(() => {
     const lib = logic.state.tankLibrary;
@@ -372,19 +407,17 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     const data = buildClassTreeData(root, map, logic.state.currentTankFileName || '', want);
     if (wl.size + wr.size > 0) realmPageWant('tree', [...wl], treeOwnGroups, [...wr], () => setRealmVer(v => v + 1));
     else realmPageDrop('tree');
-    ctOnOpen(_view, root, data.full);
-    if (_view.query !== '') setClassTreeQuery(data, _view.query);
-    ctClampCentre(_view, data.lay);
-    dataRef.current = data;
-    if (inputRef.current && inputRef.current.value !== _view.query) inputRef.current.value = _view.query;
     const st = stateRef.current;
+    st.waits = wl.size + wr.size > 0;
+    if (!st.hold) openView(data);
+    dataRef.current = data;
     st.dark = dark;
     st.sceneStale = true;
     const names = new Set<string>();
     for (let i = 0; i < data.names.length; i++) if (data.names[i] !== '') names.add(data.names[i]);
     _pendingNames = names;
     _treeNames = names;
-  }, [logic.state.tankLibrary, logic.state.currentTankFileName, logic.state.gameModeConfig.mode, realmVer]);
+  }, [logic.state.tankLibrary, logic.state.currentTankFileName, logic.state.gameModeConfig.mode, realmVer, SMALL_FIX.G1447 !== 0 ? matchTreeVersion() : 0]);
   useEffect(() => () => realmPageDrop('tree'), []);
   useEffect(() => {
     const root = rootRef.current;
@@ -393,7 +426,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     root.insertBefore(glr.canvas, root.firstChild);
     const st = stateRef.current;
     st.dirty = true;
-
+    st.openAt = performance.now();
     let placed = '';
     const place = () => {
       const cv = glr.canvas, dpr = getEffectiveDPR();
@@ -447,14 +480,21 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       lastTs = ts;
 
       const V = _view;
-      ctStep(V, dt);
+      if (st.hold && (performance.now() - st.openAt >= CT_FIRST_WAIT_MS
+        || !(st.waits || (V.opened && V.rootKey === data.root && ctNameT(V.p) > 0 && _namesWait(glr.atlas))))) {
+        st.hold = false;
+        openView(data);
+        st.sceneStale = true; st.dirty = true;
+      }
+      const hold = st.hold;
+      if (!hold) ctStep(V, dt);
       const s = ctScreenScale(w, h);
       const aCss = s * V.p / CT_CELL;
-      if ((st.panX !== 0 || st.panY !== 0) && aCss > 0) {
+      if (!hold && (st.panX !== 0 || st.panY !== 0) && aCss > 0) {
         const step = ARROW_PAN_PX_PER_SEC * s * (st.panFast ? ARROW_FAST : 1) * (dt < 0.1 ? dt : 0.1);
         ctDrag(V, -st.panX * step, -st.panY * step, aCss);
       }
-      ctClampCentre(V, data.lay);
+      if (!hold) ctClampCentre(V, data.lay);
 
       const dark = isGameDark();
       if (dark !== st.dark) {
@@ -470,7 +510,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
         st.cTest = gs.isTestMode; st.cMode = gm.mode; st.cTeam = gm.playerTeam; st.cCrown = crown;
         st.sceneStale = true;
       }
-      if (st.sceneStale) {
+      if (st.sceneStale && !hold) {
         st.sceneStale = false;
         glr.upload(buildClassTreeScene(data, tankMapRef.current, dark,
           (id, keepOwn) => logic.playerTankColorTeamIndex(id, keepOwn), _partsPending));
@@ -494,7 +534,8 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       } else if (_pendingNames) {
         let missing = false;
         for (const nm of _pendingNames) if (!at.cells.has(nm)) { missing = true; break; }
-        if (missing) { at.reset(atlasFont, atlasStroke, ink, SMALL_FIX.R1187T !== 0 ? [..._pendingNames, ...at.cells.keys()] : [...at.cells.keys(), ..._pendingNames]); at.askFontFor(fonts ?? null); }
+        if (missing && SMALL_FIX.R1187TS !== 0 && at.grow(_pendingNames)) at.askFontFor(fonts ?? null);
+        else if (missing) { at.reset(atlasFont, atlasStroke, ink, SMALL_FIX.R1187T !== 0 ? [..._pendingNames, ...at.cells.keys()] : [...at.cells.keys(), ..._pendingNames]); at.askFontFor(fonts ?? null); }
         _pendingNames = null;
       }
       const nameT = ctNameT(V.p);
@@ -504,6 +545,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       }
       if (glr.syncNames() && nameT > 0) st.dirty = true;
       if (glr.takeRestored()) st.dirty = true;
+      if (hold) return;
       if (SMALL_FIX.R1187N !== 0 && _slidesStep(st, data, glr, aCss, dev, nameT, ts)) st.dirty = true;
 
       const cw = glr.canvas.width, ch = glr.canvas.height;
@@ -545,6 +587,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     if (!root) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (stateRef.current.hold) return;
       ctOnWheel(_view, e.deltaY, e.deltaMode);
     };
 
@@ -565,6 +608,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       if (e.button !== 0) return;
       const st = stateRef.current;
       inputRef.current?.blur();
+      if (st.hold) return;
       toLocal(e);
       st.isDragging = true;
       st.dragStartX = _lx;
@@ -610,7 +654,11 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
           const lay = data.lay;
           for (let t = 0; t < lay.tileNode.length; t++) {
             if (lay.tileCol[t] === col && lay.tileRow[t] === row) {
-              logic.evolveToTank(data.nodes[lay.tileNode[t]].id, true );
+              const pick = data.nodes[lay.tileNode[t]].id;
+              if (SMALL_FIX.R1187O !== 0 && (pick === (logic.state.currentTankFileName ?? '') || logic.state.playerEvolutionLocked)) { logic.closeClassTree(); return; }
+              const up = data.nodes[lay.tileNode[t]].parent;
+              if (up >= 0) realmWalked(data.nodes[up].id, pick);
+              logic.evolveToTank(pick, true );
               logic.updateState({ classTreeOpen: false });
               return;
             }
@@ -643,6 +691,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
       if (e.cancelable) e.preventDefault();
       inputRef.current?.blur();
       stateRef.current.isDragging = false;
+      if (stateRef.current.hold) return;
       const was = tch.n;
       readFingers(e);
       if (was === 0 && tch.n === 1) { tch.sx = tch.lx; tch.sy = tch.ly; tch.far = false; }
@@ -707,9 +756,10 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     const input = inputRef.current;
     if (!input) return;
     const setQuery = (q: string) => {
+      const data = dataRef.current;
+      if (stateRef.current.hold && data) { stateRef.current.hold = false; ctOpenView(data); }
       if (q === _view.query) return;
       _view.query = q;
-      const data = dataRef.current;
       if (!data) return;
       setClassTreeQuery(data, q);
       ctCentreOn(_view, data.lay);
@@ -803,7 +853,7 @@ const ClassTreeView: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     >
       <div ref={barRef} style={{ position: 'absolute', left: '50%', top: 0, width: 0, height: 0 }}>
         <div style={{ ...piece(CT_BAR_X_L, CT_BAR_BTN), background: _PAL[th][CT_SLOT_RED] }}
-          onClick={() => logic.updateState({ classTreeOpen: false })}>
+          onClick={() => { if (SMALL_FIX.G1462 !== 0) logic.closeClassTree(); else logic.updateState({ classTreeOpen: false }); }}>
           <svg style={pathBox} viewBox={`0 0 ${CT_BAR_BTN} ${CT_BAR_H}`}>
             <path d="M10 10L30 30M30 10L10 30" stroke={_TEXT_CSS[th]} strokeWidth={3} strokeLinecap="round" fill="none" />
           </svg>

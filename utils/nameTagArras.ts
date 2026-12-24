@@ -6,6 +6,9 @@ const tagWhole = SMALL_FIX.R994 !== 0 ? lbWhole : lbU32;
 
 export const TAG_NAME_FONT = 0.55;
 export const TAG_SCORE_FONT = 0.3;
+export const TAG_PAL = '\uE0FA';
+export const TAG_PAL_W = 0.8;
+export const TAG_PAL_GAP = 0.26;
 export const TAG_NAME_TOP = 2.4;
 export const TAG_NAME_TOP_ALONE = 2.0;
 export const TAG_SCORE_TOP = 1.75;
@@ -86,6 +89,7 @@ export function tagBarAlphaAt(E: number, op: number): number {
 
 export function tagFillCss(dark: boolean): string { return hudColors(dark).text; }
 export function tagOutlineCss(dark: boolean): string { return hudColors(dark).ink; }
+export function tagPalCss(dark: boolean): string { return hudColors(dark).health; }
 
 export function tagFontCss(px: number): string {
   return `bold ${px}px ${HUD_FONT_FAMILY}`;
@@ -396,6 +400,7 @@ export interface TagCache {
   scoreKey: number;
   scoreText: string;
   life: string | undefined;
+  pal: TagLine | null;
 }
 
 function newLine(): TagLine {
@@ -499,6 +504,7 @@ export interface TagTank {
   isBaseProtector?: boolean;
   _mevF?: number;
   id?: string;
+  palMark?: boolean;
 }
 
 export interface TagView {
@@ -511,6 +517,25 @@ export interface TagView {
   showScores: boolean;
   allNames?: boolean;
   startOf?: (t: TagTank) => number;
+}
+
+function palQuad(
+  cache: TagCache, left: number, top: number, f10: number, l10: number, r: number, g: number,
+  v: TagView, atlas: TagAtlas, sink: TagSink, out: Float32Array, quads: number, room: number,
+): number {
+  if (quads + 1 >= room) return quads;
+  const line = cache.pal ?? (cache.pal = newLine());
+  const e = lineEntry(line, false, TAG_PAL, f10, l10, r, v, atlas, sink);
+  if (e === null) return quads;
+  const L = l10 / 10, s = f10 / e.f10, w = e.w * s, x = left - TAG_PAL_GAP * f10 / 10 - w * 0.5;
+  const qw = e.bw * s, qh = e.bh * s;
+  const cx = tagBoxLeft(x, w, L) + tagTextX(w, L) - s * tagTextX(e.w, e.lw) + qw / 2;
+  const cy = tagBoxTop(top, L) + tagTextY(f10 / 10, L) - s * tagTextY(e.font, e.lw) + qh / 2;
+  if (cx + qw * 0.5 <= 0 || cx - qw * 0.5 >= v.W || cy + qh * 0.5 <= 0 || cy - qh * 0.5 >= v.H) return quads;
+  const o = quads * TAG_QUAD_FLOATS;
+  out[o] = cx; out[o + 1] = cy; out[o + 2] = qw; out[o + 3] = qh; out[o + 4] = g;
+  out[o + 5] = e.u0; out[o + 6] = e.v0; out[o + 7] = e.uw; out[o + 8] = e.vh;
+  return quads + 1;
 }
 
 export function tagNamed(t: TagTank): boolean {
@@ -553,11 +578,11 @@ export function runNameTags(
     const sy = (py - v.camY) * zoom + halfH;
     let cache = _caches.get(t);
     if (cache === undefined) {
-      cache = { name: newLine(), score: newLine(), scoreKey: -1, scoreText: '', life: t.id };
+      cache = { name: newLine(), score: newLine(), scoreKey: -1, scoreText: '', life: t.id, pal: null };
       _caches.set(t, cache);
       TAG_STATS.caches++;
     } else if (cache.life !== t.id) {
-      cache.name = newLine(); cache.score = newLine(); cache.scoreKey = -1; cache.scoreText = ''; cache.life = t.id;
+      cache.name = newLine(); cache.score = newLine(); cache.scoreKey = -1; cache.scoreText = ''; cache.life = t.id; cache.pal = null;
     }
 
     for (let k = 0; k < 2; k++) {
@@ -606,6 +631,7 @@ export function runNameTags(
         cx = tagBoxLeft(sx, wS, L) + tagTextX(wS, L) - s * tagTextX(e.w, e.lw) + qw / 2;
         cy = tagBoxTop(top, L) + tagTextY(f10 / 10, L) - s * tagTextY(e.font, e.lw) + qh / 2;
       }
+      if (k === 0 && t.palMark === true) quads = palQuad(cache, sx - e.w * (f10 / e.f10) * 0.5, top, f10, l10, r, g, v, atlas, sink, out, quads, room);
       if (cx + qw * 0.5 <= 0 || cx - qw * 0.5 >= v.W || cy + qh * 0.5 <= 0 || cy - qh * 0.5 >= v.H) continue;
       const o = quads * TAG_QUAD_FLOATS;
       out[o] = cx; out[o + 1] = cy; out[o + 2] = qw; out[o + 3] = qh; out[o + 4] = g;

@@ -8,8 +8,10 @@ import { solidStill } from '../utils/solidArras';
 import { CT_CELL, CT_TILE, CT_RING_UNITS, CT_LINE_UNITS, CT_BAR_FONT } from '../utils/classTreeArras';
 import {
   CT_MESH_BARREL, CT_MESH_CIRCLE, CT_MESH_POLY0, CT_MESH_POLY_MAX_SIDES, CT_MESH_CROSS, CT_MESH_STAR0,
-  ctStarMeshes, CT_PART_STRIDE,
+  ctStarMeshes, CT_PART_STRIDE, ctGlassOf,
 } from '../utils/classTreeIcon';
+import { LibraryGL, type LibFrame, type LibPass, type LibSlot } from './library/libraryGL';
+import { tankPicture, type LibPicture } from './library/libraryPictures';
 
 export const CT_TILE_STRIDE = 8;
 export const CT_GPU_PART_STRIDE = 12;
@@ -55,7 +57,9 @@ export interface CtPacked {
   segCount: number;
   segs: Float32Array;
   batches: CtPartBatch[];
+  seen: CtSeenTile[];
 }
+export interface CtSeenTile { col: number; x: number; y: number; pic: LibPicture; }
 
 export function ctPackScene(inp: CtSceneInput): CtPacked {
   const n = inp.tileCol.length;
@@ -81,10 +85,12 @@ export function ctPackScene(inp: CtSceneInput): CtPacked {
   }
 
   const perMesh = new Map<number, Int32Array>();
+  const seen: CtSeenTile[] = [];
   for (let i = 0; i < n; i++) {
     const t = order[i];
     const parts = inp.tileParts[t];
     if (!parts) continue;
+    if (ctGlassOf(parts) !== null) { seen.push({ col: inp.tileCol[t], x: tiles[i * CT_TILE_STRIDE], y: tiles[i * CT_TILE_STRIDE + 1], pic: tankPicture(parts) }); continue; }
     const c = inp.tileCol[t];
     for (let p = 0; p < parts.length; p += CT_PART_STRIDE) {
       const m = parts[p];
@@ -107,7 +113,7 @@ export function ctPackScene(inp: CtSceneInput): CtPacked {
   for (let i = 0; i < n; i++) {
     const t = order[i];
     const parts = inp.tileParts[t];
-    if (!parts) continue;
+    if (!parts || ctGlassOf(parts) !== null) continue;
     const c = inp.tileCol[t];
     const cx = tiles[i * CT_TILE_STRIDE], cy = tiles[i * CT_TILE_STRIDE + 1];
     const dStep = ctPartDepthStep(parts.length / CT_PART_STRIDE);
@@ -125,7 +131,7 @@ export function ctPackScene(inp: CtSceneInput): CtPacked {
   }
 
   const segCount = Math.floor(inp.segs.length / CT_SEG_STRIDE);
-  return { cols, tileCount: n, tiles, tileColStart, order, names, segCount, segs: Float32Array.from(inp.segs), batches };
+  return { cols, tileCount: n, tiles, tileColStart, order, names, segCount, segs: Float32Array.from(inp.segs), batches, seen };
 }
 
 export function ctVisibleCols(cx: number, w: number, a: number, cols: number, out: Int32Array): void {
@@ -372,6 +378,22 @@ export class NameAtlas {
   add(names: Iterable<string>): void {
     for (const n of names) if (!this.cells.has(n)) this.queue.push(n);
   }
+  grow(names: Iterable<string>): boolean {
+    const ctx = this.ctx;
+    if (!this.canvas || !ctx) return false;
+    ctx.font = this.font();
+    const ch = Math.ceil(this.fontPx * 1.3 + this.strokePx + 4);
+    const all = [...new Set([...names, ...this.queue.slice(this.qi)])].filter(n => !this.cells.has(n));
+    let x = this.x, y = this.y, rh = this.rowH;
+    for (const n of all) {
+      const w = Math.min(ATLAS_W, Math.ceil(ctx.measureText(n).width + this.strokePx + 4));
+      if (x + w > ATLAS_W) { x = 0; y += rh; rh = 0; }
+      if (y + ch > this.height) return false;
+      x += w; if (ch > rh) rh = ch;
+    }
+    this.queue = all; this.qi = 0;
+    return true;
+  }
   pending(): boolean { return this.qi < this.queue.length; }
   askFontOnMount(fonts: CtFontSet | null): void {
     if (SMALL_FIX.G1358 !== 0 || this.fontReady) return;
@@ -490,6 +512,10 @@ export class ClassTreeGL {
     pTile: -1, pPos: -1, pRot: -1, pScale: -1, pColor: -1, pAspect: -1, pDepth: -1,
     cTile: -1, cPos: -1, cScale: -1, cColor: -1, cDepth: -1 };
   readonly atlas = new NameAtlas();
+  private lib: LibraryGL | null = null;
+  private seenSlots: LibSlot[] = [];
+  private seenPass: LibPass = { x: 0, y: 0, w: 0, h: 0, iconPx: 0, slots: [], count: 0 };
+  private seenFrame: LibFrame = { w: 0, h: 0, dark: false, ink: [0, 0, 0], blend: 0, veil: [1, 1, 1], passes: [this.seenPass], passCount: 1 };
 
   constructor() {
     this.canvas = document.createElement('canvas');
@@ -526,15 +552,35 @@ export class ClassTreeGL {
     return p;
   }
 
+  private begin(vs: string, fs: string): { p: WebGLProgram; v: WebGLShader; f: WebGLShader } {
+    const gl = this.gl!;
+    const v = gl.createShader(gl.VERTEX_SHADER)!, f = gl.createShader(gl.FRAGMENT_SHADER)!, p = gl.createProgram()!;
+    gl.shaderSource(v, vs); gl.compileShader(v);
+    gl.shaderSource(f, fs); gl.compileShader(f);
+    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+    return { p, v, f };
+  }
+  private ended(b: { p: WebGLProgram; v: WebGLShader; f: WebGLShader }): WebGLProgram | null {
+    const gl = this.gl!;
+    if (gl.getProgramParameter(b.p, gl.LINK_STATUS)) return b.p;
+    console.error('[ClassTreeGL] link:', gl.getProgramInfoLog(b.p), gl.getShaderInfoLog(b.v), gl.getShaderInfoLog(b.f));
+    return null;
+  }
+
   private init(): void {
     const gl = this.gl;
     this.ok = false;
     if (!gl) { console.error('[ClassTreeGL] WebGL2 is not available'); return; }
-    this.partProg = this.compile(PART_VS, GEOM_FRAG_SRC);
-    this.circProg = this.compile(CIRCLE_VS, CIRCLE_FRAG_SRC);
-    this.tileProg = this.compile(TILE_VS, TILE_FS);
-    this.lineProg = this.compile(LINE_VS, LINE_FS);
-    this.labelProg = this.compile(LABEL_VS, LABEL_FS);
+    if (SMALL_FIX.R1245 !== 0) {
+      const a = this.begin(PART_VS, GEOM_FRAG_SRC), b = this.begin(CIRCLE_VS, CIRCLE_FRAG_SRC), c = this.begin(TILE_VS, TILE_FS), d = this.begin(LINE_VS, LINE_FS), e = this.begin(LABEL_VS, LABEL_FS);
+      this.partProg = this.ended(a); this.circProg = this.ended(b); this.tileProg = this.ended(c); this.lineProg = this.ended(d); this.labelProg = this.ended(e);
+    } else {
+      this.partProg = this.compile(PART_VS, GEOM_FRAG_SRC);
+      this.circProg = this.compile(CIRCLE_VS, CIRCLE_FRAG_SRC);
+      this.tileProg = this.compile(TILE_VS, TILE_FS);
+      this.lineProg = this.compile(LINE_VS, LINE_FS);
+      this.labelProg = this.compile(LABEL_VS, LABEL_FS);
+    }
     if (!this.partProg || !this.circProg || !this.tileProg || !this.lineProg || !this.labelProg) return;
     this.a2c = (gl.getParameter(gl.SAMPLES) as number) > 0;
     const U = (p: WebGLProgram, n: string, k: string) => { this.u[k] = gl.getUniformLocation(p, n); };
@@ -686,9 +732,29 @@ export class ClassTreeGL {
     gl.bindVertexArray(null);
     if (this.labelData.length < packed.tileCount * CT_LABEL_STRIDE) this.labelData = new Float32Array(packed.tileCount * CT_LABEL_STRIDE);
     this.labelVersion = -1;
+    this.seenSlots = packed.seen.map((s) => ({ pic: s.pic, x: 0, y: 0, fade: 0 }));
+    if (packed.seen.length > 0 && this.lib === null) this.lib = new LibraryGL(this.canvas);
+  }
+
+  private drawSeen(f: CtFrame, seen: readonly CtSeenTile[], c0: number, c1: number): void {
+    if (this.lib === null || !this.lib.ready) return;
+    const P = this.seenPass, F = this.seenFrame;
+    P.count = 0;
+    for (let i = 0; i < seen.length; i++) {
+      const s = seen[i];
+      if (s.col < c0 || s.col > c1) continue;
+      const o = this.seenSlots[i];
+      o.x = (s.x - f.cx) * f.a + f.px; o.y = (s.y - f.cy) * f.a + f.py;
+      P.slots[P.count++] = o;
+    }
+    if (P.count === 0) return;
+    P.w = f.w; P.h = f.h; P.units = f.icon; P.iconPx = f.icon * f.a;
+    F.w = f.w; F.h = f.h; F.ink = f.ink; F.blend = f.strokeBlend;
+    this.lib.drawOver(F);
   }
 
   release(): void {
+    this.lib?.freeFrames();
     this.canvas.width = 1; this.canvas.height = 1;
   }
 
@@ -807,6 +873,7 @@ export class ClassTreeGL {
       }
       if (this.a2c) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       gl.disable(gl.DEPTH_TEST);
+      if (pk.seen.length > 0) this.drawSeen(f, pk.seen, c0, c1);
     }
 
     if (f.nameScale > 0 && this.texH > 0 && t1 > t0) {
