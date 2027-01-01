@@ -55,6 +55,7 @@ export const CALLS_VIEW: ReadonlySet<string> = new Set([
   'portalModeName', 'portalModePlayersText', 'tankKindWordOf', 'enemyStatNamesType', 'playerAutoTurretRange',
   'getEntityPosition', 'getEntityRenderRadius', 'spawnerHolding',
   '_plHitBeh',
+  'playerTankIsDread',
   '_cameraXOfPlayer', '_cameraYOfPlayer',
 ]);
 
