@@ -3,6 +3,7 @@ import { reach } from './file';
 
 const LONG: Record<string, string> = {};
 for (const row of `u:you|r:are|ur:your|y:why|im:i am|dont:do not|cant:can not|whats:what is|wheres:where is|whos:who is|hows:how is|wanna:want to|gonna:going to|gotta:got to|idk:i do not know|ppl:people|rn:right now|brb:be right back|gtg:have to go|afk:away|theyre:they are|isnt:is not|arent:are not|wont:will not|didnt:did not|doesnt:does not|havent:have not|ill:i will|ive:i have|thats:that is|its:it is|hes:he is|shes:she is|theres:there is|lets:let us|bestie:best friend|besties:best friends|goodnight:good night|goodmorning:good morning|tdm:team|ffa:free for all|xp:experience|hp:health|gg:good game|wbu:what about you`.split('|')) { const k = row.indexOf(':'); LONG[row.slice(0, k)] = row.slice(k + 1); }
+Object.setPrototypeOf(LONG, null);
 export const plainOf = (text: string, names: (w: string) => boolean): string => wordsOf(text).map((w) => (w === '#' ? '7' : names(w) ? 'bob' : LONG[w] ?? w)).join(' ');
 const RW = ['peace', 'team', 'provoke', 'leave', 'keepup', 'help', 'attack', 'come', 'wait', 'stop', 'move', 'hello', 'bye', 'thanks', 'sorry', 'laugh', 'praise', 'howareyou', 'doing', 'why', 'areyoubot', 'yes', 'no', 'you', 'all', 'nobody', 'name', 'again', 'question'];
 export const RULE_PIECES = 2 + 2 * RW.length;

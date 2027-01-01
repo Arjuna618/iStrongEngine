@@ -1,3 +1,4 @@
+import { undoMapStep, redoMapStep } from '../shell/undoActions';
 import { NoSettingUndo } from '../kit/settingUndo';
 import { shortcutKey } from '../../utils/shortcutKey';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
@@ -66,8 +67,8 @@ export const MapEventsWindow: React.FC<{ logic: GameLogic; areaId: string; page:
   }, [logic, areaId, seenDoc, seenZones]);
   const maxH = useModalMaxHeight();
   const bodyH = Math.max(320, Math.min(860, maxH - 58));
-  const undo = () => { logic.undoMapEdit(); ctx.refresh(); };
-  const redo = () => { logic.redoMapEdit(); ctx.refresh(); };
+  const undo = () => { undoMapStep(logic); ctx.refresh(); };
+  const redo = () => { redoMapStep(logic); ctx.refresh(); };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -77,7 +78,7 @@ export const MapEventsWindow: React.FC<{ logic: GameLogic; areaId: string; page:
       if (typing || !(e.ctrlKey || e.metaKey) || shortcutKey(e) !== 'z' || readOnly) return;
       if (SMALL_FIX.G1175 !== 0 && templatesOpen.current) return;
       e.preventDefault();
-      if (e.shiftKey) { logic.redoMapEdit(); } else { logic.undoMapEdit(); }
+      if (e.shiftKey) { redoMapStep(logic); } else { undoMapStep(logic); }
       ctx.refresh();
     };
     window.addEventListener('keydown', onKey);

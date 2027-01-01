@@ -28,8 +28,11 @@ const seatOf = (p: PackPiece): string => {
   return t.fireWithTank === true || t.autoCircleFixed === true ? 'w' : t.independent === false ? 't' : 'a';
 };
 const r3 = (v: number): string => String(+v.toPrecision(3));
+const AIM_TOP: Record<string, number> = { 'bullet|glide': 3.7, 'sustained|glide': 3.7, 'trap|glide': 5.1 };
+const aimsNow = (p: PackPiece): boolean => { const t = p as PackPiece & { autoCircleSpin?: unknown; autoCircleSpinDirection?: unknown }; return t.turretType === 'auto' && t.autoCircleSpin === false && t.autoCircleSpinDirection === -1; };
 export function bossGuns(d: PackData, by: (seat: string, gun: string, v: number) => number): { power: number; guns: [PackPiece, number][] } {
   return gunPowers(d, (t, top, cls, v) => {
+    if (SMALL_FIX.R1380 !== 0 && AIM_TOP[cls] !== undefined && aimsNow(top)) v *= AIM_TOP[cls];
     const seat = cls + '|' + seatOf(top), p = (t as { projectileType?: { lifetime?: unknown } }).projectileType;
     return by(seat, seat + '|' + r3(num(t.bulletDamage)) + '|' + r3(num(t.bulletHealthBase)) + '|' + r3(num(p && p.lifetime) || num(t.bulletLifetime)), v);
   });
@@ -67,17 +70,24 @@ function sentryPower(key: string, d: PackData): number {
   return SENTRY_TOP / was;
 }
 const RAM_HIT = 48;
-export function bossTotal(key: string, d: PackData): number {
+export function bossTotal(key: string, d: PackData, healthK = 1): number {
   const b = d as PackData & { tankHP?: unknown; tankShieldCapacity?: unknown; tankBodyDamage?: unknown };
   let hit = bossHit(key, d);
   if (SMALL_FIX.R1287 !== 0 && key.startsWith('rb~X~')) hit += RAM_HIT * num(b.tankBodyDamage);
-  return Math.sqrt(Math.max(0, hit) * Math.max(0, num(b.tankHP) + num(b.tankShieldCapacity)));
+  return Math.sqrt(Math.max(0, hit) * Math.max(0, num(b.tankHP) / healthK + num(b.tankShieldCapacity)));
 }
 export function bossHeld(key: string, hit: number): void { if (SMALL_FIX.R1288 !== 0) leave(key, hit); }
 export function bossHit(key: string, d: PackData): number {
   const left = SMALL_FIX.R1288 !== 0 ? _left.get(key) : undefined;
+  return left !== undefined ? left : gunsHit(key, d);
+}
+export function bossBuffed(key: string, d: PackData, buff: (d: PackData) => boolean): void {
+  const left = SMALL_FIX.R1398 !== 0 && SMALL_FIX.R1288 !== 0 ? _left.get(key) : undefined, was = left !== undefined ? gunsHit(key, d) : 0;
+  if (buff(d) && left !== undefined && was > 0) leave(key, left + gunsHit(key, d) - was);
+}
+function gunsHit(key: string, d: PackData): number {
   const kind = bossKind(key);
-  return left !== undefined ? left : key.startsWith('rb~S~') ? tankPower(d).power : kind === 's' && SMALL_FIX.G1555 !== 0 ? sentryStrength(key, d).power : kind === 'O' && SMALL_FIX.R1295 !== 0 ? eternalStrength(key, d).power : bossStrength(kind, d).power;
+  return key.startsWith('rb~S~') ? tankPower(d).power : kind === 's' && SMALL_FIX.G1555 !== 0 ? sentryStrength(key, d).power : kind === 'O' && SMALL_FIX.R1295 !== 0 ? eternalStrength(key, d).power : bossStrength(kind, d).power;
 }
 export function bossPower(key: string, d: PackData, base: PackData | null): number {
   const kind = bossKind(key), form = BOSS_FORM[kind];

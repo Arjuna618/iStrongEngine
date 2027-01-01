@@ -12,6 +12,7 @@ import {
   RENDER_QUALITY_LEVELS, getRenderQualitySetting, setRenderQualitySetting,
   subscribeRenderQuality, getAutoChosenScale, renderQualityLabel, type RenderQualitySetting,
 } from '../utils/renderQuality';
+import { canView3D, getMouse3D, getView3D, MOUSE_3D_MAX, MOUSE_3D_MIN, setMouse3D, setView3D, subscribeView3D } from '../utils/view3d';
 import {
   FRAME_RATE_PRESETS, FRAME_RATE_CUSTOM_MIN, FRAME_RATE_CUSTOM_MAX, getFrameRateSetting, getFrameRateCustom,
   setFrameRateSetting, setFrameRateCustom, subscribeFrameRate, type FrameRateSetting,
@@ -91,6 +92,9 @@ export const SandboxSettingsUI: React.FC<Props> = ({ logic, onUpdate, className,
   }, []);
 
   const [quality, setQuality] = useState<RenderQualitySetting>(() => getRenderQualitySetting());
+  const [view3D, setView3DShown] = useState<boolean>(() => getView3D());
+  const [mouse3D, setMouse3DShown] = useState<number>(() => getMouse3D());
+  useEffect(() => subscribeView3D(() => { setView3DShown(getView3D()); setMouse3DShown(getMouse3D()); }), []);
   const [autoScale, setAutoScale] = useState<number>(() => getAutoChosenScale());
   useEffect(() => subscribeRenderQuality(() => {
     setQuality(getRenderQualitySetting());
@@ -168,6 +172,14 @@ export const SandboxSettingsUI: React.FC<Props> = ({ logic, onUpdate, className,
             ? "Draws the world at a lower resolution for more speed on weaker machines: 3/4 of the width and height draws about half the pixels, 1/2 a quarter, 1/3 a ninth. The HUD, minimap and text always stay sharp. Auto lowers it only while the game struggles, and raises it back when it can."
             : "Draws the world at a lower resolution for more speed on weaker machines. The HUD, minimap and text always stay sharp. Auto lowers quality only while the game struggles, and raises it back when it can."}
           value={String(quality)} onChange={handleQualityChange} options={QUALITY_OPTIONS} />
+        {canView3D() && <ToggleRow label="3D View" description="See the match in 3D, drawn by hand."
+          help="The same match seen from above and behind, with walls, tanks and shapes that stand up. The keys and the aim stay the same. Drones and minions, yours and those of bots, reach as far as you can see. The editors stay flat. The moving pictures behind the main menu are in 3D too. Press B in a match to go from the top view to the one behind your tank, to first person and back."
+          checked={view3D} onChange={setView3D} />}
+        {canView3D() && <Reveal when={view3D}>
+          <SliderRow label="Mouse Sensitivity" value={mouse3D} onChange={v => setMouse3D(Math.round(v))} min={MOUSE_3D_MIN} max={MOUSE_3D_MAX} logScale keepUnit={1}
+            dragSnap={v => (v > 95 && v < 105 ? 100 : v > 396 ? MOUSE_3D_MAX : v)} format={v => `${Math.round(v)}%`} minLabel="Slower" maxLabel="Faster"
+            help="How fast the mouse turns the view behind your tank and in first person. The middle is the normal speed. The top view does not change." />
+        </Reveal>}
         {SMALL_FIX.RQ958 !== 0 && <SelectRow label="Frame Rate"
           description="Limit how often the game draws."
           help="Normal draws as often as your screen and computer allow. A number is a limit, not a promise: the game never draws faster than it, and draws slower when your computer cannot keep up. The game itself runs the same at every limit; only the drawing changes. A lower limit saves power and heat. Custom lets you type your own limit."

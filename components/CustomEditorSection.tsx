@@ -26,6 +26,7 @@ import {
 import { GRID_SPACING } from '../game/constants';
 import { PUMPKIN_ROCKS_ONLY_TIP, toastPumpkinRockMin } from './shared/labels';
 import { useToast } from './ui/Toast';
+import { undoMapStep, redoMapStep } from './shell/undoActions';
 import { PaintRows } from './shared/PaintRows';
 import { MISSING_MODES } from '../game/missingModesSwitch';
 import type { MapPaint } from '../types';
@@ -274,14 +275,14 @@ export const CustomEditorSection: React.FC<Props> = ({
       <div className="pt-2 border-t border-[var(--alpha-divider)] space-y-2">
         <div className="flex gap-2 min-w-0">
           <button
-            onClick={() => { logic.undoMapEdit(); onUpdate(); }}
+            onClick={() => { undoMapStep(logic); onUpdate(); }}
             disabled={!logic.canUndoMapEdit()}
             className="k-btn k-btn-secondary k-btn-sm flex-1 min-w-0"
           >
             <Undo2 size={13} className="shrink-0" /> Undo
           </button>
           <button
-            onClick={() => { logic.redoMapEdit(); onUpdate(); }}
+            onClick={() => { redoMapStep(logic); onUpdate(); }}
             disabled={!logic.canRedoMapEdit()}
             className="k-btn k-btn-secondary k-btn-sm flex-1 min-w-0"
           >

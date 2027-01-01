@@ -1,3 +1,5 @@
+import { signs3D } from './view3d';
+
 export const DBG_LINE_BATCH = 'dbg_line';
 export const DBG_DISC_BATCH = 'dbg_disc';
 export const DBG_CAP_BATCH = 'dbg_cap';
@@ -36,6 +38,19 @@ export function ovlLine(
     x0: number, y0: number, x1: number, y1: number,
     width: number, r: number, g: number, b: number, a: number,
 ): void {
+    const s3 = signs3D();
+    if (s3 !== null) {
+        s3.at(x0, y0, 0); x0 = s3.x; y0 = s3.y; const k0 = s3.k;
+        s3.at(x1, y1, 0); x1 = s3.x; y1 = s3.y;
+        if (!(k0 > 0) || !(s3.k > 0)) return;
+    }
+    _bar(gl, x0, y0, x1, y1, width, r, g, b, a);
+}
+function _bar(
+    gl: GeomSink,
+    x0: number, y0: number, x1: number, y1: number,
+    width: number, r: number, g: number, b: number, a: number,
+): void {
     const dx = x1 - x0, dy = y1 - y0;
     const len = Math.sqrt(dx * dx + dy * dy);
     if (len < 1e-6) return;
@@ -49,6 +64,8 @@ export function ovlDisc(
     r: number, g: number, b: number, a: number,
 ): void {
     if (radius <= 0) return;
+    const s3 = signs3D();
+    if (s3 !== null) { s3.at(cx, cy, 0); cx = s3.x; cy = s3.y; if (!(s3.k > 0)) return; }
     gl.pushGeomInstance(DBG_DISC_BATCH, cx, cy, 0, radius, radius, r, g, b, 0, OVL_DEPTH, 1.0, a);
 }
 
@@ -58,7 +75,7 @@ export function ovlCapsule(
     width: number, r: number, g: number, b: number, a: number,
 ): void {
     const cap = width * 0.5;
-    ovlLine(gl, x0, y0, x1, y1, width, r, g, b, a);
+    _bar(gl, x0, y0, x1, y1, width, r, g, b, a);
     if (cap <= 0) return;
     const ang = Math.atan2(y1 - y0, x1 - x0);
     gl.pushGeomInstance(DBG_CAP_BATCH, x1, y1, ang, cap, cap, r, g, b, 0, OVL_DEPTH, 1.0, a);

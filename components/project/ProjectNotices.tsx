@@ -9,9 +9,11 @@ import { HdFileBox, ShieldQuestion } from '../ui/icons';
 import { useMenuStage } from '../kit/motion';
 import { useLeave } from '../kit/presence';
 import { useFocusScope } from '../kit/focusScope';
+import { openedWithout } from './restoreDoor';
 import { letPageGo } from '../../utils/leaveGuard';
-
+const WITHOUT_TEXT = 'The work this app keeps for you did not come back in time, so the app opened without it. It is safe in this browser: load the page again to try once more. What you make until then is not kept, so use Download Project File if you want to keep it.';
 function warningText(f: StorageFacts): string {
+  if (!f.storage && openedWithout()) return WITHOUT_TEXT;
   if (!f.storage) return 'This browser window cannot keep your work (its storage is off, for example in a private window). Your work is lost when the tab closes. Use Download Project File to keep it as a file.';
   if (f.wiped) return 'Your browser cleared the work this app had kept since your last visit. To be safe from this, download your projects now and then (File, Back Up Everything).';
   if (f.risky) return 'This browser may clear the work this app keeps if you do not visit for a while. Your projects stay safe if you download them now and then (File, Back Up Everything). Bookmarking this page can help the browser keep them.';
@@ -46,6 +48,7 @@ export const ProjectNotices: React.FC<{ active: boolean }> = ({ active }) => {
     const b = ui.boot;
     shownBoot.current = true;
     projectSystem()?.clearBootNotice();
+    if (openedWithout()) void showNotice('Your kept work is not open', WITHOUT_TEXT);
     if (b.lost) {
       void showNotice('Your last work could not be restored', 'It is kept aside and nothing was thrown away. The engine started fresh. You can download what is kept, so it can be repaired later.',
         { extra: { label: 'Download It', run: () => { void recoveryFile(); } } });
@@ -59,6 +62,7 @@ export const ProjectNotices: React.FC<{ active: boolean }> = ({ active }) => {
   useEffect(() => {
     if (!active || shownWarn.current || !ui.warn || !ui.facts) return;
     shownWarn.current = true;
+    if (openedWithout()) { projectSystem()?.hideWarning(); return; }
     void showStorageWarning(ui.facts, false).then(dontShow => { if (dontShow) dismissWarning(); projectSystem()?.hideWarning(); });
   }, [active, ui.warn, ui.facts]);
   const want: 'newer' | 'tab' | null = ui.view.storage === 'newer' ? 'newer' : (!ui.writer && active) ? 'tab' : null;

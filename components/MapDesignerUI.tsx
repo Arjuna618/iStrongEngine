@@ -23,6 +23,7 @@ import { mazeTypePickPatch } from './shared/mazeTypePick';
 import { gridBoxesOf, gridCommitPatch, scaleCommitPatch } from './shared/mapGridBoxes';
 import { CommitNumberInput } from './shared/CommitNumberInput';
 import { NumberBox } from './kit/NumberBox';
+import { settingWrite } from './kit/settingUndo';
 import { MapLibrarySlot } from './maps/MapLibraryWindow';
 import { MapLibraryButton } from './maps/MapLibraryButton';
 import { ROCK_PATTERN_NAMES, rockPatternOf, rockCardPickPatch } from './maps/rockCatalog';
@@ -52,6 +53,7 @@ import { keepExportCopy, routeProjectFiles, isProjectFileName, APP_FILE_ACCEPT, 
 import { VirtualList } from './kit/VirtualList';
 import { shiftEventsDoc, shiftZoneRows, shiftShape } from '../game/mapEvents/doc';
 import { BASE_AREAS, fitZonesToGrid } from '../game/baseAreas';
+import { movesBuiltGrid } from '../game/MapSystem';
 const AREA_ROW_H = 31;
 const AREA_ROWS = 8;
 import { Shuffle, Copy, Download, Upload, Trash2, Play, Plus, Layers, SlidersHorizontal, Pencil, HdGlobalRefresh, HdSphere, HdFileManagement, HdDashboardSquareAdd, HdInboxDownload, HdPaintBrush04, HdMapFile } from './ui/icons';
@@ -103,7 +105,7 @@ function BotSpawnAreasSection({ logic, multiArea, forceRender }: {
 
   const write = useCallback((mutate: (areas: AreaConfig[]) => AreaConfig[], patch?: Partial<MultiAreaMapConfig>) => {
     const mac = logic.state.multiAreaConfig;
-    logic.updateState({ multiAreaConfig: { ...mac, ...patch, areas: mutate(mac.areas) } });
+    settingWrite(() => logic.updateState({ multiAreaConfig: { ...mac, ...patch, areas: mutate(mac.areas) } }));
     forceRender(n => n + 1);
   }, [logic, forceRender]);
 
@@ -236,7 +238,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className,
   }, [logic, config.mapScale]);
 
   const _cfgOfRender = config;
-  const updateConfig = useCallback((partial: Partial<MapConfig>) => {
+  const updateConfigNow = useCallback((partial: Partial<MapConfig>) => {
     const config = SMALL_FIX.G1181 !== 0 && !activeArea ? logic.state.mapConfig : _cfgOfRender;
     { const left = changedOfPartial(partial, SMALL_FIX.R823 && !activeArea ? logic.state.mapConfig : config); if (left === null) return; partial = left; }
     if (partial.mazeType !== undefined) {
@@ -263,7 +265,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className,
         } };
       }
     }
-    if ('gridCells' in partial || 'gridCellsY' in partial) {
+    if (movesBuiltGrid(config, partial)) {
       const next = { ...config, ...partial };
       const dx = gridResizeShift(next.gridCells, config.gridCells);
       const dy = gridResizeShift(gridCellsYOf(next), gridCellsYOf(config));
@@ -315,14 +317,17 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className,
       }
     }
     if (isMultiArea && activeArea) {
-      const newAreaConfig = { ...activeArea.mapConfig, ...partial };
+      const world = SMALL_FIX.C840 !== 0 ? logic.state.multiAreaConfig : multiArea;
+      const own = SMALL_FIX.C840 !== 0 ? world.areas.find(a => a.id === activeArea.id) : activeArea;
+      if (!own) return;
+      const newAreaConfig = { ...own.mapConfig, ...partial };
       if (newAreaConfig.gridCellsY === undefined) delete newAreaConfig.gridCellsY;
-      const newAreas = multiArea.areas.map(a =>
+      const newAreas = world.areas.map(a =>
         a.id === activeArea.id ? { ...a, mapConfig: newAreaConfig } : a
       );
       logic.updateState({
-        multiAreaConfig: { ...multiArea, areas: newAreas },
-        mapConfig: activeArea.id === multiArea.areas[0]?.id ? newAreaConfig : logic.state.mapConfig,
+        multiAreaConfig: { ...world, areas: newAreas },
+        mapConfig: activeArea.id === world.areas[0]?.id ? newAreaConfig : logic.state.mapConfig,
       });
     } else {
       const newConfig = { ...logic.state.mapConfig, ...partial };
@@ -343,6 +348,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className,
     }
   }, [logic, scheduleRegen, isMultiArea, activeArea, multiArea, config.gridCells,
       config.mapScale, config.customMap, config.mazeType, scaleRockTool]);
+  const updateConfig = useCallback((partial: Partial<MapConfig>) => settingWrite(() => updateConfigNow(partial)), [updateConfigNow]);
 
   const confirmScaleConflict = useCallback(() => {
     if (!scaleConflict) return;
@@ -361,7 +367,7 @@ export const MapDesignerUI: React.FC<Props> = ({ logic, dataRegistry, className,
 
   const updateMultiAreaConfig = useCallback((partial: Partial<MultiAreaMapConfig>) => {
     const newMAC = { ...logic.state.multiAreaConfig, ...partial };
-    logic.updateState({ multiAreaConfig: newMAC });
+    settingWrite(() => logic.updateState({ multiAreaConfig: newMAC }));
     forceRender(n => n + 1);
 
     const _keys = Object.keys(partial);
@@ -1350,14 +1356,14 @@ count={multiArea.areas.length > 0 ? multiArea.areas.length : undefined}>
         }}
         onPlayMode={onPlayMode && !logic.state.isTestMode ? key => { const e = hiddenEntry(key); if (e) onPlayMode(resolvePlayConfig(e)); } : undefined}
         onLoadMode={(key, item) => {
-          const go = () => {
+          const go = () => settingWrite(() => {
             if (item) logic.applyGameModeFile(item.fileData.data as unknown as GameModeFile);
             else if (key) { const c = resolveEngineModeConfig(key); logic.applyGameMode(c); logic.regenerateMap(); }
             forceRender(n => n + 1);
-          };
+          });
           if (SMALL_FIX.R898 !== 0) {
             const work = logic.worldHoldsWork(activeAreaId);
-            const goClean = () => { logic.convertCustomMapsToGenerated(); go(); };
+            const goClean = () => settingWrite(() => { logic.convertCustomMapsToGenerated(); go(); });
             if (work && (logic.state.gameModeConfig.mode !== 'sandbox' || SMALL_FIX.R898S !== 0)) void askBeforeModeSwitch(item ? item.name : key ? engineModeLabel(key) : 'This mode').then(ok => { if (ok) goClean(); });
             else goClean();
           } else if (logic.worldHasHandRows(activeAreaId) || logic.isCustomMapActive()) void askChoice('This Map Holds Work', 'This mode takes the place of this map, its Map Events and its Custom Areas.', [{ value: 'yes', label: 'Use This Mode', primary: true }, { value: 'no', label: 'Cancel' }], 'no').then(a => { if (a === 'yes') { logic.convertCustomMapsToGenerated(); go(); } });

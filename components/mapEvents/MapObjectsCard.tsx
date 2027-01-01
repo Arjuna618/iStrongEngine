@@ -1,3 +1,4 @@
+import { undoMapStep, redoMapStep } from '../shell/undoActions';
 import React, { useEffect, useRef, useState } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
 import type { GameLogic } from '../../game/GameLogic';
@@ -365,6 +366,7 @@ export const EntityInspector: React.FC<{ logic: GameLogic; ctx: EvCtx; e: Placed
       <Group title="More Details" foldKey="entity-more" collapsible defaultOpen={false}>
         <ToggleRow label="Can Die" help="Off: nothing can kill it." checked={type.canDie !== false} onChange={v => putType('canDie', v)} />
         <ToggleRow label="Can Stand In A Wall" help="On: walls do not push it out, so it can stand half inside one and is drawn under it, as a door's button." checked={type.inWalls === true} onChange={v => putType('inWalls', v)} />   { }
+        <ToggleRow label="Seen Through Walls" help="In the 3D view, a thing near your tank shows faintly through a wall that hides it. Off: a wall hides all of it, as a door's button." checked={type.seenThroughWalls !== false} onChange={v => putType('seenThroughWalls', v ? undefined : false)} />   { }
         <ToggleRow label="Counts As A Kill" help="Off: its killer reads no line and no kill is counted, as a door's button or a generator." checked={type.countsAsKill !== false} onChange={v => putType('countsAsKill', v)} />
         <ToggleRow label="Seen By Bots" help="Off: bots act as if it were not there." checked={type.seenByBots !== false} onChange={v => putType('seenByBots', v)} />
         <ToggleRow label="On Leaderboard" help="Whether it stands on the leaderboard." checked={type.onLeaderboard === true} onChange={v => putType('onLeaderboard', v)} />
@@ -442,6 +444,7 @@ export const MapObjectsCard: React.FC<{ logic: GameLogic; areaId: string; onUpda
     if (mods.current.ctrl) {
       const was = me.marks.length ? me.marks : (me.hasSelection && me.selection.kind === kind ? [me.selection.id] : []);
       me.marks = was.includes(id) ? was.filter(x => x !== id) : [...was, id];
+      if (SMALL_FIX.C801 !== 0 && was.length > 1 && !me.marks.includes(id)) id = me.marks[me.marks.length - 1];
     } else if (mods.current.shift && me.hasSelection && me.selection.kind === kind) {
       const a = ids.indexOf(me.selection.id), b = ids.indexOf(id);
       me.marks = a >= 0 && b >= 0 ? ids.slice(Math.min(a, b), Math.max(a, b) + 1) : [id];
@@ -461,8 +464,10 @@ export const MapObjectsCard: React.FC<{ logic: GameLogic; areaId: string; onUpda
   const placedCount = () => ctx.doc?.placed?.length ?? 0;
   const duplicate = (kind: MapEditorKind, id: number) => {
     if (!roomFor(kind, 1)) return;
-    if (kind === 'entity') ctx.commit(d => duplicatePlaced(d!, id).doc);
-    else { const i = ctx.zones.findIndex(z => z.id === id); if (i >= 0) ctx.commit(d => duplicateZone(d!, i).doc); }
+    let made = -1;
+    if (kind === 'entity') ctx.commit(d => { const r = duplicatePlaced(d!, id); made = r.id; return r.doc; });
+    else { const i = ctx.zones.findIndex(z => z.id === id); if (i >= 0) ctx.commit(d => { const r = duplicateZone(d!, i); made = r.id; return r.doc; }); }
+    if (SMALL_FIX.R1357 !== 0 && made >= 0 && made !== id) { mods.current.ctrl = mods.current.shift = false; pick(kind, made); return; }
     onUpdate();
   };
   const mirror = (kind: MapEditorKind, id: number) => {
@@ -494,8 +499,8 @@ export const MapObjectsCard: React.FC<{ logic: GameLogic; areaId: string; onUpda
       <Button variant="secondary" size="sm" block onClick={() => setTemplates(true)}>Start From A Template</Button>
       <div className="k-ev-find">
         <SearchField value={query} onChange={setQuery} placeholder="Search this map" maxLength={TEXT_LIMITS.SEARCH_SMALL} />
-        <IconButton size="sm" label="Undo" disabled={!logic.canUndoMapEdit()} onClick={() => { logic.undoMapEdit(); onUpdate(); ctx.refresh?.(); }}><Undo2 size={14} /></IconButton>
-        <IconButton size="sm" label="Redo" disabled={!logic.canRedoMapEdit()} onClick={() => { logic.redoMapEdit(); onUpdate(); ctx.refresh?.(); }}><Redo2 size={14} /></IconButton>
+        <IconButton size="sm" label="Undo" disabled={!logic.canUndoMapEdit()} onClick={() => { undoMapStep(logic); onUpdate(); ctx.refresh?.(); }}><Undo2 size={14} /></IconButton>
+        <IconButton size="sm" label="Redo" disabled={!logic.canRedoMapEdit()} onClick={() => { redoMapStep(logic); onUpdate(); ctx.refresh?.(); }}><Redo2 size={14} /></IconButton>
       </div>
       <div className="k-ev-tabs-tight"><Tabs<string> value={tab} onChange={setTab} tabs={[{ value: 'areas', label: 'Custom Areas', count: zones.length }, { value: 'entities', label: 'Map Entities', count: placed.length }]} /></div>
       <SwapBox swapKey={tab} widthGlide={false}>

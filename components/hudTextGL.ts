@@ -1,6 +1,7 @@
 import type { WebGLBulletRenderer } from '../game/WebGLRenderer';
 import { tagAtlasReady, tagFontEpoch } from './nameTagGL';
 import { tagFontCss } from '../utils/nameTagArras';
+import { onPicturesLost } from '../utils/pictureLoss';
 import { htLayout, htKeepAlive, htReset, HT_STRIDE } from '../utils/hudTextGlyphs';
 import type { HtFrame, HtSink } from '../utils/hudTextGlyphs';
 
@@ -156,6 +157,7 @@ function keepCtx(w: number, h: number): CanvasRenderingContext2D | OffscreenCanv
 }
 
 let _pRows = -1;
+onPicturesLost(() => { _keep = null; _kc = null; _keepOk = false; _pRows = -1; });
 const _pText: string[] = [];
 const _pFill: string[] = [];
 let _pCanvasRow = new Uint8Array(64);

@@ -310,6 +310,13 @@ export const HUD_BAR_SCORE: HudBarGeom = { x0: 788, x1: 988, y: 1019, h: 14, fon
 export const HUD_BAR_KILL: HudBarGeom = { x0: 1012, x1: 1132, y: 1019, h: 14, font: 14 };
 export const HUD_BAR_SCORE_ALONE: HudBarGeom = { x0: 810, x1: 1110, y: 1019, h: 14, font: 14 };
 export const HUD_BAR_OUTLINE = 2.5;
+export const HUD_BAR_HEALTH: HudBarGeom = { x0: 735, x1: 1185, y: 1050, h: 12, font: 12 };
+export const HUD_HEALTH_LIFT = 20;
+export const HUD_CHAT_GAP = 14;
+export const HUD_HEALTH_MS = 480;
+export function hudHealthLift(k: number): number { return hudSmoothstep(k < 0.65 ? k / 0.65 : 1); }
+export function hudHealthAlpha(k: number): number { return hudSmoothstep(k > 0.4 ? (k - 0.4) / 0.6 : 0); }
+
 export const HUD_NAME_X = 960;
 export const HUD_NAME_Y = 985;
 export const HUD_NAME_FONT = 32;
@@ -452,6 +459,12 @@ export const HUD_MSG_FADE_MS = 300;
 export const HUD_MSG_LIFE_MS = 10000;
 export const HUD_MSG_MAX = 4;
 export const HUD_MSG_ROWS_MAX = 8;
+
+export const HUD_NOTE_JOIN_MS = 1000;
+export function hudMsgsGone(list: readonly { createdAt: number; duration: number }[], now: number, from: number): boolean {
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].createdAt <= from + HUD_NOTE_JOIN_MS && now < list[i].createdAt + list[i].duration) return false;
+  return true;
+}
 
 export function hudSmoothstep(a: number): number {
   return a * a * (3 - 2 * a);

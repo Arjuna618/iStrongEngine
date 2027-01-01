@@ -2,6 +2,8 @@ export type CardFileName = (file: string) => string | undefined;
 
 interface Words { t: string[]; k: string[]; g: boolean[]; }
 const isPair = (key: string): boolean => key.startsWith('id~');
+const topPart = (key: string): string => { const p = key.split('~'); return p[p[3] === '2' ? 4 : 3] ?? ''; };
+const BASIC = 'basic';
 function wordsOf(name: string, pair = false): Words {
   const w: Words = { t: [], k: [], g: [] };
   const put = (s: string, glued: boolean): void => { w.t.push(s); w.k.push(s.toLowerCase().replace(/[-,]+$/, '')); w.g.push(glued); };
@@ -68,9 +70,12 @@ function cardOf(hand: Words, handKey: string, name: string, key: string, nameOf:
       if (mine) { for (let x = i; x < i + p.length; x++) c.on[x] = true; c.end[i + p.length - 1] = true; }
     }
   }
-  const guns = isPair(key) ? key.split('~').slice(1).filter((s) => !have.has(s)) : [], own = guns.length === 1 ? nameOf(guns[0]) : undefined;
+  const pair = isPair(handKey) ? handKey.split('~').slice(1, 3) : [], guns = isPair(key) ? key.split('~').slice(1, 3).filter((s) => pair.indexOf(s) < 0) : [], own = guns.length === 1 ? nameOf(guns[0]) : undefined;
+  const topped = isPair(key) ? topPart(key) : '', topOwn = topped === '' || topped === BASIC ? undefined : nameOf(topped);
+  const head = topped === '' ? 0 : w.k.indexOf('auto', topOwn !== undefined ? wordsOf(topOwn, true).k.length : 0) + 1, topNew = head > 0 && topped !== (isPair(handKey) ? topPart(handKey) : '');
+  if (topNew) for (let i = 0; i < n; i++) { fresh[i] = c.on[i] = i < head; c.from[i] = c.to[i] = i; c.end[i] = i === head - 1; }
   if (own !== undefined) {
-    const p = wordsOf(own, true).k, m = p.length, is = (at: number): boolean => at >= 0 && p.every((k, x) => w.k[at + x] === k), at = is(n - m) ? n - m : is(0) ? 0 : -1;
+    const p = wordsOf(own, true).k, m = p.length, is = (at: number): boolean => at >= 0 && p.every((k, x) => w.k[at + x] === k), at = is(n - m) ? n - m : is(head) ? head : -1;
     if (at >= 0) for (let i = 0; i < n; i++) {
       const its = i >= at && i < at + m;
       fresh[i] = c.on[i] = its; c.end[i] = i === at + m - 1;
@@ -78,7 +83,7 @@ function cardOf(hand: Words, handKey: string, name: string, key: string, nameOf:
     }
   }
   for (let i = 0; i < n; i++) if (fresh[i]) c.on[i] = true;
-  c.whole = c.on.indexOf(true) < 0 || (guns.length === 0 && isPair(key));
+  c.whole = c.on.indexOf(true) < 0 || (guns.length === 0 && isPair(key) && topPart(key) === (isPair(handKey) ? topPart(handKey) : ''));
   hold(c);
   for (let i = 0; i < n; i++) if (c.on[i] && w.k[i] === 'and' && !(c.on[i - 1] && c.on[i + 1])) c.whole = true;
   return c;

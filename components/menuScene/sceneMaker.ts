@@ -3,6 +3,7 @@ import { StepAccumulator, runFixedStepFrame } from '../../game/fixedStep';
 import { sameNavComponent, ensureRegionFields } from '../../game/Navigation';
 import { ASYLUM_GRID, ASYLUM_FLOOR, ASYLUM_PATCH } from '../../game/mapEvents/presets/asylum.generated';
 import { planCamera, type CamPlan, type InterestGrid } from './cameraPlan';
+import { planCamera3, type CamPlan3 } from './cameraPlan3d';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 
 export type SceneKind = 'plain' | 'siege' | 'outbreak' | 'halloween' | 'soccer' | 'dreads';
@@ -79,6 +80,7 @@ export interface SceneBudget {
 export interface MadeScene {
   pick: ScenePick;
   cam: CamPlan;
+  cam3: CamPlan3 | null;
   stats: { bots: number; rounds: number; shapes: number; zombies: number; bosses: number; spread: number; kept: number; horde: number; advanced: number; choosing: number; steps: number; stepMs: number; levels: string };
   moves: { id: string; fx: number; fy: number; tx: number; ty: number; r: number }[];
 }
@@ -88,7 +90,7 @@ const CHUNK = 12;
 export type RealNow = () => number;
 
 export function* makeScene(g: any, pick: ScenePick, clock: SceneClock, budget: SceneBudget, realNow: RealNow, rand: () => number,
-  view: { vpW: number; vpH: number; hole?: { w: number; h: number } }): Generator<void, MadeScene, void> {
+  view: { vpW: number; vpH: number; hole?: { w: number; h: number }; d3?: boolean }): Generator<void, MadeScene, void> {
   const entry = sceneEntries().find(e => e.key === pick.key);
   if (!entry) throw new Error('no Play mode ' + pick.key);
   const acc = new StepAccumulator();
@@ -173,10 +175,11 @@ export function* makeScene(g: any, pick: ScenePick, clock: SceneClock, budget: S
 
   wallpaperHides(g);
   const cam = planSceneCamera(g, pick, rand, normalZoom, view);
+  const cam3 = view.d3 === true ? planSceneCamera3(g, pick, rand, normalZoom, view, cam) : null;
   const bots = liveBots(g);
   const lv = bots.map((e: any) => e.level | 0).sort((a: number, b: number) => a - b);
   return {
-    pick, cam, moves,
+    pick, cam, cam3, moves,
     stats: {
       bots: bots.length,
       rounds: countActive(g.bullets),
@@ -584,6 +587,47 @@ function planSceneCamera(g: any, pick: ScenePick, rand: () => number, normalZoom
   viewW = Math.max(normalW * 0.95, Math.min(viewW, boxW * 0.82, (boxH * 0.86) * (view.vpW / view.vpH)));
   const viewH = viewW * (view.vpH / view.vpW);
 
+  const { grid, cells, gy, cw, ch } = interestOf(g, box);
+  let prefer: { from: [number, number]; to: [number, number] } | null = null;
+  if (pick.kind === 'halloween') {
+    const asy = asylumPolys(g);
+    if (asy) {
+      for (let ix = 0; ix < cells; ix++) for (let iy = 0; iy < gy; iy++) {
+        const x = box.minX + (ix + 0.5) * cw, y = box.minY + (iy + 0.5) * ch;
+        if (asy.floor.some(p => inPoly(p, x, y))) grid.v[ix * gy + iy] += 1.4;
+        else if (inPoly(asy.patch, x, y)) grid.v[ix * gy + iy] += 0.5;
+      }
+      if (rand() < 0.4) {
+        const pb = polyBox(asy.patch), fb = polyBox(asy.floor[0]);
+        const fx = pb.minX + (0.25 + rand() * 0.5) * (pb.maxX - pb.minX);
+        prefer = { from: [fx, (pb.minY + pb.maxY) / 2], to: [fx + gauss(rand) * viewW * 0.3, (fb.minY + fb.maxY) / 2] };
+      }
+    }
+  }
+  const views = (boxW * boxH) / (viewW * viewH);
+  const durS = Math.max(8, Math.min(18, 6.5 + 2.4 * Math.sqrt(views) + (rand() - 0.5) * 3));
+  const speed = Math.hypot(viewW, viewH) * (0.013 + rand() * 0.011);
+  return planCamera(grid, box, viewW, viewH, speed, durS, rand, prefer, view.hole ?? null);
+}
+
+function planSceneCamera3(g: any, pick: ScenePick, rand: () => number, normalZoom: number, view: { vpW: number; vpH: number; hole?: { w: number; h: number } }, flat: CamPlan): CamPlan3 {
+  const { grid, cells, gy, cw, ch } = interestOf(g, flat.box);
+  if (pick.kind === 'halloween') {
+    const asy = asylumPolys(g);
+    if (asy) for (let ix = 0; ix < cells; ix++) for (let iy = 0; iy < gy; iy++) {
+      const x = flat.box.minX + (ix + 0.5) * cw, y = flat.box.minY + (iy + 0.5) * ch;
+      if (asy.floor.some(p => inPoly(p, x, y))) grid.v[ix * gy + iy] += 0.6; else if (inPoly(asy.patch, x, y)) grid.v[ix * gy + iy] += 0.5;
+    }
+  }
+  const big: number[] = [];
+  for (const e of g.state.enemyTanks) if (e.active && !e.isDying) { const r = g.getEffectiveEnemyRadius(e); if (r > 30) big.push(e.position.x, e.position.y, r); }
+  for (const p of (g.floatingPolygons as any[]) ?? []) if (p && p.active && (p.size ?? 20) > 60) big.push(p.position.x, p.position.y, p.size / 2);
+  return planCamera3(grid, flat.box, Float64Array.from(big), rand() < 0.72 && !g.dark?.live ? 'low' : 'high', view.vpW, view.vpH, normalZoom, flat.durS, rand, view.hole ?? null,
+    g.dark?.live ? (x, y) => g.dark.levelAt(x, y) : null);
+}
+
+function interestOf(g: any, box: Box): { grid: InterestGrid; cells: number; gy: number; cw: number; ch: number } {
+  const boxW = box.maxX - box.minX, boxH = box.maxY - box.minY;
   const cells = 48;
   const cw = boxW / cells, ch = boxH / Math.max(8, Math.round(cells * boxH / boxW));
   const gy = Math.max(8, Math.round(boxH / ch));
@@ -612,24 +656,5 @@ function planSceneCamera(g: any, pick: ScenePick, rand: () => number, normalZoom
   }
   for (let i = 0; i < rounds.length; i++) grid.v[i] += Math.min(2.2, rounds[i]);
   for (const p of (g.floatingPolygons as any[]) ?? []) if (p && p.active) add(p.position.x, p.position.y, p._mev >= 0 ? 7 : 0.05 + Math.min(0.4, (p.size ?? 20) / 400));
-  let prefer: { from: [number, number]; to: [number, number] } | null = null;
-  if (pick.kind === 'halloween') {
-    const asy = asylumPolys(g);
-    if (asy) {
-      for (let ix = 0; ix < cells; ix++) for (let iy = 0; iy < gy; iy++) {
-        const x = box.minX + (ix + 0.5) * cw, y = box.minY + (iy + 0.5) * ch;
-        if (asy.floor.some(p => inPoly(p, x, y))) grid.v[ix * gy + iy] += 1.4;
-        else if (inPoly(asy.patch, x, y)) grid.v[ix * gy + iy] += 0.5;
-      }
-      if (rand() < 0.4) {
-        const pb = polyBox(asy.patch), fb = polyBox(asy.floor[0]);
-        const fx = pb.minX + (0.25 + rand() * 0.5) * (pb.maxX - pb.minX);
-        prefer = { from: [fx, (pb.minY + pb.maxY) / 2], to: [fx + gauss(rand) * viewW * 0.3, (fb.minY + fb.maxY) / 2] };
-      }
-    }
-  }
-  const views = (boxW * boxH) / (viewW * viewH);
-  const durS = Math.max(8, Math.min(18, 6.5 + 2.4 * Math.sqrt(views) + (rand() - 0.5) * 3));
-  const speed = Math.hypot(viewW, viewH) * (0.013 + rand() * 0.011);
-  return planCamera(grid, box, viewW, viewH, speed, durS, rand, prefer, view.hole ?? null);
+  return { grid, cells, gy, cw, ch };
 }

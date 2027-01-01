@@ -260,7 +260,7 @@ export const EventsPage: React.FC<{ ctx: EvCtx; search: string; focus?: number |
   const q = search.trim().toLowerCase();
   const seen = (r: Rule) => !q || r.name.toLowerCase().includes(q) || ruleText(r).includes(q);
   const rowOf = (r: Rule, i: number) => (
-    <PickRow title={r.name} facts={factsFrom([...(r.when.length ? r.when.map(w => tagWords(sentenceOf('trigger', w, ctx.doc, ctx.zones))) : ['Only When Another Event Calls It']), count(r.then.length, 'Step', 'Steps')])} selected={current === r.id} onPick={() => setPicked(r.id)}
+    <PickRow title={r.name} facts={factsFrom([...(r.when.length ? r.when.map(w => tagWords(sentenceOf('trigger', w, ctx.doc, ctx.zones, thingNamer(ctx)))) : ['Only When Another Event Calls It']), count(r.then.length, 'Step', 'Steps')])} selected={current === r.id} onPick={() => setPicked(r.id)}
       actions={<>
         <Switch checked={!r.off} label={r.off ? 'Off' : 'On'} onChange={v => ctx.commit(d => setAt(d, ['rules', i, 'off'], v ? undefined : true))} />
         <IconButton size="sm" label="Duplicate" onClick={() => ctx.commit(d => duplicateRule(d!, r.id).doc)}><Copy size={13} /></IconButton>

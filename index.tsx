@@ -6,6 +6,7 @@ import App from './App';
 import { GlobalTips } from './components/shared/HelpTooltip';
 import { installPhoneLeaveGuard } from './components/mobile/leaveWindow';
 import { mcAsked, setMcSession } from './game/mc/mcHook';
+import './components/view3dLoad';
 if (mcAsked()) void import('./game/mc/mcSession').then((m) => setMcSession(m.MC)).catch(() => setMcSession(null));
 
 const rootElement = document.getElementById('root');

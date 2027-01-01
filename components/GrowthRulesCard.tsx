@@ -228,7 +228,7 @@ export const GrowthRulesCard: React.FC<{ rules: GrowthRules; onChange: (rules: G
       set({ ...cur, stats: [...cur.stats.slice(0, i), r, ...cur.stats.slice(i)] });
     };
     showToast('info', `${labelOf(r.stat)} rule removed. Ctrl Z brings it back.`);
-    pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, showToast, back) : back);
+    if (SMALL_FIX.C840 === 0) pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, showToast, back) : back);
   };
   const add = () => {
     const used = new Set(rules.stats.map(r => r.stat));
@@ -306,7 +306,7 @@ export const SkillPointRuns: React.FC<{ rule: GrowthSkillPointsRule; onChange: (
       set({ ...cur, runs: [...now.slice(0, i), r, ...now.slice(i)] });
     };
     showToast('info', 'Skill point run removed. Ctrl Z brings it back.');
-    pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, showToast, back) : back);
+    if (SMALL_FIX.C840 === 0) pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, showToast, back) : back);
   };
   return (
     <>

@@ -44,7 +44,7 @@ export interface ChatHost {
   _chatFfaRefusal(word: string): string;
   _chatArenaTeams(n: number): string;
   _chatSetBotTeam(e: EnemyTank, team: string): void;
-  _chatResetBotTeam(e: EnemyTank): boolean;
+  _chatResetBotTeam(e: EnemyTank, command?: boolean): boolean;
   _chatTeamNameOf(e: EnemyTank): string;
   _chatArenaClose(): void;
   _chatArenaSize(w: number, h: number): string;
@@ -213,7 +213,7 @@ export class ChatCommands {
       if (args.length === 0) { h.pushMessage(`${CMD_BAD_ARGS}\nUsage: $ team reset <bot>`, now); return; }
       const e = this._oneBot(args.join(' '), now);
       if (!e) return;
-      if (!h._chatResetBotTeam(e)) { h.pushMessage(`${e.displayName} has no team of its own to go back to.`, now); return; }
+      if (!h._chatResetBotTeam(e, true)) { h.pushMessage(`${e.displayName} has no team of its own to go back to.`, now); return; }
       h.pushMessage(`${e.displayName} is back in the ${h._chatTeamNameOf(e)} team.`, now);
       return;
     }

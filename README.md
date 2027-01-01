@@ -1,5 +1,7 @@
 <h1 align="center">iStrongEngine</h1>
 
+<p align="center"><a href="https://istrong.pages.dev"><img src=".github/media/3d-update.png" width="830" alt="iStrongEngine 3D Update"></a></p>
+
 <p align="center">
   A tank designer and sandbox for arras.io style tanks.<br>
   Build a tank, drop it into a match full of bots, and see how it plays.
@@ -14,6 +16,15 @@
 <p align="center">
   I support arras.io and its devs. Go play their game at <a href="https://arras.io">arras.io</a>
 </p>
+
+## The 3D update
+
+Every match now plays in 3D with a hand drawn look. Walls, rocks, tanks, shapes and bullets stand up from the ground in every mode.
+
+* **Three cameras.** One from above, one behind the tank and one in first person. Press B to go from one to the next.
+* **228 new Arms Race tanks.** They are in the iStrong modes too, and bots play them.
+* **Screenshots and videos.** Press X for a picture, Z to start and stop a video.
+* **Your choice.** The 3D View is on from the start, and a switch in App Settings brings the flat view back.
 
 ## Play hundreds of game modes
 

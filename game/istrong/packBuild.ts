@@ -5,6 +5,8 @@ export interface PackPiece {
   bulletDamage?: number;
   bps?: number;
   healer?: boolean;
+  partPool?: string;
+  partPoolMax?: number;
   [key: string]: unknown;
 }
 export interface PackLayer { turretIds?: string[]; stationary?: boolean; spinEnabled?: boolean; [key: string]: unknown; }

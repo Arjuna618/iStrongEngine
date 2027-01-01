@@ -1,27 +1,28 @@
 import type { LibraryItem } from '../../types';
 import type { MapEventsDoc, SpawnGroup } from './doc';
 import { findTankByNameOrKey } from '../tankByName';
-
+import { apartGun, partMostOf, unitsOfGun } from '../gunPools';
 export function roundsOfTankFile(data: unknown): number {
   const d = data as { turrets?: unknown[]; bodyLayers?: { turrets?: unknown[] }[]; globalMaxAliveEnabled?: boolean; globalMaxAlive?: number } | null | undefined;
   if (!d || typeof d !== 'object') return 0;
-  let n = 0;
-  const each = (list: unknown[] | undefined): void => {
+  let n = 0, apart = 0;
+  const each = (list: unknown[] | undefined, body = false): void => {
     if (!Array.isArray(list)) return;
     for (const raw of list) {
-      const t = raw as { bps?: number; bulletLifetime?: number; projectileType?: { maxAlive?: number; lifetime?: number } } | null;
+      const t = raw as { bps?: number; bulletLifetime?: number; partPool?: string; partPoolMax?: number; projectileType?: { maxAlive?: number; lifetime?: number } } | null;
       if (!t) continue;
       const bps = t.bps ?? 0;
       if (!(bps > 0)) continue;
       const life = (t.projectileType?.lifetime ?? 0) > 0 ? t.projectileType!.lifetime! : t.bulletLifetime ?? 3;
       const cap = t.projectileType?.maxAlive ?? 0;
+      if (body && apartGun(t)) { apart += partMostOf(t) > 0 ? unitsOfGun(list as (typeof t)[], t) : cap > 0 ? cap : bps * life; continue; }
       n += cap > 0 ? cap : bps * life;
     }
   };
-  each(d.turrets);
+  each(d.turrets, true);
   if (Array.isArray(d.bodyLayers)) for (const l of d.bodyLayers) each(l?.turrets);
   if (d.globalMaxAliveEnabled && (d.globalMaxAlive ?? 0) > 0) n = Math.min(n, d.globalMaxAlive!);
-  return n;
+  return n + apart;
 }
 
 export const ROUNDS_HEAVY = 2500;

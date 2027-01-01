@@ -1,4 +1,4 @@
-import { findByShownNameOrFileKey, pickWordOf } from '../game/tankByName';
+import { findByShownNameOrFileKey, pickWordOf, toggledWords } from '../game/tankByName';
 import { SMALL_FIX } from '../game/smallFixSwitch';
 import React, { useState, useMemo } from 'react';
 import type { LibraryItem } from '../types';
@@ -41,7 +41,7 @@ export const BossTanksPopup: React.FC<Props> = ({ groupName, selectedTanks, libr
     place: 'bosses', title: `Add Bosses to ${groupName}`,
     subtitle: 'Click a tank to add or remove it. Any tank can be a boss, in more than one group too.',
     selected,
-    toggle: (name) => setSelected(prev => { const next = new Set(prev); if (next.has(name)) next.delete(name); else next.add(name); return next; }),
+    toggle: (name) => setSelected(prev => toggledWords(library, prev, name)),
     onConfirm: () => onConfirm(Array.from(selected)),
     onReturn: onClose,
     presetFilter,

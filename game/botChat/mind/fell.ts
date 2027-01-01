@@ -141,18 +141,18 @@ export function fellOf(line: string, name: boolean, on = false, just = on): Fell
 }
 
 export function fellCase(f: Fell, x: BsFallen | null, b: { me: boolean; self: boolean; near: boolean; foe: boolean; low: boolean; on: boolean }, roll: number): readonly [string, string] {
-  const known = x !== null && (x.how === 1 || x.how === 2) && x.killer !== '';
+  const known = x !== null && (x.how === 1 || x.how === 2) && x.killer !== '', home = x !== null && x.bound && x.now !== 'back';
   switch (f.what) {
-    case FELL.TELL: return ['ans.palfell', x === null ? 'game' : b.self ? 'self' : b.me ? 'me' : x.how === 3 ? 'you' : f.all && !b.near && x.now !== 'back' ? 'all' : x.now === 'back' ? 'back' : b.foe && !b.near ? 'foe' : b.near && roll < 0.5 ? 'pal' : roll < 0.8 || x.now === 'gone' ? x.now : ''];
+    case FELL.TELL: return ['ans.palfell', x === null ? 'game' : b.self ? 'self' : b.me ? 'me' : x.how === 3 ? 'you' : f.all && !b.near && x.now !== 'back' ? 'all' : x.now === 'back' ? 'back' : b.foe && !b.near ? 'foe' : b.near && roll < 0.5 ? 'pal' : !home && (roll < 0.8 || x.now === 'gone') ? x.now : ''];
     case FELL.WHO: return ['ans.palwho', x === null ? 'none' : x.how === 3 ? 'you' : b.me ? 'me' : !known ? 'none' : b.self ? 'self' : x.how === 2 ? 'boss' : ''];
-    case FELL.BACK: return f.how && x !== null && x.now === 'soon' && !b.self ? ['ans.palwhen', ''] : ['ans.palback', b.self ? 'self' : x === null ? '' : x.now === 'back' ? 'back' : x.now === 'gone' ? 'gone' : x.mad ? 'you' : x.bound ? 'here' : 'soon'];
-    case FELL.WHERE: return x === null ? ['', ''] : ['ans.palwhere', b.self ? 'self' : roll < 0.75 || x.now === 'gone' ? x.now : ''];
+    case FELL.BACK: return f.how && x !== null && x.now === 'soon' && !b.self ? ['ans.palwhen', ''] : ['ans.palback', b.self ? 'self' : x === null ? '' : x.now === 'back' ? 'back' : home ? 'here' : x.now === 'gone' ? 'gone' : x.mad ? 'you' : 'soon'];
+    case FELL.WHERE: return x === null ? ['', ''] : ['ans.palwhere', b.self ? 'self' : !home && (roll < 0.75 || x.now === 'gone') ? x.now : ''];
     case FELL.MISS: return x === null ? (b.on ? ['ans.palmiss', ''] : ['', '']) : ['ans.palmiss', b.self ? 'self' : b.me ? 'me' : x.now === 'back' ? 'back' : b.near && roll < 0.6 ? 'pal' : x.now === 'soon' && roll < 0.8 ? 'soon' : ''];
     case FELL.MINE: return ['ans.palmine', x !== null && x.how !== 0 ? (x.how === 3 ? 'you' : '') : f.did ? 'you' : ''];
     case FELL.AVENGE: return x === null && !f.done ? (b.on ? ['ans.palavenge', 'none'] : ['', '']) : ['ans.palavenge', f.done || x!.paid ? 'done' : x!.how === 3 ? 'you' : b.me ? 'me' : !known ? 'none' : x!.by === '' ? 'gone' : f.order && b.near ? 'away' : b.near ? 'pal' : ''];
     case FELL.YOU: return x === null && b.on && !f.how ? ['ans.palnotme', 'none'] : x === null || (f.by === '' && f.how && !b.me) ? ['', ''] : b.me ? ['war.youkilledfriend', f.how ? 'why' : ''] : ['ans.palnotme', x.how === 3 ? 'you' : known ? '' : 'none'];
-    case FELL.MAD: return x === null ? (b.on && !f.still ? ['ans.palmad', ''] : ['', '']) : f.still && x.now === 'gone' ? ['ans.palback', 'gone'] : ['ans.palmad', b.self ? (x.mad ? 'mad' : f.still ? 'yes' : 'self') : f.still ? (x.mad ? 'lost' : 'still') : x.mad ? 'you' : x.how === 3 ? 'oops' : ''];
-    case FELL.WHEN: return x === null ? ['ans.palback', ''] : x.now === 'soon' && !b.self ? ['ans.palwhen', ''] : ['ans.palback', b.self ? 'self' : x.now];
+    case FELL.MAD: return x === null ? (b.on && !f.still ? ['ans.palmad', ''] : ['', '']) : f.still && x.now === 'gone' && !home ? ['ans.palback', 'gone'] : ['ans.palmad', b.self ? (x.mad ? 'mad' : f.still ? 'yes' : 'self') : f.still ? (x.mad ? 'lost' : 'still') : x.mad ? 'you' : x.how === 3 ? 'oops' : ''];
+    case FELL.WHEN: return x === null ? ['ans.palback', ''] : x.now === 'soon' && !b.self ? ['ans.palwhen', ''] : ['ans.palback', b.self ? 'self' : home ? 'here' : x.now];
     case FELL.HERE: return x === null || (f.by === 'him' && x.now !== 'back') ? ['', ''] : ['ans.palback', b.self ? 'self' : x.now === 'back' ? 'seen' : 'notyet'];
     case FELL.SAD: return x === null || !(b.near || b.self) ? ['', ''] : ['ans.palmiss', b.self ? 'self' : 'sad'];
     case FELL.LIKED: return x === null || !b.near || b.self ? ['', ''] : ['ans.palmiss', 'liked'];

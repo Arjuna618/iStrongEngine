@@ -335,6 +335,22 @@ export function useFloatingPopup(options: UseFloatingPopupOptions) {
       return pos;
     });
   }, [isOpen, gapAsked, hangs, edgeMargin, estimatedWidth, estimatedHeight, popupZoom, align]);
+  useLayoutEffect(() => {
+    const el = popupRef.current;
+    if (!isOpen || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const t = triggerRectRef.current;
+      if (!t || leavingRef.current) return;
+      const viewH = window.innerHeight / (popupZoomRef.current || 1), most = viewH - edgeMargin - el.offsetHeight;
+      setPopupPos(p => {
+        if (!p || p.maxH != null) return p;
+        const bottom = p.flipped ? Math.max(edgeMargin, Math.min(viewH - t.top + gapNow(), most)) : null, top = p.flipped ? null : Math.max(edgeMargin, Math.min(t.bottom + gapNow(), most));
+        return p.top === top && p.bottom === bottom ? p : { ...p, top, bottom };
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isOpen, gapAsked, hangs, edgeMargin]);
   const flipTo = useRef(-1);
   useLayoutEffect(() => {
     const el = popupRef.current;

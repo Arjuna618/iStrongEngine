@@ -72,7 +72,20 @@ export class ProjectSession {
   public writer = true;
   private created = 0;
   private detached: { id: string; savedHash: string | null; epoch: number } | null = null;
-  public onPruned: ((went: { versions: number; deleted: number }) => void) | null = null;
+  public onPruned: ((went: { versions: number; deleted: number; kept: boolean }) => void) | null = null;
+  public onNotKept: (() => void) | null = null;
+  private _notKeptSaid = false;
+  private _failed = 0;
+  private notKept(): void {
+    if (this.view.full) return;
+    const said = this._notKeptSaid;
+    this.setView({ full: true });
+    if (!said && SMALL_FIX.C601 !== 0) this.onNotKept?.();
+  }
+  private autosaveFailed(e: unknown): void {
+    console.error('[project] autosave failed', e);
+    if (SMALL_FIX.C601 !== 0 && ++this._failed >= 2) this.notKept();
+  }
 
   constructor(
     private logic: GameLogic,
@@ -126,7 +139,7 @@ export class ProjectSession {
     const eng = this.logic.projectCapture();
     const { library, ...rest } = eng;
     const held = { engine: { ...structuredClone(rest), library } as typeof eng, panels: structuredClone(this.panels.capture()), canvasKey: this.logic.projectCanvasKey };
-    const p = this.queue.then(() => this.write(false, true, held)).catch(e => { console.error('[project] autosave failed', e); return false; });
+    const p = this.queue.then(() => this.write(false, true, held)).catch(e => { this.autosaveFailed(e); return false; });
     this.queue = p;
   }
 
@@ -135,7 +148,7 @@ export class ProjectSession {
     let counted = SMALL_FIX.G1029 !== 0;
     if (counted) this.uncaptured++;
     const drop = (): void => { if (counted) { counted = false; this.uncaptured--; } };
-    const p = this.queue.then(() => { drop(); return this.write(strict); }).catch(e => { drop(); console.error('[project] autosave failed', e); return false; });
+    const p = this.queue.then(() => { drop(); return this.write(strict); }).catch(e => { drop(); this.autosaveFailed(e); return false; });
     this.queue = p;
     return p;
   }
@@ -216,18 +229,21 @@ export class ProjectSession {
       this.forgetStored();
       return run();
     }
-    const went = { versions: 0, deleted: 0 };
+    const went = { versions: 0, deleted: 0, kept: false };
     try {
       went.versions = await this.store!.pruneVersions(this.now());
       if (went.versions > 0) {
         this.forgetStored();
-        try { return await run(); } catch (e) { if (!isQuotaError(e)) throw e; }
+        try { const r = await run(); went.kept = true; return r; } catch (e) { if (!isQuotaError(e)) throw e; }
       }
       went.deleted = await this.store!.pruneDeleted(this.now());
       this.forgetStored();
-      return await run();
+      const r = await run();
+      went.kept = true;
+      return r;
     } finally {
-      if (went.versions > 0 || went.deleted > 0) this.onPruned?.(went);
+      if (SMALL_FIX.C601 === 0) went.kept = true;
+      if (went.versions > 0 || went.deleted > 0) { if (!went.kept) this._notKeptSaid = true; this.onPruned?.(went); }
     }
   }
 
@@ -250,7 +266,7 @@ export class ProjectSession {
     try {
       res = await this.withRoom(() => this.store!.writeHead(head, m.blobs, strict));
     } catch (e) {
-      if (isQuotaError(e)) { this.setView({ full: true }); return false; }
+      if (isQuotaError(e)) { this.notKept(); return false; }
       throw e;
     }
     if (res.missing.length > 0) {
@@ -262,6 +278,7 @@ export class ProjectSession {
     this.seq = seq;
     this.lastHead = head;
     for (const b of m.blobs) { this.stored.add(b.sha); this.pendingBlobs.delete(b.sha); }
+    this._failed = 0; this._notKeptSaid = false;
     if (this.view.full) this.setView({ full: false });
     return true;
   }
@@ -388,6 +405,8 @@ export class ProjectSession {
 
   async save(opts: { name?: string; asNew?: boolean } = {}): Promise<HubItem> {
     if (!this.store) throw new Error('Projects cannot be kept in this browser window. Download the project file instead.');
+    if (SMALL_FIX.C600 !== 0 && !this.writer) throw new Error('Another tab is working on your projects. Press Use Here first, so nothing is overwritten.');
+    if (SMALL_FIX.C600 !== 0 && this.view.storage === 'newer') throw new Error('A newer version of iStrongEngine saved your work. Reload this page first, so nothing is overwritten.');
     if (this.view.readOnly && !opts.asNew) throw new Error('This project was made with a newer version of iStrongEngine. Update the app to save it, or use Save As.');
     const run = async (): Promise<HubItem> => {
       this.setView({ saving: true });

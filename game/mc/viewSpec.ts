@@ -10,6 +10,7 @@ export const PAGE_OWN: readonly string[] = [
   'webglRenderer', 'dpr', 'hudScale', 'mouseX', 'mouseY', 'width', 'height', 'lbShownMax', 'dbgHudPage', 'ceShift', 'ceAlt',
   'ceCtrl', 'isMapDesignerActive', 'mapEditor', 'ce', 'mapDesignerCamX', 'mapDesignerCamY', 'mapDesignerZoom', '_seenOk', '_seenCamX',
   '_seenCamY', '_seenZoom', '_seenW', '_seenH', '_fsInterp', 'designHistory', 'crashGuardOn', '_fsAheadMs',
+  '_specShownFrom', '_specShownAt', '_specShownLast', '_specSeenTo',
   '_mcHoldTrip',
   ...(SMALL_FIX.MC1121 !== 0 ? ['leaderboardBottomCss', 'chromeScale', 'topBarOverCanvas', 'isTurretPlacementEnabled', 'isTankToolActive'] : []),
 ];
@@ -53,7 +54,16 @@ export const CALLS_VIEW: ReadonlySet<string> = new Set([
   'enemyLayerTeamIndex', 'wornSlotOfTank', 'wallDrawAlpha', 'wallTintSlot', 'fogLight', 'fogWalls', 'shadowShapeNearness',
   'portalModeName', 'portalModePlayersText', 'tankKindWordOf', 'enemyStatNamesType', 'playerAutoTurretRange',
   'getEntityPosition', 'getEntityRenderRadius', 'spawnerHolding',
+  '_plHitBeh',
   '_cameraXOfPlayer', '_cameraYOfPlayer',
+]);
+
+export const PAUSE_QUESTIONS: ReadonlySet<string> = new Set([
+  'getStrengthTierName', 'previewEditPlayerStats', 'enemyTankLibraryItemId', 'libraryItemOfId', 'libraryItemOfKey', 'tankLibraryKeyForItemId',
+  'enemyColorTeamIndexOnTank', 'enemyGodMode', 'getDebugMaxSettableLevel', 'debugFovMin', 'debugFovMax',
+  'spawnerTeams', 'spawnerPlayerTeam', 'spawnerStatsPreview', 'spawnerXpOfLevel', 'spawnerLevelOfXp', 'spawnerMaxLevel', 'spawnerTankCountCap',
+  'playerAreaShapeBudget', 'countActiveSentries', 'countActiveSentinels', 'sentryBudget', 'shapeSpawnPreviewStats',
+  'darknessInUse',
 ]);
 
 if (SMALL_FIX.MC1116 !== 0) (CALLS_VIEW as Set<string>).add('endMapEditStroke');
@@ -61,6 +71,11 @@ if (SMALL_FIX.MC1116 !== 0) (CALLS_VIEW as Set<string>).add('endMapEditStroke');
 export const CALLS_BOTH: ReadonlySet<string> = new Set([
   'handleMouseMove', 'chatOpen', 'noteSeenView', 'resize', 'updateState', 'spectateTank', 'setPaused', 'pushMessage',
   'releaseHeldKeys', 'chatClose',
+  'setMoveTurn',
+  'setSteer',
+  'setFarSight',
+  'noteSeenGround',
+  'setFovShare',
 ]);
 if (SMALL_FIX.R1159 !== 0) (CALLS_BOTH as Set<string>).add('_adminRankTo');
 if (SMALL_FIX.R1184 !== 0) (CALLS_BOTH as Set<string>).add('stopSpectating');
@@ -83,7 +98,7 @@ export const CALLS_SPLIT: ReadonlyMap<string, (v: any, args: unknown[], ending?:
     const taken = type === 'keydown' ? v.admin.keyTaken(code, args[2] === true, args[3] === true) : false;
     if (SMALL_FIX.G1329B !== 0 && !(SMALL_FIX.G1329C !== 0 && ending === true) && !taken && type === 'keydown' && args[2] !== true && (code === 'BracketLeft' || code === 'BracketRight')) {
       const s = v.state;
-      if (s.isTestMode && !s.tankSpawning && !s.paused && (s.debugMode || SMALL_FIX.G1329 !== 0)) v.dbgHudPage += code === 'BracketRight' ? 1 : -1;
+      if (s.isTestMode && (!s.tankSpawning || SMALL_FIX.R1370 !== 0) && !s.paused && (s.debugMode || SMALL_FIX.G1329 !== 0)) v.dbgHudPage += code === 'BracketRight' ? 1 : -1;
     }
     return taken;
   }],

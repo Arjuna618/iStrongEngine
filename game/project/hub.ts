@@ -9,7 +9,7 @@ import { nextFreeName, cleanName, safeFileName, NAME_MAX } from './hubNaming';
 import { PROJECT_EXT, BACKUP_EXT, WRITER_VERSION, relabelProject, type ProjectLabel, type BackupItem } from './format';
 import { SECTION_VERSIONS, type SectionId } from './sections';
 import * as workerJobs from './workerClient';
-
+import { HUB_ORDER_META, inMyOrder, movedInOrder, orderFrom } from './hubOrder';
 export const PREVIEW_TYPES = new Set(['Tank', 'TurretPreset', 'CustomTurret', 'CustomProjectile', 'Other', 'FoodShape']);
 export const MAP_TYPES = new Set(['Map', 'MultiAreaMap', 'GameMode']);
 
@@ -23,8 +23,8 @@ export interface HubJobs {
 }
 
 export type Prepared =
-  | { kind: 'project'; id: string; name: string; label: ProjectLabel; versions: { bytes: Uint8Array; saved: number; appVersion: string }[]; readOnly: boolean; dup: 'same' | 'version' | null; source: string }
-  | { kind: 'file'; name: string; file: ExportFile; contentHash: string; dup: 'same' | null; source: string };
+  | { kind: 'project'; id: string; name: string; label: ProjectLabel; versions: { bytes: Uint8Array; saved: number; appVersion: string }[]; readOnly: boolean; dup: 'same' | 'version' | null; source: string; place?: number }
+  | { kind: 'file'; name: string; file: ExportFile; contentHash: string; dup: 'same' | null; source: string; place?: number };
 
 export interface PrepareResult {
   ready: Prepared[];
@@ -78,9 +78,26 @@ export class ProjectHub {
 
   async reload(): Promise<void> {
     this.items = await this.store.listItems();
+    try { this.order = orderFrom(await this.store.getMeta(HUB_ORDER_META)); } catch { }
     this.loaded = true;
     this.emit(false);
   }
+
+  private order: string[] | null = null;
+  myOrder(): readonly string[] | null { return this.order; }
+  async setMyOrder(ids: readonly string[]): Promise<void> {
+    const was = this.order;
+    this.order = [...new Set(ids)];
+    this.emit(false);
+    try { await this.store.setMeta(HUB_ORDER_META, this.order); }
+    catch (e) { this.order = was; this.emit(false); throw e; }
+    this.emit();
+  }
+  private wholeOrder(): string[] {
+    const known = new Set(this.order ?? []);
+    return [...(this.order ?? []), ...inMyOrder(this.items, this.order).map(i => i.id).filter(x => !known.has(x))];
+  }
+  private noteOrder(ids: string[]): void { this.order = ids; void this.store.setMeta(HUB_ORDER_META, ids).catch(() => { }); }
 
   get isLoaded(): boolean { return this.loaded; }
   list(): readonly HubItem[] { return this.items; }
@@ -271,6 +288,7 @@ export class ProjectHub {
             catch { }
           }
           const p = this.prepareProject(id, { ...un.label, name: it.name || un.label.name }, versions, source);
+          if (typeof it.meta?.order === 'number') p.place = it.meta.order;
           (p.dup ? out.duplicates : out.ready).push(p);
         } catch (e) {
           out.refused.push({ file: `${source}: ${it.name}`, why: e instanceof Error ? e.message : 'It is damaged.' });
@@ -279,6 +297,7 @@ export class ProjectHub {
         const file = DataRegistry.validateImport(it.file, true);
         if (!file) { out.refused.push({ file: `${source}: ${it.name}`, why: DataRegistry.lastRejectReason ?? 'It is not a file the game knows.' }); DataRegistry.lastRejectReason = null; continue; }
         const p = await this.prepareFile({ ...file, name: it.name || file.name }, it.name, source);
+        if (typeof it.meta?.order === 'number') p.place = it.meta.order;
         if (SMALL_FIX.G1087 !== 0) {
           const key = p.contentHash + '|' + it.id;
           if (seenFile.has(key) || (seenFile.has(p.contentHash) && !inThis.has(p.contentHash))) continue;
@@ -296,6 +315,7 @@ export class ProjectHub {
     const added: HubItem[] = [];
     const newItems: HubItem[] = [];
     const blobs: BlobRec[] = [];
+    const placed: { id: string; place: number }[] = [];
     const takenIds = new Set<string>();
     for (const i of this.items) takenIds.add(i.id);
     for (const p of items) {
@@ -319,6 +339,7 @@ export class ProjectHub {
           versions: versions.slice(-VERSIONS_KEPT), readOnly: p.readOnly,
         };
         newItems.push(item);
+        if (p.place !== undefined) placed.push({ id, place: p.place });
       } else {
         const taken = [...this.namesOf('file'), ...newItems.filter(i => i.kind === 'file').map(i => i.name)];
         const name = nextFreeName(p.name, taken);
@@ -328,10 +349,15 @@ export class ProjectHub {
           id: newId(), kind: 'file', name, fileType: p.file.type, created: now, modified: now, opened: 0, downloaded: 0,
           size: enc.size, contentHash: p.contentHash, deletedAt: null, blob: enc.sha256, stored: enc.bytes.length,
         });
+        if (p.place !== undefined) placed.push({ id: newItems[newItems.length - 1].id, place: p.place });
       }
     }
     if (newItems.length > 0) {
       await this.store.putItems(newItems, blobs);
+      if (placed.length > 0) {
+        const base = SMALL_FIX.C602 !== 0 ? this.wholeOrder() : this.order ?? inMyOrder(this.items, null).map(i => i.id), known = new Set(base);
+        this.noteOrder([...base, ...placed.sort((a, b) => a.place - b.place).map(x => x.id).filter(x => !known.has(x))]);
+      }
       for (const i of newItems) { this.set(i); added.push(i); }
       this.emit();
     }
@@ -362,6 +388,7 @@ export class ProjectHub {
     const copy: HubItem = { ...it, id: newId(), name: nextFreeName(it.name, this.namesOf(it.kind)), created: now, modified: now, opened: 0, downloaded: 0, deletedAt: null };
     await this.store.putItem(copy);
     this.set(copy);
+    if (this.order !== null && (SMALL_FIX.C602 !== 0 || this.order.includes(id))) this.noteOrder(movedInOrder(SMALL_FIX.C602 !== 0 ? this.wholeOrder() : this.order, copy.id, null, id));
     this.emit();
     return copy;
   }
@@ -402,15 +429,17 @@ export class ProjectHub {
   async backupAll(): Promise<{ bytes: Uint8Array; fileName: string }> {
     if (!this.hasBackupContent()) throw new Error('There is nothing to back up yet.');
     const items: BackupItem[] = [];
+    const at = this.order ? new Map(inMyOrder(this.items, this.order).map((i, n) => [i.id, n])) : null;
+    const place = (id: string) => (at ? { order: at.get(id)! } : {});
     for (const it of this.items) {
       if (it.deletedAt !== null) continue;
       if (it.kind === 'project') {
         const shas = (it.versions ?? []).map(v => v.sha);
         const blobs = await this.store.getBlobs(shas);
         const versions = shas.map(s => blobs.get(s)?.bytes).filter((b): b is Uint8Array => !!b);
-        if (versions.length > 0) items.push({ kind: 'project', id: it.id, name: it.name, meta: { created: it.created, saved: it.modified }, versions });
+        if (versions.length > 0) items.push({ kind: 'project', id: it.id, name: it.name, meta: { created: it.created, saved: it.modified, ...place(it.id) }, versions });
       } else {
-        try { items.push({ kind: 'file', id: it.id, name: it.name, meta: { created: it.created }, file: await this.fileOf(it) }); }
+        try { items.push({ kind: 'file', id: it.id, name: it.name, meta: { created: it.created, ...place(it.id) }, file: await this.fileOf(it) }); }
         catch { }
       }
     }

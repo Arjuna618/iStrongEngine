@@ -7,6 +7,7 @@ import { layerOutlineOf, layerSolidOf } from '../../utils/layerOutline';
 import { solidStill, solidStillOutline } from '../../utils/solidArras';
 import { tankSizeFromSlider } from '../../game/GameLogic';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { signs3D } from '../../utils/view3d';
 
 const PAPER_DARK = '#111112';
 const PAPER_LIGHT = '#fffffe';
@@ -226,14 +227,26 @@ function drawPartHitAreasAt(ctx: CanvasRenderingContext2D, layers: GameLogic['st
   const n = collectPartHits(layers, sizePx, angle, _hb);
   if (n === 0) return;
   const dpr = logic.dpr || 1, z = logic.zoom;
-  const ox = width / 2 + (wx - logic.cameraX) * z, oy = height / 2 + (wy - logic.cameraY) * z;
+  let ox = width / 2 + (wx - logic.cameraX) * z, oy = height / 2 + (wy - logic.cameraY) * z;
+  const s3 = signs3D();
   if (_hDashDpr !== dpr) { _hDashDpr = dpr; _hDash = [6 * dpr, 4 * dpr]; }
   ctx.save();
+  let ax = 1, ay = 0, bx = 0, by = 1, tx = 0, ty = 0;
+  if (s3 !== null) {
+    s3.at(wx + 10, wy, 0); ax = s3.x; ay = s3.y; let k = s3.k;
+    s3.at(wx, wy + 10, 0); bx = s3.x; by = s3.y; k = Math.min(k, s3.k);
+    s3.at(wx, wy, 0);
+    if (!(Math.min(k, s3.k) > 0)) { ctx.restore(); return; }
+    ax = (ax - s3.x) / 10; ay = (ay - s3.y) / 10; bx = (bx - s3.x) / 10; by = (by - s3.y) / 10;
+    tx = width / 2 + (s3.x - logic.cameraX) * z; ty = height / 2 + (s3.y - logic.cameraY) * z;
+    ox = 0; oy = 0;
+  }
   ctx.strokeStyle = mapEditorInk(dark); ctx.lineWidth = Math.max(1, 1.5 * dpr); ctx.setLineDash(_hDash); ctx.globalAlpha = 0.8;
   for (let k = 0; k < n; k++) {
     if (hidden !== null && hidden.has(layers[_hb[k * PART_HIT_STRIDE + 1]].id)) continue;
     if (only !== null && layers[_hb[k * PART_HIT_STRIDE + 1]].id !== only) continue;
     const o = k * PART_HIT_STRIDE, cx = ox + _hb[o + 2] * z, cy = oy + _hb[o + 3] * z;
+    if (s3 !== null) ctx.setTransform(ax, ay, bx, by, tx, ty);
     ctx.beginPath();
     if (_hb[o] === 1) ctx.arc(cx, cy, _hb[o + 4] * z, 0, Math.PI * 2);
     else {
@@ -256,6 +269,7 @@ function drawPartHitAreasAt(ctx: CanvasRenderingContext2D, layers: GameLogic['st
         }
       }
     }
+    if (s3 !== null) ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.stroke();
   }
   ctx.restore();

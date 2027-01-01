@@ -4,6 +4,8 @@ import { SANDBOX_WORLD } from './modeWorlds';
 export const SANDBOX_ALL_AT = 19;
 export const TOP_PICK_LEADS: Readonly<Record<string, string>> = { [SANDBOX_WORLD]: 'others' };
 
+export const TOP_PICK_FIRST = 'istrong-evolution';
+
 export const HIS_TOP_PICKS: readonly string[] = [
   'halloween',
   'growth-arms-manhunt-maze',
@@ -45,7 +47,7 @@ function versionRank(key: string): number {
 
 export function topPickRanks(keys: readonly string[]): Map<string, number> {
   const known = new Set(keys);
-  const picks = HIS_TOP_PICKS.filter(k => known.has(k));
+  const picks = [TOP_PICK_FIRST, ...HIS_TOP_PICKS].filter(k => known.has(k));
   const lines = new Map<string, string[]>();
   for (const k of keys) {
     if (k === SANDBOX_WORLD) continue;
@@ -70,6 +72,6 @@ export function topPickRanks(keys: readonly string[]): Map<string, number> {
   }
   if (!known.has(SANDBOX_WORLD)) return out;
   const order = Array.from(out.keys());
-  order.splice(Math.min(SANDBOX_ALL_AT, order.length), 0, SANDBOX_WORLD);
+  order.splice(Math.min(SANDBOX_ALL_AT + (known.has(TOP_PICK_FIRST) ? 1 : 0), order.length), 0, SANDBOX_WORLD);
   return new Map(order.map((k, i) => [k, i] as [string, number]));
 }

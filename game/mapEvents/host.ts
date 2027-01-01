@@ -21,6 +21,7 @@ export interface SpawnReq {
   showName: boolean | null;
   stands: boolean; canDie: boolean; seenByBots: boolean; onLeaderboard: boolean; onMinimap: boolean;
   minimapAll: boolean; countsAsKill: boolean; inWalls: boolean;
+  walled: boolean;
   neverFlees: boolean;
   presses: boolean;
   score: number; worthNothing: boolean; killLine: string;

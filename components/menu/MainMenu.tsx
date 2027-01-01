@@ -11,6 +11,8 @@ import { useMenuScale } from '../../utils/useMenuScale';
 import { getEffectiveViewportWidth, getEffectiveViewportHeight } from '../../utils/zoomCompensation';
 import { isPhoneDevice, isTouchScreen } from '../../utils/device';
 import { MOBILE_UI } from '../../game/mobileSwitch';
+import { useOpenWindowCount } from '../kit/windowStack';
+import { subscribeView3D, view3DWordDue } from '../../utils/view3d';
 
 const MENU_CARD_W = 400;
 const MENU_CARD_MIN_W = 300;
@@ -124,6 +126,8 @@ interface Props {
   onOpenUpdates: () => void;
   updatesUnseen: boolean;
   ready: boolean;
+  wordDue: boolean;
+  ownWindow: boolean;
   onOpenTerms: () => void;
   onOpenSettings: () => void;
   onOpenSource?: () => void;
@@ -143,6 +147,14 @@ function TermsBar({ show, onRead, barRef }: { show: boolean; onRead: () => void;
       </Fade>
     </div>
   );
+}
+
+const HELD_MS = 40;
+function useHeldByWord(wordDue: boolean, ownWindow: boolean): boolean {
+  const due = useSyncExternalStore(subscribeView3D, view3DWordDue) || wordDue, up = useOpenWindowCount() > 0 && !ownWindow;
+  const [other, setOther] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setOther(up), HELD_MS); return () => clearTimeout(t); }, [up]);
+  return due || other || (up && other);
 }
 
 export function MenuFootLinks({ onOpenUpdates, updatesUnseen = false, onOpenSource, onOpenTerms, waiting = false, fadeIn = false }: {
@@ -177,7 +189,10 @@ export function MenuFootLinks({ onOpenUpdates, updatesUnseen = false, onOpenSour
   );
 }
 
-export const MainMenu: React.FC<Props> = ({ onPlay, onEngine, isDark, onOpenUpdates, updatesUnseen, ready, onOpenTerms, onOpenSettings, onOpenSource }) => {
+export const MainMenu: React.FC<Props> = ({ onPlay, onEngine, isDark, onOpenUpdates, updatesUnseen, ready, wordDue, ownWindow, onOpenTerms, onOpenSettings, onOpenSource }) => {
+  const held = useHeldByWord(wordDue, ownWindow);
+  const stood = useRef(false), back = useRef(false);
+  if (held) back.current = true; else if (ready) stood.current = true;
   const cardRef = useRef<HTMLDivElement>(null);
   const agreed = useTermsAgreed();
   const [barH, setBarH] = useState(0);
@@ -192,7 +207,7 @@ export const MainMenu: React.FC<Props> = ({ onPlay, onEngine, isDark, onOpenUpda
     barObs.current.observe(el);
   }, []);
   useEffect(() => () => barObs.current?.disconnect(), []);
-  const { zoom, width, wide, barZoom, room } = useMenuCardLayout(cardRef, ready && !agreed ? barH : 0);
+  const { zoom, width, wide, barZoom, room } = useMenuCardLayout(cardRef, ready && !held && !agreed ? barH : 0);
   const pulse = usePulseDelay();
   const scenesOff = useSyncExternalStore(menuSceneStatus.subscribe, menuSceneStatus.get) === 'off';
   const scenes = !scenesOff && menuScenesSupported();
@@ -203,11 +218,11 @@ export const MainMenu: React.FC<Props> = ({ onPlay, onEngine, isDark, onOpenUpda
   }, [scenes]);
   useEffect(() => { menuScenes.setReady(ready); }, [ready]);
   return (
-    <div className="k-mm-root fixed inset-0 z-40 bg-[var(--surface-canvas)] select-none" inert={!ready || undefined}>
+    <div className="k-mm-root fixed inset-0 z-40 bg-[var(--surface-canvas)] select-none" inert={!ready || held || undefined}>
       {!scenes && <AsciiFluidBackground isDark={isDark} />}
 
       <MenuCardStage zoom={zoom} room={room}>
-        <div ref={cardRef} className={(wide ? 'k-mm-card k-mm-card-wide' : 'k-mm-card') + (ready ? ' k-mm-card-in' : ' k-mm-card-wait')} style={{ width, '--k-mm-pulse-at': pulse } as React.CSSProperties}>
+        <div ref={cardRef} className={(wide ? 'k-mm-card k-mm-card-wide' : 'k-mm-card') + (!ready || (held && !stood.current) ? ' k-mm-card-wait' : held ? ' k-mm-card-held' : back.current ? ' k-mm-card-back' : ' k-mm-card-in')} style={{ width, '--k-mm-pulse-at': pulse } as React.CSSProperties}>
           <div className="k-mm-theme"><ThemeSwitch /></div>
           <MenuCardHead />
 
@@ -229,7 +244,7 @@ export const MainMenu: React.FC<Props> = ({ onPlay, onEngine, isDark, onOpenUpda
 
       <div className="k-terms-stage">
         <div className="k-terms-zoom" style={{ zoom: barZoom }}>
-          <TermsBar show={ready && !agreed} onRead={onOpenTerms} barRef={barRef} />
+          <TermsBar show={ready && !held && !agreed} onRead={onOpenTerms} barRef={barRef} />
         </div>
       </div>
     </div>

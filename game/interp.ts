@@ -7,6 +7,10 @@ export function partNeverFires(t: { autoSubTurrets?: readonly { turretType?: str
   for (let i = 0; i < subs.length; i++) { const s = subs[i]; if (s.turretType !== 'decorative' && (s.bps ?? 0) > 0) return false; }
   return true;
 }
+export function partWelded(t: { autoCircleFixed?: boolean; autoFollowBody?: boolean; autoCircleSpin?: boolean; fov?: number; autoSubTurrets?: readonly { turretType?: string; bps?: number }[] | null }): boolean {
+  if (t.autoCircleFixed) return !(SMALL_FIX.R562 !== 0 && t.autoFollowBody === true && partNeverFires(t));
+  return SMALL_FIX.R255 !== 0 && t.fov === 0 && !t.autoCircleSpin && (!t.autoSubTurrets || t.autoSubTurrets.length === 0);
+}
 const TAU = Math.PI * 2;
 const JUMP_DIST = 400;
 const CAPTURE_NEAR_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldcapture(?:[=&]|$)/.test(location.search))
@@ -14,7 +18,12 @@ const CAPTURE_NEAR_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldca
 const JUMP_DIST_SQ = JUMP_DIST * JUMP_DIST;
 
 const KIND_BOT = 1, KIND_ROUND = 2, KIND_SHAPE = 3;
+
+const CALM = 16;
+const CALM_HIT = 0.9, CALM_PACE = 0.17, CALM_KEEP = 0.965, CALM_FROM = 1.2, CALM_FULL = 0.4;
+const CALM_NEW = 0.0975, CALM_TREND = 0.0025, CALM_UP = 0.3, CALM_DOWN = 0.06, CALM_OFF = 0.22;
 const VIEW_MARGIN = 900;
+const REACH_MARGIN = 250;
 
 function _roundExtra(b: any): number {
   if (SMALL_FIX.GH284 === 0) return 0;
@@ -57,6 +66,7 @@ export class FixedStepInterp {
   nearOnly: boolean = !CAPTURE_NEAR_OFF;
   capSkipped = 0;
   tankReachOf: ((e: any) => number) | null = null;
+  reachX = 0; reachY = 0;
   private ringN = 0;
   private ringOff = 0;
 
@@ -97,7 +107,9 @@ export class FixedStepInterp {
     return NaN;
   }
   private wIn(x: any, stamp: number): boolean { const w = x._ipWarp; return w === stamp || w === -(stamp + 1); }
+  took: any[] | null = null;
   takePlace(from: any, to: any): void {
+    if (this.took !== null) this.took.push(from, to);
     if (from._ipStep !== this.stamp || from._ipLife !== from.id) return;
     to._ipStep = this.stamp; to._ipLife = to.id; to._ipOff = from._ipOff;
     if (to.size > 0 && from.size > 0) this.pv[from._ipOff + 4] *= from.size / to.size;
@@ -108,6 +120,7 @@ export class FixedStepInterp {
     this.captured = false;
     if (SMALL_FIX.G1004 !== 0) { this.wStamp = -1; this.pJumpAt = -1; this.pJumpOut = -1; this.camHeld = false; }
     this.n = 0;
+    this.calmAt.clear(); this.calmFree.length = 0; this.calmN = 0;
     this.ringN = 0;
     if (SMALL_FIX.GH292 !== 0) {
       this.pTur = null; this.pLay = null; this.ringT.length = 0;
@@ -148,6 +161,11 @@ export class FixedStepInterp {
 
   capture(g: any): void {
     const camOld = this.pJumpOut === this.stamp;
+    if (SMALL_FIX.R1401 !== 0) {
+      const l = g.state.enemyTanks;
+      for (let i = 0; i < l.length; i++) if (l[i].active) this.calm(l[i]);
+      if ((this.stamp & 511) === 0) this.calmClean();
+    }
     this.stamp++;
     this.n = 0;
     const st = g.state;
@@ -174,8 +192,8 @@ export class FixedStepInterp {
     const bl = g.bullets;
     const nearOnly = this.nearOnly && g.zoom > 0;
     const cx = camOld ? g._cameraXOfPlayer() : g.cameraX, cy = camOld ? g._cameraYOfPlayer() : g.cameraY;
-    const chw = nearOnly ? g.width / (2 * g.zoom) * 1.25 + VIEW_MARGIN + 2 * JUMP_DIST : 0;
-    const chh = nearOnly ? g.height / (2 * g.zoom) * 1.25 + VIEW_MARGIN + 2 * JUMP_DIST : 0;
+    const chw = nearOnly ? Math.max(g.width / (2 * g.zoom) * 1.25 + VIEW_MARGIN, this.reachX * 1.25 + REACH_MARGIN) + 2 * JUMP_DIST : 0;
+    const chh = nearOnly ? Math.max(g.height / (2 * g.zoom) * 1.25 + VIEW_MARGIN, this.reachY * 1.25 + REACH_MARGIN) + 2 * JUMP_DIST : 0;
     let skipped = 0;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
@@ -286,6 +304,61 @@ export class FixedStepInterp {
   private wallN = 0;
   private wallRef: any[] | null = null;
   private wallTouched = 0;
+  private calmAt = new Map<string, number>();
+  private calmV: Float64Array = new Float64Array(CALM * 64);
+  private calmN = 0;
+  private calmFree: number[] = [];
+
+  private ride(g: any, bots: any[]): void {
+    const show = g._dbgWatchOn === true;
+    if (!show && !(g._specId !== '' && g._specId !== undefined)) return;
+    for (let i = 0; i < bots.length; i++) {
+      const e = bots[i];
+      if (!e.active || (show ? Math.abs(e.position.x - g._dbgWatchX) > 12 || Math.abs(e.position.y - g._dbgWatchY) > 12 : e.id !== g._specId)) continue;
+      const s = this.stamp;
+      if (e._ipStep !== s || e._ipLife !== e.id || e._ipJump === s) return;
+      const o = e._ipOff, inn = this.wIn(e, s), dx = e.position.x - this.pv[o] - (inn ? e._ipWX : 0), dy = e.position.y - this.pv[o + 1] - (inn ? e._ipWY : 0);
+      if (!(dx * dx + dy * dy < JUMP_DIST_SQ)) return;
+      const at = this.calm(e), v = this.calmV, f = this.f;
+      g.cameraX += v[at + 10] + (v[at + 12] - v[at + 10]) * f; g.cameraY += v[at + 11] + (v[at + 13] - v[at + 11]) * f;
+      return;
+    }
+  }
+
+  private calm(e: any): number {
+    let at = this.calmAt.get(e.id);
+    const x = e.position.x, y = e.position.y;
+    if (at === undefined) {
+      at = this.calmFree.length > 0 ? this.calmFree.pop()! : this.calmN++ * CALM;
+      if (at + CALM > this.calmV.length) { const a = new Float64Array(this.calmV.length * 2); a.set(this.calmV); this.calmV = a; }
+      this.calmV.fill(0, at, at + CALM); this.calmV[at + 14] = -9;
+      this.calmAt.set(e.id, at);
+    }
+    const v = this.calmV, now = this.stamp;
+    if (v[at + 14] === now) return at;
+    const dx = x - v[at], dy = y - v[at + 1], d = dx * dx + dy * dy, lx = v[at + 2], ly = v[at + 3];
+    const on = v[at + 14] === now - 1 && d < 1600 && e._ipJump !== now && !this.wIn(e, now);
+    v[at + 14] = now; v[at] = x; v[at + 1] = y;
+    if (!on) { v[at + 2] = v[at + 3] = v[at + 4] = v[at + 5] = v[at + 8] = v[at + 9] = v[at + 10] = v[at + 11] = v[at + 12] = v[at + 13] = v[at + 15] = 0; v[at + 6] = x; v[at + 7] = y; return at; }
+    v[at + 2] = dx; v[at + 3] = dy; v[at + 10] = v[at + 12]; v[at + 11] = v[at + 13];
+    const pace = Math.max(Math.sqrt(d), v[at + 15] * 0.995), least = Math.max(CALM_HIT, CALM_PACE * pace);
+    v[at + 15] = pace;
+    let throws = v[at + 4] * CALM_KEEP;
+    if (dx * lx + dy * ly < 0 && (dx - lx) * (dx - lx) + (dy - ly) * (dy - ly) > least * least) throws++;
+    v[at + 4] = throws;
+    const want = throws <= CALM_FROM ? 0 : throws >= CALM_FROM + CALM_FULL ? 1 : (throws - CALM_FROM) / CALM_FULL;
+    let k = v[at + 5]; k += (want - k) * (want > k ? CALM_UP : CALM_DOWN); if (k < 0.002) k = 0;
+    v[at + 5] = k;
+    if (k === 0) { v[at + 6] = x; v[at + 7] = y; v[at + 8] += (dx - v[at + 8]) * 0.1; v[at + 9] += (dy - v[at + 9]) * 0.1; v[at + 12] = v[at + 13] = 0; return at; }
+    const rx = x - v[at + 6] - v[at + 8], ry = y - v[at + 7] - v[at + 9];
+    let mx = v[at + 6] + v[at + 8] + rx * CALM_NEW - x, my = v[at + 7] + v[at + 9] + ry * CALM_NEW - y;
+    v[at + 8] += rx * CALM_TREND; v[at + 9] += ry * CALM_TREND;
+    const l = Math.sqrt(mx * mx + my * my), far = CALM_OFF * e.size;
+    if (l > far) { mx *= far / l; my *= far / l; }
+    v[at + 6] = x + mx; v[at + 7] = y + my; v[at + 12] = mx * k; v[at + 13] = my * k;
+    return at;
+  }
+  private calmClean(): void { for (const [id, at] of this.calmAt) if (this.stamp - this.calmV[at + 14] > 300) { this.calmAt.delete(id); this.calmFree.push(at); } }
   private wallSave: Float64Array = new Float64Array(64);
   private rockArr: any[] | null = null;
   private rockOff = 0;
@@ -446,7 +519,7 @@ export class FixedStepInterp {
       c += 3;
       const subs = t.autoSubTurrets;
       if (subs) c += 3 * subs.length;
-      if (t.turretType !== 'auto' || !((t.autoCircleFixed && !(SMALL_FIX.R562 !== 0 && t.autoFollowBody === true && partNeverFires(t))) || (t.autoCircleSpin && t.autoCircleSpinMode === 'withBody'))) continue;
+      if (t.turretType !== 'auto' || !(partWelded(t) || (t.autoCircleSpin && t.autoCircleSpinMode === 'withBody'))) continue;
       let onLayer = false;
       if (ls) for (let k = 0; k < ls.length && !onLayer; k++) { const ids = ls[k].turretIds; if (ids && ids.indexOf(t.id) !== -1) onLayer = true; }
       if (!onLayer) t.autoCurrentAngle += d;
@@ -476,6 +549,7 @@ export class FixedStepInterp {
         g.tankPos.x = this.lin(g.tankPos.x); g.tankPos.y = this.lin(g.tankPos.y);
         g.tankAngle = this.ang(g.tankAngle); g._baseBodyAngle = this.ang(g._baseBodyAngle);
         g.cameraX = this.lin(g.cameraX); g.cameraY = this.lin(g.cameraY); g.zoom = this.lin(g.zoom);
+        if (SMALL_FIX.R1401 !== 0) this.ride(g, st.enemyTanks);
         if (wPend || wNow || wNext) {
           const k = wPend ? -f : this.wOut ? (wNow ? 0.5 * f - 1 : -0.5 * (1 - f)) : (wNow ? -0.5 * f : -0.5 * (1 - f));
           g.tankPos.x += this.wX * k; g.tankPos.y += this.wY * k; g.cameraX += this.wX * k; g.cameraY += this.wY * k;
@@ -507,7 +581,7 @@ export class FixedStepInterp {
     }
     const stamp = this.stamp;
     {
-      const hw = g.width / (2 * g.zoom) + VIEW_MARGIN, hh = g.height / (2 * g.zoom) + VIEW_MARGIN;
+      const hw = Math.max(g.width / (2 * g.zoom) + VIEW_MARGIN, this.reachX + REACH_MARGIN), hh = Math.max(g.height / (2 * g.zoom) + VIEW_MARGIN, this.reachY + REACH_MARGIN);
       this.vx0 = g.cameraX - hw; this.vx1 = g.cameraX + hw; this.vy0 = g.cameraY - hh; this.vy1 = g.cameraY + hh;
     }
     const bots = st.enemyTanks;
@@ -520,9 +594,14 @@ export class FixedStepInterp {
       const ek = this.wk(e, stamp, this.f), eIn = this.wIn(e, stamp);
       const dx = e.position.x - this.pv[off] - (eIn ? e._ipWX : 0), dy = e.position.y - this.pv[off + 1] - (eIn ? e._ipWY : 0);
       if (!(dx * dx + dy * dy < JUMP_DIST_SQ)) continue;
+      const calm = SMALL_FIX.R1401 !== 0 ? this.calm(e) : -1;
       this.o = off;
       e.position.x = this.lin(e.position.x); e.position.y = this.lin(e.position.y);
       if (ek === ek) { e.position.x += e._ipWX * ek; e.position.y += e._ipWY * ek; }
+      if (calm >= 0) {
+        const v = this.calmV, ox = v[calm + 10], oy = v[calm + 11];
+        if (ox !== 0 || oy !== 0 || v[calm + 12] !== 0 || v[calm + 13] !== 0) { e.position.x += ox + (v[calm + 12] - ox) * f; e.position.y += oy + (v[calm + 13] - oy) * f; }
+      }
       e.angle = this.ang(e.angle); e._baseBodyAngle = this.ang(e._baseBodyAngle);
       e.size = this.lin(e.size); e.growthScale = this.lin(e.growthScale); e.damageOverlay = this.lin(e.damageOverlay);
       e.invisAlpha = this.lin(e.invisAlpha); e.viewAlpha = this.lin(e.viewAlpha); e.displayHp = this.lin(e.displayHp);

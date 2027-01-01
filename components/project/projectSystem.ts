@@ -7,12 +7,14 @@ import { ProjectStore, StoreBlockedError } from '../../game/project/projectStore
 import { ProjectSession, type SessionView, type PanelsPort } from '../../game/project/session';
 import { ProjectHub } from '../../game/project/hub';
 import { startTabLock, type TabLock } from '../../game/project/tabs';
+import { restoreDone, takeOpenWithout } from './restoreDoor';
 import { checkStorage, needsWarning, warningDismissed, type StorageFacts } from '../../game/project/storageCheck';
 import { loadPersonPrefs, savePersonPrefs } from '../../game/project/personPrefs';
 import { panelMemory } from '../kit/panelMemory';
 import { projectMarks, applyProjectMarks, setLibraryStoreOnChange } from '../library/libraryStore';
 
 const LIBRARY_MARKS = 'library.marks';
+const NOT_KEPT_TEXT = 'What you make from now on is lost when this page closes. Make room on your disk, or use Download Project File (File) to keep your work as a file. The game tries again after every change, and the words Not kept beside the name of the project go away once it is kept.';
 import { toolStore } from '../shell/toolStore';
 import { TOOL_ORDER, type Tool } from '../shell/engineTools';
 import type { ApplyReport } from '../../game/project/snapshot';
@@ -30,6 +32,14 @@ export interface ProjectUi {
   warn: boolean;
   boot: BootNotice | null;
   version: number;
+}
+
+export const AFTER_WORK_MS = 4000;
+async function inTime(p: Promise<unknown>): Promise<boolean> {
+  if (SMALL_FIX.R1352 === 0) { await p; return true; }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([p.then(() => true), new Promise<boolean>(r => { timer = setTimeout(() => r(false), AFTER_WORK_MS); })]); }
+  finally { clearTimeout(timer); }
 }
 
 let _pointerDown = false;
@@ -71,14 +81,16 @@ class ProjectSystem {
     if (store) {
       this.hub = new ProjectHub(store, this.session, appVersion);
       this.hub.subscribe(() => this.refresh());
-      this.session.onPruned = ({ versions, deleted }) => {
+      this.session.onPruned = ({ versions, deleted, kept }) => {
         void this.hub?.reload();
         const parts = [
           ...(versions > 0 ? [`${versions} older saved ${versions === 1 ? 'version' : 'versions'}`] : []),
           ...(deleted > 0 ? [`${deleted} ${deleted === 1 ? 'item' : 'items'} in Recently Deleted`] : []),
         ];
+        if (!kept) { void showNotice('Your work is not being kept', `The storage of your browser is full. To make room, this was removed for good: ${parts.join(' and ')}. It was not enough. ${NOT_KEPT_TEXT}`); return; }
         void showNotice('The browser storage was full', `To keep saving your work, this was removed for good: ${parts.join(' and ')}. Your open work and the newest version of every project are safe.`);
       };
+      this.session.onNotKept = () => { void showNotice('Your work is not being kept', `The browser could not write your work down, most often because its storage is full. ${NOT_KEPT_TEXT}`); };
       store.onNewerElsewhere = () => { this.session.view.storage = 'newer'; this.refresh(); };
     }
   }
@@ -117,15 +129,20 @@ class ProjectSystem {
     let notice: BootNotice = { problems: [], missing: [], lost: false };
     try {
       const r = await this.session.boot();
+      restoreDone();
       notice = { problems: r.problems, missing: r.report?.missing ?? [], lost: r.lost };
     } catch (e) {
       console.error('[project] the boot restore failed', e);
     }
-    if (this.hub) { try { await this.hub.reload(); } catch (e) { console.error('[project] the Hub could not be read', e); } }
+    if (this.hub) await inTime(this.hub.reload().catch(e => console.error('[project] the Hub could not be read', e)));
     let facts: StorageFacts | null = null;
-    try { facts = await checkStorage(this.store); } catch { facts = null; }
-    this.ui = { ...this.ui, facts, warn: !!facts && needsWarning(facts) && !warningDismissed(), boot: notice };
+    const asked = checkStorage(this.store).then(f => { facts = f; }, () => { });
+    const known = await inTime(asked);
+    const tell = (): void => { this.ui = { ...this.ui, facts, warn: !!facts && needsWarning(facts) && !warningDismissed() }; };
+    tell();
+    this.ui = { ...this.ui, boot: notice };
     this.refresh();
+    if (!known) void asked.then(() => { tell(); this.refresh(); });
     if (this.store) {
       const st = this.store;
       const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback : (cb: () => void) => setTimeout(cb, 2000);
@@ -183,7 +200,7 @@ export function startProjectSystem(logic: GameLogic, appVersion: string): Promis
   if (_starting) return _starting;
   _starting = (async () => {
     let store: ProjectStore | null = null;
-    if (projectsEnabled()) {
+    if (!takeOpenWithout() && projectsEnabled()) {
       try { store = await ProjectStore.open(); }
       catch (e) { console.error(e instanceof StoreBlockedError ? e.message : '[project] storage is not available', e); store = null; }
     }

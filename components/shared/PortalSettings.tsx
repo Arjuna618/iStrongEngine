@@ -1,3 +1,4 @@
+import { settingWrite } from '../kit/settingUndo';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import React from 'react';
 import type { GameLogic } from '../../game/GameLogic';
@@ -227,7 +228,7 @@ export const PortalKindRows: React.FC<CommonProps & { areas: AreaConfig[] }> = (
     if (!other) return;
     const otherCfg: MapConfig = { ...other.mapConfig, portalKinds: asReturnWormhole(other.mapConfig.portalKinds, pid, ownAreaId, portalId) };
     const newAreas = mac.areas.map(a => (a.id === area ? { ...a, mapConfig: otherCfg } : a));
-    logic.updateState({ multiAreaConfig: { ...mac, areas: newAreas }, mapConfig: area === newAreas[0]?.id ? otherCfg : logic.state.mapConfig });
+    settingWrite(() => logic.updateState({ multiAreaConfig: { ...mac, areas: newAreas }, mapConfig: area === newAreas[0]?.id ? otherCfg : logic.state.mapConfig }));
   };
 
   return (

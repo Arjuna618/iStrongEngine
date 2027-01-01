@@ -2,7 +2,7 @@ import type { GameLogic } from '../../game/GameLogic';
 import { mobileActive, subscribeMobile, mobHud } from '../../utils/mobileMode';
 import {
   mobSticksAt, mobStickR, mobKnob, mobMoveBits, MOB_KEY_CODES, mobAim, mobAimAlt, mobManualZone,
-  MOB_RC_NEVER, MOB_RC_MANUAL, MOB_RC_WORDS, MOB_DOUBLE_TAP_MS, MOB_KNOB_R, MOB_RING_ALPHA, MOB_KNOB_ALPHA, MOB_STICK_SLOT,
+  MOB_RC_NEVER, MOB_RC_MANUAL, MOB_RC_WORDS, MOB_DOUBLE_TAP_MS, MOB_KNOB_R, MOB_KNOB_TRAVEL, MOB_RING_ALPHA, MOB_KNOB_ALPHA, MOB_STICK_SLOT,
   MOB_CROSS_IN, MOB_CROSS_OUT, MOB_CROSS_R, MOB_CROSS_ALPHA, MOB_BRACKET, MOB_BRACKET_ARM, MOB_ARROW_ALPHA, mobMoveAngle, mobArrow,
   mobArrowTip, type MobXY, type MobSticks,
 } from '../../utils/mobileArras';
@@ -13,6 +13,7 @@ import { MOBILE_ALT_SPLIT } from '../../game/mobileSwitch';
 import { armBack, setMatchBack } from '../../utils/leaveGuard';
 import { pressEscapeOwner } from '../shared/escapeStack';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { lookStick } from '../../utils/mouseLook';
 
 const _pt: MobXY = { x: 0, y: 0 };
 const _kn: MobXY = { x: 0, y: 0 };
@@ -57,6 +58,8 @@ export class TouchControls {
   aimSet = false;
   version = 0;
   private _subs = new Set<() => void>();
+
+  point: (logic: GameLogic, x: number, y: number) => void = (logic, x, y) => logic.handleMouseMove(x, y);
 
   subscribe(f: () => void): () => void { this._subs.add(f); return () => { this._subs.delete(f); }; }
   private _bump(): void { this.version++; for (const f of this._subs) f(); }
@@ -106,6 +109,7 @@ export class TouchControls {
       if (this._left) logic.handleMouseUp();
       if (this._right) logic.handleMouseRightUp();
     }
+    lookStick.x = lookStick.y = 0;
     this.bits = 0; this.moveId = -1; this.aimId = -1; this.manualId = -1; this.aimAlt = false; this._right = false; this._left = false;
   }
 
@@ -143,6 +147,13 @@ export class TouchControls {
     if (!this._live(logic)) return;
     if (firesTwoWays(logic) !== this.twoWay) this._aim(logic);
   }
+  private _look = false;
+  checkLook(logic: GameLogic): void {
+    if (lookStick.on === this._look) return;
+    this._look = lookStick.on; lookStick.x = lookStick.y = 0;
+    this.aimPX = this.aimPY = 0; this.aimSet = this._look;
+    if (this.aimId !== -1 && this._live(logic)) this._aim(logic);
+  }
   private _sync(logic: GameLogic): void {
     const two = firesTwoWays(logic);
     this.twoWay = two;
@@ -168,7 +179,8 @@ export class TouchControls {
     const boxed = mobAim(this.aimX - _sk.rx, this.aimY - _sk.y, W, H, _pt);
     this.aimAlt = firesTwoWays(logic) ? this.aimId !== -1 : mobAimAlt(this.rcMode, boxed, this._doubleTapped, _pt);
     this.aimPX = _pt.x; this.aimPY = _pt.y; this.aimSet = true;
-    logic.handleMouseMove(W / 2 + _pt.x, H / 2 + _pt.y);
+    if (lookStick.on) { mobKnob(this.aimX - _sk.rx, this.aimY - _sk.y, _sk.R, _pt); lookStick.x = _pt.x / (MOB_KNOB_TRAVEL * _sk.R); lookStick.y = _pt.y / (MOB_KNOB_TRAVEL * _sk.R); this.aimPX = 0; this.aimPY = 0; }
+    else this.point(logic, W / 2 + _pt.x, H / 2 + _pt.y);
     this._sync(logic);
   }
 
@@ -195,7 +207,7 @@ export class TouchControls {
       const t = ts[i];
       if (t.target !== c) continue;
       took = true;
-      if (logic.spawnerHolding()) { this._px(t.clientX, t.clientY, _kn); logic.handleMouseMove(_kn.x, _kn.y); logic.spawnerClick(performance.now(), t.clientX, t.clientY); continue; }
+      if (logic.spawnerHolding()) { this._px(t.clientX, t.clientY, _kn); this.point(logic, _kn.x, _kn.y); logic.spawnerClick(performance.now(), t.clientX, t.clientY); continue; }
       this._px(t.clientX, t.clientY, _kn);
       if (this.rcMode === MOB_RC_MANUAL && this.manualId === -1 && mobManualZone(_kn.x, _kn.y, W, H)) {
         this.manualId = t.identifier; this._sync(logic); continue;
@@ -222,7 +234,7 @@ export class TouchControls {
     if (_held && _held.state.isTestMode && _held.spawnerHolding()) {
       const c = this._canvas, ts = e.changedTouches;
       let moved = false;
-      if (c) for (let i = 0; i < ts.length; i++) { const t = ts[i]; if (t.target !== c) continue; this._px(t.clientX, t.clientY, _kn); _held.handleMouseMove(_kn.x, _kn.y); moved = true; }
+      if (c) for (let i = 0; i < ts.length; i++) { const t = ts[i]; if (t.target !== c) continue; this._px(t.clientX, t.clientY, _kn); this.point(_held, _kn.x, _kn.y); moved = true; }
       if (moved && e.cancelable) e.preventDefault();
       return;
     }
@@ -253,7 +265,7 @@ export class TouchControls {
         for (let b = 0; b < 4; b++) if (this.bits & (1 << b)) logic.handleInput('keyup', MOB_KEY_CODES[b]);
         this.bits = 0; this.moveId = -1; this._sync(logic); took = true;
       } else if (id === this.aimId) {
-        this.aimId = -1; this.aimAlt = false; this._sync(logic); took = true;
+        this.aimId = -1; this.aimAlt = false; lookStick.x = lookStick.y = 0; this._sync(logic); took = true;
       } else if (id === this.manualId) {
         this.manualId = -1; this._sync(logic); took = true;
       }
@@ -292,7 +304,7 @@ export function drawTouchControls(ctx: CanvasRenderingContext2D, tc: TouchContro
     ctx.globalAlpha = MOB_ARROW_ALPHA;
     ctx.beginPath(); ctx.moveTo(ox + _arw[0], oy + _arw[1]); ctx.lineTo(ox + _arw[2], oy + _arw[3]); ctx.lineTo(ox + _arw[4], oy + _arw[5]); ctx.closePath(); ctx.fill();
   }
-  if (tc.aimSet && tc.touchesDown > 0) {
+  if (tc.aimSet && tc.touchesDown > 0 && lookStick.cross) {
     const ax = W / 2 + tc.aimPX, ay = H / 2 + tc.aimPY;
     const a = MOB_CROSS_IN * R0, b = MOB_CROSS_OUT * R0;
     ctx.globalAlpha = MOB_CROSS_ALPHA;

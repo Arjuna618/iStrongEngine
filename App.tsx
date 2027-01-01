@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { uiThemeId, subscribeUiTheme } from './utils/uiTheme';
-import { GameCanvas } from './components/GameCanvas';
+import { GameCanvas, warmView3D } from './components/GameCanvas';
 import { TurretManagerUI } from './components/TurretManagerUI';
 import { SandboxSettingsUI } from './components/SandboxSettingsUI';
 import { ImportExportUI } from './components/ImportExportUI';
@@ -44,6 +44,8 @@ import { MevEvents, Box, Dna, Settings, FolderDown, Check, SpawnTool, UserCog, L
 import { checkGpuAcceleration } from '@/utils/gpuDetect';
 import type { GpuCheckResult } from '@/utils/gpuDetect';
 import { GpuWarningModal } from '@/components/GpuWarningModal';
+import { View3DNotice } from './components/View3DNotice';
+import { weakFor3D } from './utils/view3d';
 import { NumberInput } from './components/shared/uiHelpers';
 import { useBackdropClose } from './components/shared/useBackdropClose';
 import appLogo from './components/ui/media/logo5-green.webp';
@@ -445,6 +447,7 @@ export default function App() {
       .then(() => {
         const gl = logic.webglRenderer;
         if (gl && !gl.isSoftware()) gl.initGeomProgram();
+        warmView3D(gl);
         if (SMALL_FIX.R1245W !== 0) classTreeGL();
         return logic.beginPlaySession(config);
       })
@@ -507,6 +510,8 @@ export default function App() {
     prewarmCatalog(() => ({ tankLibrary: logic.state.tankLibrary, otherLibrary: logic.state.otherLibrary, solidLibrary: logic.state.solidLibrary, projectileDesigns: logic.state.projectileDesigns, rev: logic.libraryRev }));
     prewarmPreviewGL();
     prewarmMapPictures();
+    const code = window.setTimeout(() => warmView3D(null), 1500), programs = window.setTimeout(() => warmView3D(logic.webglRenderer), 4000);
+    return () => { window.clearTimeout(code); window.clearTimeout(programs); };
   }, [logic, showLoading]);
   const loadStartTimeRef = useRef(Date.now());
   const [dataRegistryOnce] = useState(() => new DataRegistry());
@@ -519,6 +524,7 @@ export default function App() {
   const handleInit = useCallback((gameLogic: GameLogic) => {
     const gpuResult = checkGpuAcceleration();
     document.documentElement.classList.toggle('no-glass', gpuResult.status !== 'hardware');
+    weakFor3D(gpuResult.status !== 'hardware');
     if (gpuResult.status !== 'hardware') {
       setGpuCheck(gpuResult);
       setShowGpuModal(true);
@@ -795,6 +801,8 @@ export default function App() {
           onOpenSettings={() => setShowMenuSettings(true)}
           updatesUnseen={updatesUnseen}
           ready={!showLoading}
+          wordDue={showGpuModal}
+          ownWindow={showMenuSettings || showUpdates || showSource || legal !== null || showPhoneEngineNotice}
         />
       )}
       {screen === 'play' && (
@@ -821,13 +829,15 @@ export default function App() {
         </Modal>
       )}
 
-      {showGpuModal && gpuCheck && (
+      {showGpuModal && gpuCheck && !(screen === 'menu' && (showLoading || loadingMounted)) && (
         <GpuWarningModal
           status={gpuCheck.status as 'software' | 'unavailable'}
           renderer={gpuCheck.renderer}
           onDismiss={() => setShowGpuModal(false)}
         />
       )}
+
+      {screen === 'menu' && <View3DNotice ready={!showLoading && !loadingMounted && logic !== null && curtain.phase === 'off'} />} { }
 
       {screen === 'engine' && !isTestMode && <TipToastHost />}
 

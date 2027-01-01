@@ -60,6 +60,7 @@ const KEEP = '\u0001';
 const NAMES = new Set(['name', 'me', 'top', 'who']);
 
 const OF_MANY: ReadonlyMap<string, string> = new Map([['is', 'are'], ['isnt', 'arent'], ['was', 'were'], ['makes', 'make'], ['gets', 'get'], ['looks', 'look'], ['sounds', 'sound'], ['feels', 'feel'], ['fits', 'fit'], ['wins', 'win'], ['needs', 'need'], ['has', 'have'], ['goes', 'go']]);
+for (const T of [SHORT_WORDS, LONG_WORDS]) Object.setPrototypeOf(T, null);
 export function putFacts(line: string, facts: Readonly<Record<string, string>> | null, small = false): string {
   if (line.indexOf('{') < 0) return line;
   return line.replace(/\{(\w+)\}(?: (\w+))?/g, (_m, k: string, w: string | undefined) => {

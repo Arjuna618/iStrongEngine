@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
 import type { Num, Ref, SpawnGroup, WaveCell, WaveOverride, WavePlan, ZoneLike } from '../../game/mapEvents/doc';
 import { rectsOf, SIDE_WORDS, zoneShapeOf } from '../../game/mapEvents/doc';
@@ -254,7 +254,7 @@ const WaveActions: React.FC<{ plan: WavePlan; ctx: EvCtx }> = ({ plan, ctx }) =>
   if (rules.length === 0) return <div className="k-ev-whole"><EvEmpty icon={MevEvents} name="No Map Event starts from this plan" hints={[{ label: 'Make One On The Map Events Page, From A Wave Starts' }]} /></div>;
   return (
     <ScrollArea className="k-ev-scroll"><div className="k-ev-list-box">
-      <LongList gap={6} estimate={68} count={rules.length} rowKey={i => String(rules[i].id)} renderRow={i => <PickRow title={rules[i].name} facts={factsFrom(rules[i].when.map(w => tagWords(sentenceOf('trigger', w, ctx.doc, ctx.zones))))} onPick={() => { if (SMALL_FIX.G774 !== 0) openMapEvents(ctx.areaId, 'events', rules[i].id); }} />} />   { }
+      <LongList gap={6} estimate={68} count={rules.length} rowKey={i => String(rules[i].id)} renderRow={i => <PickRow title={rules[i].name} facts={factsFrom(rules[i].when.map(w => tagWords(sentenceOf('trigger', w, ctx.doc, ctx.zones, thingNamer(ctx)))))} onPick={() => { if (SMALL_FIX.G774 !== 0) openMapEvents(ctx.areaId, 'events', rules[i].id); }} />} />   { }
     </div></ScrollArea>
   );
 };
@@ -302,6 +302,11 @@ export const WaveEditor: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx; sear
   const [tab, setTab] = useState<Tab>('every');
   const [line, setLine] = useState<LinePick | null>(null);
   const put = (k: keyof WavePlan, v: unknown) => ctx.commit(d => setAt(d, ['plans', pi, k], v));
+  const tabRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = tabRow.current, on = el?.querySelector<HTMLElement>('.k-tab-on');
+    if (el && on && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2);
+  }, [tab]);
   const specialTotal = (plan.specials ?? []).reduce((s, x) => s + (x.off ? 0 : x.weight), 0);
   const chance = typeof plan.specialChance === 'number' ? plan.specialChance : 0;
   const endless = plan.last === null || plan.last === undefined;
@@ -327,7 +332,7 @@ export const WaveEditor: React.FC<{ plan: WavePlan; pi: number; ctx: EvCtx; sear
   const addExact = () => ctx.commit(d => { const last = plan.overrides?.[plan.overrides.length - 1]?.test.list?.[0] ?? 0; const r = withIds(d, id => ({ id: id(), test: { list: [last + 1] }, mode: 'replace' as const, groups: [] })); return setAt(r.doc, ['plans', pi, 'overrides'], [...(plan.overrides ?? []), r.value]); });
   return (
     <div className="k-ev-whole">
-      <div className="k-ev-tabbar">
+      <div ref={tabRow} className="k-ev-tabbar" onWheel={e => { const el = e.currentTarget; if (e.deltaX === 0 && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY; }}>
         <Tabs<Tab> value={tab} onChange={t => { setTab(t); setLine(null); }} tabs={[{ value: 'every', label: 'Every Wave', count: plan.groups.length }, { value: 'grid', label: 'Wave By Wave' }, { value: 'special', label: 'Special Waves', count: plan.specials?.length ?? 0 }, { value: 'exact', label: 'Exact Waves', count: plan.overrides?.length ?? 0 }, { value: 'timing', label: 'Timing' }, { value: 'actions', label: 'Wave Actions' }, { value: 'where', label: 'Where They Spawn' }, { value: 'preview', label: 'Preview' }]} />
       </div>
       <PageSwap><div key={tab} className="k-ev-whole">

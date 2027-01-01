@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { uiThemeId, subscribeUiTheme } from '../utils/uiTheme';
 import { motionOff } from './kit/presence';
 import type { DataLoadProgress } from '@/game/DataRegistry';
@@ -6,6 +6,9 @@ import { MenuCardHead, MenuCardStage, MenuFootLinks, useMenuCardLayout, usePulse
 import { useClassicIconsReady } from './ui/icons';
 import { ThemeSwitch } from './kit/ThemeSwitch';
 import { SwapInPlace, Fade } from './kit/Collapse';
+import { SMALL_FIX } from '../game/smallFixSwitch';
+import { RESTORE_WAIT_MS, restoreTried } from './project/restoreDoor';
+import { StuckWork } from './project/StuckWork';
 import { letPageGo } from '../utils/leaveGuard';
 
 interface Props {
@@ -109,6 +112,13 @@ const ModernLoadFill: React.FC<{ share: number }> = ({ share }) => {
 export const LoadingScreen: React.FC<Props> = ({ progress, visible, onRetry, onHidden, restoring }) => {
   const canRetry = progress.phase === 'error' && !!progress.canRetry && !!onRetry;
   const failed = progress.phase === 'error';
+  const [stuck, setStuck] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!restoring || !visible || SMALL_FIX.R1352 === 0) return;
+    const id = window.setTimeout(() => setStuck(restoreTried()), RESTORE_WAIT_MS);
+    return () => window.clearTimeout(id);
+  }, [restoring, visible]);
+  const halted = failed || stuck !== null;
   const cardRef = useRef<HTMLDivElement>(null);
   const { zoom, width, wide } = useMenuCardLayout(cardRef);
   const pulse = usePulseDelay();
@@ -122,14 +132,14 @@ export const LoadingScreen: React.FC<Props> = ({ progress, visible, onRetry, onH
   }, [visible, onHidden]);
 
   return (
-    <div className={visible ? 'k-mm-loading' : 'k-mm-loading k-mm-loading-off'} inert={!visible || undefined} aria-busy={visible && !failed}>
+    <div className={visible ? 'k-mm-loading' : 'k-mm-loading k-mm-loading-off'} inert={!visible || undefined} aria-busy={visible && !halted}>
       <MenuCardStage zoom={zoom}>
         <div ref={cardRef} className={wide ? 'k-mm-card k-mm-card-wide' : 'k-mm-card'} style={{ width, '--k-mm-pulse-at': pulse } as React.CSSProperties}>
           <div className="k-mm-theme"><ThemeSwitch /></div>
           <MenuCardHead />
 
-          <SwapInPlace swapKey={!!failed} hold={false} className="k-mm-actions">
-            {failed ? (
+          <SwapInPlace swapKey={failed ? 'failed' : stuck !== null ? 'stuck' : 'load'} hold={false} className="k-mm-actions">
+            {!failed && stuck !== null ? <StuckWork tried={stuck} /> : failed ? (
               <div className="k-mm-error" role="alert">
                 {canRetry ? (
                   <p className="k-mm-error-title">{progress.errorMessage}</p>
@@ -163,12 +173,12 @@ export const LoadingScreen: React.FC<Props> = ({ progress, visible, onRetry, onH
           {classic ? (
             <>
               {iconsReady ? <MenuFootLinks waiting fadeIn /> : <div className="k-mm-foot" />}
-              <p className="k-mm-status sr-only" role="status">{failed ? '' : statusText(progress, !!restoring)}</p>
+              <p className="k-mm-status sr-only" role="status">{halted ? '' : statusText(progress, !!restoring)}</p>
             </>
           ) : (
             <div className="k-mm-foot">
-              <Fade when={!failed}><ModernLoadFill share={loadedShare(progress)} /></Fade>
-              <p className="k-mm-status" role="status"><SwapInPlace swapKey={!!failed} hold={false} className="k-swap-text">{failed ? '' : statusText(progress, !!restoring)}</SwapInPlace></p>
+              <Fade when={!halted}><ModernLoadFill share={loadedShare(progress)} /></Fade>
+              <p className="k-mm-status" role="status"><SwapInPlace swapKey={halted} hold={false} className="k-swap-text">{halted ? '' : statusText(progress, !!restoring)}</SwapInPlace></p>
             </div>
           )}
         </div>

@@ -4,6 +4,7 @@ import { XP_LEVEL_OFFSET, XP_CURVE_COEFF, XP_SCORE_BASE, hudLevelCapOf } from '.
 import type { EnemyTank, UpgradeStat, GameMessage } from '../types';
 import { getStatLabel } from '../types';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import { onPicturesLost, pictureLost } from '../utils/pictureLoss';
 import { hudKind, hudKindVersion, subscribeHudKind, hudCanvasProbe } from '../utils/hudCanvasSwitch';
 import { mobileActive, subscribeMobile } from '../utils/mobileMode';
 import { getHudScale } from '../utils/useGuiScale';
@@ -14,11 +15,12 @@ import { HudEaseRecord, HudXpView, hudXpAdvance, hudXpView, hudScoreOfXp, roundH
 import {
   hudColors, HudColors, HudBarGeom, HUD_REF_W, HUD_REF_H, HUD_FONT_FAMILY, HUD_STROKE_F, HUD_STROKE_F_BIG, hudFitScale,
   HUD_BAR_LEVEL, HUD_BAR_SCORE, HUD_BAR_KILL, HUD_BAR_SCORE_ALONE, HUD_BAR_OUTLINE, HUD_NAME_X, HUD_NAME_Y, HUD_NAME_FONT,
+  HUD_BAR_HEALTH, HUD_HEALTH_LIFT, HUD_HEALTH_MS, hudHealthLift, hudHealthAlpha, hudShieldAlpha,
   hudBarShift, hudKillFill, hudScoreFill, hudKillText, hudScoreText, hudSlideStep,
   HUD_SK_SEG, HUD_SK_CAP0, HUD_SK_TRACK_L, HUD_SK_OUTLINE_R, HUD_SK_TRACK_R, HUD_SK_RIM_R, HUD_SK_SEP_W, HUD_SK_KEY_END,
   HUD_SK_NAME_FONT, HUD_SK_KEY_FONT, HUD_SK_PLUS_FONT, HUD_SK_COUNT_FONT, HUD_SK_COUNT_ABOVE, hudSkillColors, hudSkillHideDist,
   hudSkillRowY, hudSkillFillCap, hudSkillPreview, hudInRevealZone,
-  HUD_MSG_TOP, HUD_MSG_BOX, HUD_MSG_PITCH, HUD_MSG_PILL_R, HUD_MSG_FONT, HUD_MSG_ROWS_MAX, hudMsgEval, hudMsgWeight,
+  HUD_MSG_TOP, HUD_MSG_BOX, HUD_MSG_PITCH, HUD_MSG_PILL_R, HUD_MSG_FONT, HUD_MSG_ROWS_MAX, HUD_MSG_FADE_MS, hudMsgEval, hudMsgWeight, hudSmoothstep,
 } from '../utils/hudArras';
 
 export function hudCanvasOn(): boolean {
@@ -48,6 +50,8 @@ let _plX = 0, _plY = 0;
 let _atOpen: HcKept | null = null;
 function _atShut(): void { const o = _atOpen; if (o !== null && SMALL_FIX.C156 !== 0) { o.end(); o.gen = 0; } }
 
+let _atHears = false;
+onPicturesLost(() => { hcAtlasClear(); _at.cv = null; _at.c = null; _at.none = false; _hpPic = null; });
 function _atReady(): CanvasRenderingContext2D | null {
   if (_at.c !== null) return _at.c;
   if (_at.none || typeof document === 'undefined') { _at.none = true; return null; }
@@ -56,7 +60,7 @@ function _atReady(): CanvasRenderingContext2D | null {
   const c = cv.getContext('2d');
   if (c === null) { _at.none = true; return null; }
   _at.cv = cv; _at.c = c;
-  try { document.fonts.addEventListener('loadingdone', () => { hcAtlasClear(); }); } catch { }
+  if (!_atHears) { _atHears = true; try { document.fonts.addEventListener('loadingdone', () => { hcAtlasClear(); }); } catch { } }
   return c;
 }
 export function hcAtlasClear(): void {
@@ -97,7 +101,7 @@ export class HcKept {
     if (_atReady() !== null && _atPlace(W, H)) {
       c = _at.c; this.x = _plX; this.y = _plY; this.onOwn = false;
     } else {
-      if (this.own === null) {
+      if (this.own === null || pictureLost(this.ownC)) {
         if (typeof document === 'undefined') return null;
         this.own = document.createElement('canvas');
         this.ownC = this.own.getContext('2d');
@@ -212,6 +216,7 @@ export interface HudUpgradesPart {
   pick(i: number): void;
   rects?(): { tiles: number[][]; du: number[]; live: boolean };
 }
+export const hudCards = { foot: 0, right: 0 };
 let _lbDraw: ((ctx: CanvasRenderingContext2D, logic: GameLogic) => void) | null = null;
 let _upPart: HudUpgradesPart | null = null;
 export function hudCanvasRegister(lb: ((ctx: CanvasRenderingContext2D, logic: GameLogic) => void) | null, up: HudUpgradesPart | null): void {
@@ -240,6 +245,7 @@ export function hudCanvasPointerLeave(): void {
 }
 function _pressEnd(): void { _press = 0; _pressStat = null; _pressTile = -1; }
 function _blur1384(): void { if (SMALL_FIX.G725 !== 0) hudCanvasPointerLeave(); _pressEnd(); }
+export function hudCanvasPointerTaken(): void { hudCanvasPointerLeave(); _pressEnd(); }
 function _listenLeave(): void {
   if (_leaveOn || (SMALL_FIX.G725 === 0 && SMALL_FIX.G1384 === 0) || typeof window === 'undefined') return;
   _leaveOn = true;
@@ -282,7 +288,7 @@ export function hudCanvasPointerUp(logic: GameLogic, x: number, y: number): bool
 let _lastU = NaN;
 export function drawHudCanvas(ctx: CanvasRenderingContext2D, logic: GameLogic, nowMs: number): void {
   const st = logic.state;
-  _cursor = '';
+  _cursor = ''; hudCards.foot = 0; hudCards.right = 0;
   if (!st.isTestMode || !hudCanvasOn()) {
     _skAnim.p = 0; _skAnim.target = 0; _skN = 0; _skAnim.lastMs = nowMs;
     if (SMALL_FIX.G1384 !== 0) _pressEnd();
@@ -323,6 +329,12 @@ const _xpRec: HudEaseRecord = { stampUs: 0, x: NaN, T: NaN };
 const _xpView: HudXpView = { level: 0, pct: 0 };
 let _xpSubj: string | null = null;
 export const hudXpShared = { rec: _xpRec, v: NaN, subj: null as string | null };
+let _xpPlacedSeen = -1;
+export function hudXpStands(placed: number, rec: HudEaseRecord, target: number): void {
+  if (placed === _xpPlacedSeen) return;
+  _xpPlacedSeen = placed;
+  if (!(rec.x <= target && rec.T <= target)) { rec.x = target; rec.T = target; }
+}
 export function hudXpShown(v: number): void { if (SMALL_FIX.G1388 !== 0) hudXpShared.v = v; }
 export function hudXpJoin(a: { rec: HudEaseRecord; v: number; subj: string }, subj: string, target: number): void {
   if (SMALL_FIX.G1388 === 0) {
@@ -339,13 +351,51 @@ let _scText = '', _scVal = NaN;
 let _klText = '', _klK = NaN, _klA = NaN, _klB = NaN;
 const _txName = new HcText(), _txLevel = new HcText(), _txScore = new HcText(), _txKill = new HcText(), _txCount = new HcText();
 
+export const hudHealth = { want: false, hp: 1, sh: 0, shield: false, k: 0, page: null as (() => void) | null };
+let _hpMs = 0;
+export function hudHealthStep(nowMs: number, cold: boolean): void {
+  const H = hudHealth, dt = Math.min(100, Math.max(0, nowMs - _hpMs));
+  _hpMs = nowMs;
+  if (cold) H.k = 0;
+  else if (H.want) { if (H.k < 1) H.k = Math.min(1, H.k + dt / HUD_HEALTH_MS); }
+  else if (H.k > 0) H.k = Math.max(0, H.k - dt / HUD_HEALTH_MS);
+  if (H.page !== null) H.page();
+}
+let _lift = 0;
+let _hpPic: OffscreenCanvas | null = null;
+function _healthBody(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, xa: number, xb: number, y: number): void {
+  const c = ctx as CanvasRenderingContext2D, u = hc.u, g = HUD_BAR_HEALTH, r = g.h / 2, wide = (g.x1 - g.x0 + g.h) * u, col = _col, H = hudHealth;
+  hcCap(c, xa, xb, y, (r + HUD_BAR_OUTLINE) * u, col.ink);
+  c.save();
+  hcCapPath(c, xa, xb, y, r * u);
+  c.clip();
+  c.fillStyle = col.track;
+  c.fillRect(xa - r * u - 1, y - r * u - 1, xb - xa + 2 * r * u + 2, 2 * r * u + 2);
+  if (H.hp > 0) { const dx = hudBarShift(g, H.hp) * wide; hcCap(c, xa + dx, xb + dx, y, r * u, col.health); }
+  if (H.shield && H.sh > 0) { const dx = hudBarShift(g, H.sh) * wide, a = c.globalAlpha; c.globalAlpha = a * hudShieldAlpha(H.sh); hcCap(c, xa + dx, xb + dx, y, r * u, col.shield); c.globalAlpha = a; }
+  c.restore();
+}
+function _drawHealth(ctx: CanvasRenderingContext2D): void {
+  const a = hudHealthAlpha(hudHealth.k);
+  if (!(a > 0)) return;
+  const g = HUD_BAR_HEALTH, xa = _X(g.x0), xb = _X(g.x1), y = _Yb(g.y);
+  if (a >= 1) { _healthBody(ctx, xa, xb, y); return; }
+  const pad = Math.ceil((g.h / 2 + HUD_BAR_OUTLINE) * hc.u) + 2, w = Math.ceil(xb - xa) + 2 * pad, h = 2 * pad, x0 = Math.floor(xa) - pad, y0 = Math.floor(y) - pad;
+  if (_hpPic === null) _hpPic = new OffscreenCanvas(w, h); else if (_hpPic.width !== w || _hpPic.height !== h) { _hpPic.width = w; _hpPic.height = h; }
+  const c = _hpPic.getContext('2d');
+  if (c === null) return;
+  c.clearRect(0, 0, w, h);
+  _healthBody(c, xa - x0, xb - x0, y - y0);
+  ctx.globalAlpha = a; ctx.drawImage(_hpPic, x0, y0); ctx.globalAlpha = 1;
+}
+
 function _X(vx: number): number { return hc.W / 2 + (vx - HUD_REF_W / 2) * hc.u; }
 function _Yb(vy: number): number { return hc.H - (HUD_REF_H - vy) * hc.u; }
 
 function _bar(ctx: CanvasRenderingContext2D, g: HudBarGeom, frac: number, fill: string, text: string, fit: number, tx: HcText): void {
   const u = hc.u, col = _col;
   const r = g.h / 2, ro = r + HUD_BAR_OUTLINE, L = g.x1 - g.x0;
-  const xa = _X(g.x0), xb = _X(g.x1), y = _Yb(g.y);
+  const xa = _X(g.x0), xb = _X(g.x1), y = _Yb(g.y) - _lift;
   hcCap(ctx, xa, xb, y, ro * u, col.ink);
   ctx.save();
   hcCapPath(ctx, xa, xb, y, r * u);
@@ -362,17 +412,20 @@ function _bar(ctx: CanvasRenderingContext2D, g: HudBarGeom, frac: number, fill: 
 function _drawNameAndBars(ctx: CanvasRenderingContext2D, logic: GameLogic): void {
   const st = logic.state, col = _col;
   const w: EnemyTank | null = logic.spectatedTank();
+  _lift = Math.round(hudHealthLift(hudHealth.k) * HUD_HEALTH_LIFT * hc.u);
+  _drawHealth(ctx);
   const target = hudScoreOfXp(hudXpOf(logic), XP_SCORE_BASE);
   const subj = w !== null ? w.id : '';
   if (SMALL_FIX.G1388 !== 0) { if (subj !== hudXpShared.subj) { hudXpShared.subj = subj; _xpRec.x = target; _xpRec.T = target; } }
   else if (subj !== _xpSubj) { _xpSubj = subj; _xpRec.x = target; _xpRec.T = target; }
   const vamp = st.gameModeConfig.vampirism === true;
+  if (subj === '') hudXpStands(logic.xpPlaced, _xpRec, target);
   const v = hudXpAdvance(_xpRec, target, Math.floor(hc.nowMs * 1000), vamp && !logic.tankDying);
   hudXpShown(v);
   const name = w !== null ? (w.displayName || '') : logic.playerShownName();
   if (name !== '') {
     const px = HUD_NAME_FONT * hc.u;
-    _txName.draw(ctx, name, _X(HUD_NAME_X), _Yb(HUD_NAME_Y), px, HUD_STROKE_F_BIG * px, col.text, col.ink, 'center');
+    _txName.draw(ctx, name, _X(HUD_NAME_X), _Yb(HUD_NAME_Y) - _lift, px, HUD_STROKE_F_BIG * px, col.text, col.ink, 'center');
   }
   const cap = hudLevelCapOf(st.gameModeConfig);
   hudXpView(v, XP_CURVE_COEFF, XP_LEVEL_OFFSET, cap, _xpView);
@@ -697,6 +750,24 @@ function _msgHold(msgs: GameMessage[], g: number): number {
   return _mRows.length;
 }
 
+let _noteTo = 0, _noteA = 0, _noteMs = 0;
+const _note: MsgRow = { id: -1, text: '', lines: [], maxW: 0, wPx: NaN, pic: new HcKept(), kU: NaN, b: 0, L: 0 };
+export function hudStandingNote(text: string): void {
+  _noteTo = text === '' ? 0 : 1;
+  if (text !== '' && text !== _note.text) { _note.text = text; _note.lines = text.split('\n'); _note.wPx = NaN; _note.kU = NaN; }
+}
+function _noteStep(ctx: CanvasRenderingContext2D): number {
+  const dt = Math.min(100, Math.max(0, hc.nowMs - _noteMs));
+  _noteMs = hc.nowMs;
+  if (_noteA !== _noteTo) _noteA = _noteTo > _noteA ? Math.min(1, _noteA + dt / HUD_MSG_FADE_MS) : Math.max(0, _noteA - dt / HUD_MSG_FADE_MS);
+  if (!(_noteA > 0)) return 0;
+  if (!_note.pic.live || _note.kU !== hc.u) _msgPaint(_note);
+  ctx.globalAlpha = _noteA;
+  _note.pic.draw(ctx, hc.W / 2 - _note.pic.w / 2, Math.round(HUD_MSG_TOP * hc.s * hc.dpr) - 1);
+  ctx.globalAlpha = 1;
+  return hudSmoothstep(_noteA) * hudMsgWeight(_note.lines.length);
+}
+
 function _drawMessages(ctx: CanvasRenderingContext2D, logic: GameLogic): void {
   const msgs = logic.state.messages;
   const g = logic.gameNow();
@@ -721,6 +792,7 @@ function _drawMessages(ctx: CanvasRenderingContext2D, logic: GameLogic): void {
       if (!used) { _mRows.splice(i, 1); _mFree.push(r); }
     }
   }
+  const under = _noteStep(ctx);
   if (n === 0) return;
   hudMsgEval(_mB, _mL, n, g, _mA, _mY, tall ? _mWt : undefined);
   const u = hc.u;
@@ -731,7 +803,7 @@ function _drawMessages(ctx: CanvasRenderingContext2D, logic: GameLogic): void {
     if (!(a > 0)) continue;
     const row = _mUse[i];
     if (!row.pic.live || row.kU !== u) _msgPaint(row);
-    const yk = _mY[i];
+    const yk = _mY[i] + under;
     const k = Math.round(yk);
     const dy = Math.abs(yk - k) < 1e-9 ? Math.round(k * pitch) : yk * pitch;
     ctx.globalAlpha = a < 1 ? a : 1;

@@ -361,7 +361,7 @@ export function eyeFlatColours(out: Float32Array, fills: ArrayLike<number>, line
   }
 }
 export interface EyeHide { kind: string; x: number; y: number; halfW: number; halfH: number }
-export function pushEyes(gl: GeomPusher, eyes: EyeTable, walls: readonly EyeWall[], plainType: number, rgb: Float32Array, vl: number, vr: number, vt: number, vb: number, targets: EyeTargets, minUnit: number = 0, hide: EyeHide | null = null): number {
+export function pushEyes(gl: GeomPusher, eyes: EyeTable, walls: readonly EyeWall[], plainType: number, rgb: Float32Array, vl: number, vr: number, vt: number, vb: number, targets: EyeTargets, minUnit: number = 0, hide: EyeHide | null = null, before: ((row: number) => void) | null = null): number {
   eyes.drawnN = 0;
   const look = eyes.look; if (look === null || look.eyeList === null) return 0;
   const list = look.eyeList, keys = look.eyeKeys, t = eyes.t; let n = 0;
@@ -369,6 +369,7 @@ export function pushEyes(gl: GeomPusher, eyes: EyeTable, walls: readonly EyeWall
     if (hide !== null) { const w = walls[i]; if (Math.abs(w.x - hide.x) < hide.halfW && Math.abs(w.y - hide.y) < hide.halfH) continue; }
     const o = eyeRowToDraw(eyes, i, walls[i], plainType, vl, vr, vt, vb, targets);
     if (o < 0 || t[o + E_UNIT] < minUnit) continue;
+    if (before !== null) before(i);
     pushOtherList(gl, list, keys, rgb, t[o + E_X], t[o + E_Y], t[o + E_UNIT], t[o + E_TURN], eyeAimOf(eyes, o), 1.0);
     if (n >= eyes.drawn.length) { const d = new Int32Array(eyes.drawn.length * 2); d.set(eyes.drawn); eyes.drawn = d; }
     eyes.drawn[n++] = o;

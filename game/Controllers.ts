@@ -492,7 +492,8 @@ function applyControllerOutput(bullet: Bullet, io: ControlIO, dtFactor: number, 
   }
 
   if (bullet.motionType === 'minion') {
-    const aimTarget = io.hasTarget
+    const rests = SMALL_FIX.R1403 !== 0 && !io.hasTarget && bullet.velocity.x * bullet.velocity.x + bullet.velocity.y * bullet.velocity.y <= 0.01;
+    const aimTarget = rests ? bullet.visualAimAngle : io.hasTarget
       ? Math.atan2(io.targetY - bullet.position.y, io.targetX - bullet.position.x)
       : Math.atan2(bullet.velocity.y, bullet.velocity.x);
     let aimDiff = aimTarget - bullet.visualAimAngle;

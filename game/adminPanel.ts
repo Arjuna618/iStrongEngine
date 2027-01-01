@@ -8,7 +8,7 @@ import { xpThresholdForLevel } from './GameLogic';
 import { getEnemyStatMultiplier } from './EnemyAI';
 import { makeShapeLook, type ShapeLook } from '../utils/shapeLook';
 import { squadsOn } from './teamRules';
-import { TileType, teamColourMode, sandboxTeamsOn, PORTAL_KIND_WORMHOLE, kindMode, type OtherPart } from '../types';
+import { TileType, teamColourMode, sandboxTeamsOn, PORTAL_KIND_WORMHOLE, kindMode, dreadTeamId, dreadBehavior, CAMP_NONE, CAMP_BOSS, CAMP_SHAPE, CAMP_ROGUE, type OtherPart } from '../types';
 import { TEAM_NAMES } from '../types';
 import { ALL_MODES } from './allModesSwitch';
 import { ROCK_HP, ROCK_SHIELD, type AreaBounds } from './MapSystem';
@@ -44,6 +44,7 @@ export interface AdminHost {
   updateState(p: Partial<GameState>): void;
   onStateChange: ((s: GameState) => void) | null;
   evolveToTank(fileName: string, isPlayerChoice?: boolean, announce?: boolean, spawn?: boolean): boolean;
+  _adminBasicTank(): string;
   devTankNow(): void;
   addXp(amount: number): void;
   getStatMultiplier(stat: UpgradeStat): number;
@@ -67,6 +68,7 @@ export interface AdminHost {
   _debugPowersOff(): void;
   _adminRankTo(on: boolean): void;
   playerGroupId: number;
+  playerTankIsDread(): boolean;
   _adminRebuildNav(ms: MapState, nav?: boolean): void;
   _mmPanelTakes(w: WallEntity): void;
   spawnerProps: FloatingPolygon[];
@@ -81,6 +83,7 @@ export interface AdminHost {
   _adminEndGlide(e: EnemyTank | null): void;
   _adminWallRadius(e: EnemyTank | null): number;
   _adminSidesChanged(): void;
+  _adminFollowSide(e: EnemyTank | null): void;
   _forgetPlayerHit(): void;
   _forgetPlayerAttacker(): void;
   spectatedTank(): EnemyTank | null;
@@ -181,7 +184,8 @@ const TYPE_SLICES = WALL_NAMES.length + 1;
 const ROCK_SHAPE = -9, ROCK_MIN = 30, ROCK_MAX = 1500;
 
 export interface WallLook { look: ShapeLook; perHalf: number; type: number; bodyMap: number }
-export interface DyingWall { x: number; y: number; halfW: number; halfH: number; look: WallLook | null; at: number; wi: number; slot: number }
+export interface DyingWall { x: number; y: number; halfW: number; halfH: number; look: WallLook | null; at: number; wi: number; slot: number;
+  type: number; paintSlot?: number; paintHex?: string; paintFx?: number; paintAlpha?: number; door?: number; kind?: number; wslot?: number; wteam?: number }
 export interface DyingRock { x: number; y: number; size: number; shape: number; rotation: number; lookDx: number; lookDy: number; at: number; slot: number;
   pumpkin?: boolean }
 
@@ -287,7 +291,7 @@ export class AdminPanel {
   private poR: RockEntity | null = null;
   private wallStates: { ms: MapState; len: number; extra: number[] | undefined }[] = [];
   private mapWallUndo: { w: WallEntity; x: number; y: number; active: boolean; look: WallLook | null | undefined; kind: number | undefined; wslot: number | undefined; wteam: number | undefined }[] = [];
-  private gridUndo: { ms: MapState; idx: number; cells: number[] }[] = [];
+  private gridUndo: { ms: MapState; idx: number; cells: number[]; tiles: number[] }[] = [];
   private wallLooks: (WallLook | null | undefined)[] = [];
   private xRec: WallEntity | null = null;
   private xCx = 0; private xCy = 0; private xAx = 0; private xAy = 0; private xN = 1;
@@ -296,20 +300,20 @@ export class AdminPanel {
   pSlot = -1;
   private teamSlot = -1;
   shapeTeamOn = false;
-  private shapeTeams = new WeakMap<FloatingPolygon, string>();
-  private shapePainted = new WeakMap<FloatingPolygon, string>();
+  private shapeTeams = new Map<FloatingPolygon, string>();
+  private shapePainted = new Map<FloatingPolygon, string>();
   private shapeYs = 0;
   botSlots = new Map<string, number>();
   botMine = new Set<string>();
   private readonly _liveIds = new Set<string>();
-  private sides: { e: EnemyTank; id: string; given: number; team: TeamId; beh: AIBehavior; group: number }[] = [];
+  private sides: { e: EnemyTank; id: string; given: number; team: TeamId; beh: AIBehavior; group: number; camp: number; own: number }[] = [];
   private pGroupWas: number | null = null;
   private pSideWas: number | null = null;
   private panelGroups = new Map<number, number>();
   groupsOn = false;
   sidesOn = false;
   colorsOn = false;
-  wallSlots = new WeakMap<object, number>();
+  wallSlots = new Map<object, number>();
   wallSlotsOn = false;
   private cOn = false; private cX = 0; private cY = 0;
   private cKind = K_NONE; private cRef: unknown = null; private cKey: unknown = null; private cNow = -1;
@@ -334,6 +338,10 @@ export class AdminPanel {
   private selKind: number[] = [];
   private selRef: unknown[] = [];
   private ids = new WeakMap<object, number>();
+  private botIds = new Map<string, number>();
+  leftDreads = false;
+  private tOnDread = false;
+  private turned = false;
   private nextId = 1;
   private cad = new Int32Array(9);
   private cadAt = 0;
@@ -405,10 +413,10 @@ export class AdminPanel {
     this.dotUntil[0] = -1; this.dotUntil[1] = -1;
     for (let i = 0; i < this.sN; i++) { this.sRef[i] = null; this.sKey[i] = null; }
     this.sN = 0; this.guardsMoved = false;
-    this.pTeam = null; this.pSlot = -1; this.teamSlot = -1; this.shapeTeamOn = false; this.shapeTeams = new WeakMap(); this.shapeYs = 0;
-    this.shapePainted = new WeakMap();
+    this.pTeam = null; this.pSlot = -1; this.teamSlot = -1; this.shapeTeamOn = false; this.shapeTeams = new Map(); this.shapeYs = 0;
+    this.shapePainted = new Map();
     this.botSlots.clear(); this.botMine.clear(); this.colorsOn = false; this.lastColor = -1;
-    this.wallSlots = new WeakMap(); this.wallSlotsOn = false;
+    this.wallSlots = new Map(); this.wallSlotsOn = false;
     for (let i = 0; i < this.jN; i++) { this.jTRef[i] = null; this.jTKey[i] = null; this.jARef[i] = null; this.jAKey[i] = null; }
     this.jN = 0; this.jointType = 0;
     this.attrs = AT_DEFAULT;
@@ -418,13 +426,16 @@ export class AdminPanel {
     this.saidHelpTip = false;
     this.tankSeen = null;
     if (SMALL_FIX.GH308 !== 0) this._st.length = 0;
-    this.ids = new WeakMap();
+    this.ids = new WeakMap(); this.botIds.clear();
     this.nextId = 1;
+    this.leftDreads = this.tOnDread = false; this.turned = false;
+    if (SMALL_FIX.C800 !== 0) { this.capsOwn = null; this.capsOwnTank = null; }
     this._refreshLive();
   }
 
   onOwnerDeath(): void {
     this.release();
+    this.leftDreads = this.tOnDread = false;
     this._resetBody();
   }
 
@@ -449,6 +460,7 @@ export class AdminPanel {
   }
 
   private _refreshLive(): void {
+    if (SMALL_FIX.C821 !== 0 && this.attrs === AT_DEFAULT && this.sizeSteps === 0 && this.zoom === 1) this.tankSeen = null;
     this.live = this.held || this.blastHeld || this.wKind !== K_NONE || this.dN > 0 || this.zOn || this.cOn || this.xRec !== null || this.dying.length > 0
       || this.xRock !== null || this.sN > 0
       || this.dyingRocks.length > 0 || this.jN > 0 || this.navDirty || this.mSliding
@@ -554,7 +566,7 @@ export class AdminPanel {
         if (!this.capsOwn || this.capsOwnTank !== s.currentTankFileName) { this.capsOwn = { ...caps }; this.capsOwnTank = s.currentTankFileName; }
         for (const k of keys) {
           caps[k] = code === 'KeyG' ? Math.max(0, caps[k] - 1) : (caps[k] < 20 ? caps[k] + 1 : caps[k]);
-          if (ups[k] > caps[k]) ups[k] = caps[k];
+          if (ups[k] > caps[k]) { if (SMALL_FIX.C825 !== 0) points = Math.min(999999999, points + ups[k] - caps[k]); ups[k] = caps[k]; }
         }
         break;
       }
@@ -577,8 +589,12 @@ export class AdminPanel {
   private _basic(): void {
     const h = this.host;
     if (h.tankDying) return;
-    h.state.currentBranchRoot = getTreeRoot('basic');
-    h.evolveToTank('basic', false, true);
+    const tank = SMALL_FIX.R1349 !== 0 ? h._adminBasicTank() : 'basic';
+    h.state.currentBranchRoot = getTreeRoot(tank);
+    if (!h.evolveToTank(tank, false, true) && tank !== 'basic') {
+      h.state.currentBranchRoot = getTreeRoot('basic');
+      h.evolveToTank('basic', false, true);
+    }
     this.dropSizeAndView();
     if (h.onStateChange) h.onStateChange(h.state);
   }
@@ -852,7 +868,7 @@ export class AdminPanel {
     } else if (kind === K_SHAPE) {
       const p = ref as FloatingPolygon;
       if (team !== this.myTeam() || this.shapeTeams.get(p) === p.id) return;
-      this.shapeTeams.set(p, p.id); this.shapeYs++;
+      this._noteShape(this.shapeTeams, p); this.shapeYs++;
       this._shapeHanded(p);
       this.shapeTeamOn = true;
       this._colorsChanged();
@@ -965,6 +981,12 @@ export class AdminPanel {
     return 'Selected ' + name + ' (ID #' + this._idOf(kind === K_PLAYER ? PLAYER_KEY : ref as object) + ').\n- Score: ' + Math.floor(score) + ';\n- Build: ' + build + ';';
   }
   private _idOf(o: object): number {
+    if (SMALL_FIX.C706 !== 0 && typeof (o as EnemyTank).configId === 'string') {
+      const key = (o as EnemyTank).id;
+      let n = this.botIds.get(key);
+      if (n === undefined) { n = this.nextId++; this.botIds.set(key, n); }
+      return n;
+    }
     let id = this.ids.get(o);
     if (id === undefined) { id = this.nextId++; this.ids.set(o, id); }
     return id;
@@ -1015,7 +1037,7 @@ export class AdminPanel {
   private _startWhirl(): void {
     const h = this.host;
     this._endWhirl();
-    if (this._nearest(h.pointerWorldX(), h.pointerWorldY(), false)) {
+    if (this._nearest(h.pointerWorldX(), h.pointerWorldY(), false, SMALL_FIX.C823 !== 0)) {
       this.wKind = this._nKind; this.wRef = this._nRef; this.wKey = keyOf(this._nKind, this._nRef);
       this._takeHold(this.wKind, this.wRef);
       this._carryShow(this.wKind, this.wRef, this.wKey, true);
@@ -1133,6 +1155,7 @@ export class AdminPanel {
     const def = getShapeDef(idOfDesign(d));
     if (!def) return null;
     const x = p.position.x, y = p.position.y, vx = p.velocity.x, vy = p.velocity.y, rot = p.rotation, area = p.areaIdx;
+    const pKey = p.id, wasMine = this.shapeTeams.get(p) === p.id;
     const was = p.size * p.growth;
     p.active = false; p.opacity = 0; p._ruleOpacity = 0; p.fadingOut = true; p.hpBarOpacity = 0; p.displayHp = 0; p.displayShield = 0;
     const n0 = h.floatingPolygons.length;
@@ -1149,6 +1172,13 @@ export class AdminPanel {
     q.growth = q.size > 0 && was > 0 ? was / q.size : 1;
     if (q.growth !== 1) this._slideShape(q);
     h._adminTakesPlace(p, q);
+    if (SMALL_FIX.C822 !== 0) {
+      if (wasMine) { this._noteShape(this.shapeTeams, q); this._shapeHanded(q); }
+      for (let i = 0; i < this.jN; i++) {
+        if (this.jTRef[i] === p && this.jTKey[i] === pKey) { this.jTRef[i] = q; this.jTKey[i] = q.id; }
+        if (this.jARef[i] === p && this.jAKey[i] === pKey) { this.jARef[i] = q; this.jAKey[i] = q.id; }
+      }
+    }
     return q;
   }
 
@@ -1179,6 +1209,7 @@ export class AdminPanel {
   }
 
   myTeam(): number {
+    if (SMALL_FIX.C700 !== 0 && !this.tOnDread && this.host.playerTankIsDread()) return TEAM_DREADS;
     if (this.pTeam === null) {
       const h = this.host, gm = h.state.gameModeConfig;
       this.pTeam = this._teamMode() ? this._arrasOfEngine(gm.playerTeam || 1)
@@ -1220,7 +1251,7 @@ export class AdminPanel {
     if (b === 'Neutral') return TEAM_NEUTRAL;
     return this._idOf(e);
   }
-  private _sideOf(e: EnemyTank): { e: EnemyTank; id: string; given: number; team: TeamId; beh: AIBehavior; group: number } | null {
+  private _sideOf(e: EnemyTank): { e: EnemyTank; id: string; given: number; team: TeamId; beh: AIBehavior; group: number; camp: number; own: number } | null {
     for (let i = 0; i < this.sides.length; i++) { const r = this.sides[i]; if (r.e === e && r.id === e.id) return r; }
     return null;
   }
@@ -1229,7 +1260,27 @@ export class AdminPanel {
     if (TEAM_COLOUR.ON !== 0) this.botSlots.delete(e.id);
     const r = this._sideOf(e);
     if (r !== null) { r.given = t; return; }
-    this.sides.push({ e, id: e.id, given: t, team: e.team, beh: e.aiBehavior, group: e.groupId });
+    this.sides.push({ e, id: e.id, given: t, team: e.team, beh: e.aiBehavior, group: e.groupId, camp: e.camp, own: this._nativeTeam(e) });
+  }
+  dropSide(e: EnemyTank): void {
+    if (TEAM_COLOUR.ON !== 0 && SMALL_FIX.C704 !== 0 && this.botSlots.delete(e.id)) this._colorsChanged();
+    this.endSide(e);
+  }
+  holdsDread(e: EnemyTank): number {
+    const r = this._sideOf(e);
+    if (r === null) return -1;
+    const squad = r.group;
+    r.team = dreadTeamId(); r.beh = dreadBehavior(); r.group = 0; r.own = TEAM_DREADS;
+    return squad;
+  }
+  endSide(e: EnemyTank): void {
+    const r = this._sideOf(e);
+    if (r === null) return;
+    this.sides.splice(this.sides.indexOf(r), 1);
+    e.team = r.team; e.aiBehavior = r.beh; e.groupId = r.group; e.camp = r.camp;
+    this.botMine.delete(e.id);
+    this.sidesOn = this.sides.length > 0;
+    this._colorsChanged();
   }
 
   private _groupOfTeam(t: number): number {
@@ -1262,8 +1313,10 @@ export class AdminPanel {
     for (let i = this.sides.length - 1; i >= 0; i--) {
       const r = this.sides[i], e = r.e;
       if (!e.active || e.isDying || e.id !== r.id) { this.sides.splice(i, 1); continue; }
+      const teamWas = e.team;
       e.team = r.team; e.aiBehavior = r.beh; e.groupId = r.group;
       const g = r.given;
+      if (SMALL_FIX.R1350 !== 0) e.camp = (r.camp === CAMP_BOSS || r.camp === CAMP_ROGUE) && g !== r.own ? (e.isSentryEnemy ? CAMP_SHAPE : CAMP_NONE) : r.camp;
       if (teamMode && realTeam(g)) {
         const n = this._engineOfArras(g);
         e.team = (n === 1 ? 'team1' : n === 2 ? 'team2' : n === 3 ? 'team3' : 'team4') as TeamId;
@@ -1271,19 +1324,22 @@ export class AdminPanel {
       } else {
         e.groupId = this._groupOfTeam(g);
         if (e.groupId >= PANEL_GROUP_BASE) panelGroupUsed = true;
-        if (g === P && !groups && (r.beh === 'Enemy' || r.beh === 'Neutral')) { e.aiBehavior = 'Friendly'; e.team = 'player' as TeamId; }
+        if (SMALL_FIX.C700 !== 0 && g === TEAM_DREADS) { e.team = dreadTeamId(); e.aiBehavior = dreadBehavior(); }
+        else if (g === P && !groups && (r.beh === 'Enemy' || r.beh === 'Neutral')) { e.aiBehavior = 'Friendly'; e.team = 'player' as TeamId; }
       }
       if (g === P) this.botMine.add(e.id);
+      if (SMALL_FIX.C824 !== 0 && e.isBaseProtector === true && e.team !== teamWas) { this.guardsMoved = true; this._mapChanged(); }
     }
     this.groupsOn = !groups && panelGroupUsed;
     this.sidesOn = this.sides.length > 0;
+    if (SMALL_FIX.R1350 !== 0) { h._adminFollowSide(null); for (let i = 0; i < this.sides.length; i++) h._adminFollowSide(this.sides[i].e); }
   }
 
   onBotDeath(e: EnemyTank): void {
     for (let i = this.sides.length - 1; i >= 0; i--) {
       const r = this.sides[i];
       if (r.e !== e) continue;
-      if (r.id === e.id) { e.team = r.team; e.aiBehavior = r.beh; e.groupId = r.group; }
+      if (r.id === e.id) { e.team = r.team; e.aiBehavior = r.beh; e.groupId = r.group; if (SMALL_FIX.R1350 !== 0) e.camp = r.camp; }
       this.sides.splice(i, 1);
     }
     this.sidesOn = this.sides.length > 0;
@@ -1297,7 +1353,7 @@ export class AdminPanel {
     const h = this.host;
     for (let i = 0; i < this.sides.length; i++) {
       const r = this.sides[i], e = r.e;
-      if (e.active && e.id === r.id) { e.team = r.team; e.aiBehavior = r.beh; e.groupId = r.group; }
+      if (e.active && e.id === r.id) { e.team = r.team; e.aiBehavior = r.beh; e.groupId = r.group; if (SMALL_FIX.R1350 !== 0) e.camp = r.camp; }
     }
     this.sides.length = 0;
     this.sidesOn = false;
@@ -1313,18 +1369,51 @@ export class AdminPanel {
   }
   teamEntered(e: EnemyTank | null): void {
     if (TEAM_COLOUR.ON === 0) return;
-    if (e === null && SMALL_FIX.G667 !== 0 && this.pTeam !== null) { this.pTeam = null; this.shapeTeamOn = this.shapeYs > 0; }
+    if (e === null) this._sideForgotten();
     if (e !== null && SMALL_FIX.G666 !== 0) {
       let changed = this.botMine.delete(e.id);
       const r = this._sideOf(e);
+      if (SMALL_FIX.C885 !== 0 && r !== null && e.groupId >= PANEL_GROUP_BASE) e.groupId = 0;
       if (r !== null) { this.sides.splice(this.sides.indexOf(r), 1); this.sidesOn = this.sides.length > 0; changed = true; }
       if (changed) this._colorsChanged();
     }
     if (e === null) { if (this.pSlot >= 0 || this.teamSlot >= 0) { this.pSlot = -1; this.teamSlot = -1; this._colorsChanged(); } }
     else if (this.botSlots.delete(e.id)) this._colorsChanged();
   }
+  private _sideForgotten(): void {
+    this.leftDreads = this.tOnDread = false;
+    if (SMALL_FIX.G667 !== 0 && this.pTeam !== null) { this.pTeam = null; this.shapeTeamOn = this.shapeYs > 0; }
+    if (SMALL_FIX.C702 !== 0) this._sidesAgain();
+  }
+  private _sidesAgain(): void {
+    if (this.sides.length === 0 && this.pGroupWas === null) return;
+    this._applySides();
+    this.host._adminSidesChanged();
+    this._colorsChanged();
+  }
+  sideTurned(): void {
+    if (SMALL_FIX.C701 === 0) return;
+    this._sideForgotten();
+    this.turned = true;
+  }
+  ownerBack(): void {
+    if (!this.turned) return;
+    this.turned = false;
+    this.teamEntered(null);
+  }
+  tankChanged(): void {
+    const left = this.leftDreads;
+    this.leftDreads = false;
+    if (this.tOnDread && this.host.playerTankIsDread()) this.leftDreads = left;
+    else this.tOnDread = false;
+    if (SMALL_FIX.C702 !== 0 && this.botMine.size > 0) this._sidesAgain();
+  }
   private _shapeHanded(p: FloatingPolygon): void {
     if (TEAM_COLOUR.ON !== 0 && p.look !== null && p.look.team) p._wornSlot = -2;
+  }
+  private _noteShape(m: Map<FloatingPolygon, string>, p: FloatingPolygon): void {
+    if (m.size >= 64) for (const [q, id] of m) if (q.id !== id || !q.active) m.delete(q);
+    m.set(p, p.id);
   }
   shapeWearsMine(p: FloatingPolygon): boolean {
     return this.shapeOnMyTeam(p) && this.shapePainted.get(p) !== p.id;
@@ -1341,6 +1430,9 @@ export class AdminPanel {
   }
   private _joinTeam(t: number): void {
     this.pTeam = t;
+    this.leftDreads = false;
+    this.tOnDread = SMALL_FIX.C700 !== 0 && t !== TEAM_DREADS && this.host.playerTankIsDread();
+    this.leftDreads = this.tOnDread && this._teamSlotOf(t) >= 0;
     const slot = this._teamSlotOf(t);
     if (slot >= 0) { this.teamSlot = slot; if (TEAM_COLOUR.ON !== 0) this.pSlot = -1; }
     this.shapeTeamOn = t === TEAM_SHAPES || this.shapeYs > 0;
@@ -1357,7 +1449,7 @@ export class AdminPanel {
     const given = r !== null ? r.given : null;
     if (r !== null) this.sides.splice(this.sides.indexOf(r), 1);
     this.botSlots.delete(e.id); this.botMine.delete(e.id);
-    this.pTeam = given;
+    this.pTeam = given; this.leftDreads = this.tOnDread = false;
     this.teamSlot = given !== null ? this._teamSlotOf(given) : -1;
     this.pSlot = slot !== undefined ? slot : -1;
     this.shapeTeamOn = this.pTeam === TEAM_SHAPES || this.shapeYs > 0;
@@ -1388,7 +1480,7 @@ export class AdminPanel {
     let bots = false;
     for (let i = 0; i < n; i++) {
       const k = this.selKind[i], r = this.selRef[i];
-      if (k === K_SHAPE) { const p = r as FloatingPolygon; if (this.shapeTeams.get(p) !== p.id) { this.shapeTeams.set(p, p.id); this.shapeYs++; } this._shapeHanded(p); this.shapePainted.delete(p); }
+      if (k === K_SHAPE) { const p = r as FloatingPolygon; if (this.shapeTeams.get(p) !== p.id) { this._noteShape(this.shapeTeams, p); this.shapeYs++; } this._shapeHanded(p); this.shapePainted.delete(p); }
       else if (k === K_ENEMY) { this._giveTeam(r as EnemyTank, t); bots = true; }
       else continue;
       h.pushMessage('Changed entity to team ' + t);
@@ -1443,7 +1535,7 @@ export class AdminPanel {
       if (TEAM_COLOUR.ON !== 0 && p.look !== null) p._wornSlot = slot;
       else {
         p.colorMap = slot; p.isAnimatedColor = false;
-        if (SMALL_FIX.G656 !== 0 && this.shapeOnMyTeam(p)) this.shapePainted.set(p, p.id);
+        if (SMALL_FIX.G656 !== 0 && this.shapeOnMyTeam(p)) this._noteShape(this.shapePainted, p);
       }
     }
     else if (kind === K_WALL || kind === K_ROCK) {
@@ -1768,7 +1860,8 @@ export class AdminPanel {
     let x = w.x, y = w.y, hw = w.halfW, hh = w.halfH;
     for (let i = 0; i < this.mN; i++) if (this.mWalls[i] === w) { x = this.mX[i]; y = this.mY[i]; hw = this.mHW[i]; hh = this.mHH[i]; break; }
     const ms = this.host.mapState;
-    this.dying.push({ x, y, halfW: hw, halfH: hh, look: w.look ?? null, at: this.host.gameNow(), wi: w.noEye || !ms ? -1 : ms.walls.indexOf(w), slot: this.slotOf(w) });
+    this.dying.push({ x, y, halfW: hw, halfH: hh, look: w.look ?? null, at: this.host.gameNow(), wi: w.noEye || !ms ? -1 : ms.walls.indexOf(w), slot: this.slotOf(w),
+      type: w.type, paintSlot: w.paintSlot, paintHex: w.paintHex, paintFx: w.paintFx, paintAlpha: w.paintAlpha, door: w.door, kind: w.kind, wslot: w.wslot, wteam: w.wteam });
     const li = this.lookWalls.indexOf(w);
     if (li >= 0) this.lookWalls.splice(li, 1);
     this._typedSync(w);
@@ -1821,10 +1914,10 @@ export class AdminPanel {
       const idx = ms.walls.indexOf(w);
       if (idx < 0 || (ms.extraWalls && ms.extraWalls.indexOf(idx) >= 0)) continue;
       this._touch(ms);
-      const cells: number[] = [];
-      const g = ms.wallGrid;
-      for (let c = 0; c < g.length; c++) if (g[c] === idx) { g[c] = -1; cells.push(c); }
-      this.gridUndo.push({ ms, idx, cells });
+      const cells: number[] = [], tiles: number[] = [];
+      const g = ms.wallGrid, t = ms.tileGrid;
+      for (let c = 0; c < g.length; c++) if (g[c] === idx) { g[c] = -1; cells.push(c); const gone = SMALL_FIX.CC241 !== 0 && t[c] === TileType.WALL; tiles.push(gone ? t[c] : -1); if (gone) t[c] = TileType.NORMAL; }
+      this.gridUndo.push({ ms, idx, cells, tiles });
       ms.extraWalls!.push(idx);
     }
   }
@@ -2004,7 +2097,7 @@ export class AdminPanel {
     this.navDirty = false; this.navBuiltAt = -Infinity;
     for (let i = this.gridUndo.length - 1; i >= 0; i--) {
       const u = this.gridUndo[i];
-      for (let c = 0; c < u.cells.length; c++) u.ms.wallGrid[u.cells[c]] = u.idx;
+      for (let c = 0; c < u.cells.length; c++) { u.ms.wallGrid[u.cells[c]] = u.idx; if (u.tiles[c] >= 0) u.ms.tileGrid[u.cells[c]] = u.tiles[c]; }
     }
     for (let i = this.mapWallUndo.length - 1; i >= 0; i--) {
       const u = this.mapWallUndo[i];
@@ -2301,7 +2394,7 @@ export class AdminPanel {
 
   private _nKind = K_NONE;
   private _nRef: unknown = null;
-  private _nearest(x: number, y: number, changeableOnly: boolean): boolean {
+  private _nearest(x: number, y: number, changeableOnly: boolean, props = false): boolean {
     const h = this.host;
     let best = Infinity;
     this._nKind = K_NONE; this._nRef = null;
@@ -2314,6 +2407,7 @@ export class AdminPanel {
     for (let i = 0; i < en.length; i++) { const e = en[i]; if (e.active && !e.isDying) take(K_ENEMY, e, e.position.x, e.position.y); }
     const ps = h.floatingPolygons;
     for (let i = 0; i < ps.length; i++) { const p = ps[i]; if (p.active && !p.fadingOut) take(K_SHAPE, p, p.position.x, p.position.y); }
+    if (props) for (let i = 0; i < h.spawnerProps.length; i++) { const p = h.spawnerProps[i]; if (p.active) take(K_SHAPE, p, p.position.x, p.position.y); }
     const bs = h.bullets;
     for (let i = 0; i < bs.length; i++) { const b = bs[i]; if (b.active && !b.isFading) take(K_BULLET, b, b.position.x, b.position.y); }
     const ws = h.mapState ? h.mapState.walls : null;
@@ -2357,6 +2451,12 @@ export class AdminPanel {
       const p = ps[i];
       if (!p.active || p.fadingOut) continue;
       const r = p.size * p.growth * 0.5, dx = p.position.x - x, dy = p.position.y - y;
+      if (dx * dx + dy * dy < r * r) { this._nKind = K_SHAPE; this._nRef = p; }
+    }
+    if (SMALL_FIX.C823 !== 0) for (let i = 0; i < h.spawnerProps.length; i++) {
+      const p = h.spawnerProps[i];
+      if (!p.active) continue;
+      const r = p.size * 0.5, dx = p.position.x - x, dy = p.position.y - y;
       if (dx * dx + dy * dy < r * r) { this._nKind = K_SHAPE; this._nRef = p; }
     }
     if (ms) {

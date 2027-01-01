@@ -52,6 +52,7 @@ import { MOB_BOARD_TITLE } from '../utils/mobileArras';
 import { hudSlideLayer } from '../utils/hudLayer';
 import { hudSlideStep } from '../utils/hudArras';
 import { hc, hcIg, hcCap, hcCapPath, HcKept, HcText, hudCanvasRegister, useHudCanvasOn, useHudNone } from './hudCanvas';
+import { onPicturesLost } from '../utils/pictureLoss';
 const LB_LAYER_REST_MS = 200;
 
 function lbLayerTeam(index: number, palette: readonly string[]): string | undefined {
@@ -794,7 +795,7 @@ const LeaderboardRow = React.memo(function LeaderboardRow({
 const _lbCv: { view: LbView | null; shown: boolean } = { view: null, shown: false };
 const _lbTitleTx = new HcText();
 let _lbIconScratch: HTMLCanvasElement | null = null;
-
+onPicturesLost(() => { _lbIconScratch = null; });
 function _lbIconPic(r: LbRowView, s: number): HcKept {
   let pic = r.cvIcon;
   if (pic === null) pic = r.cvIcon = new HcKept();

@@ -12,7 +12,7 @@ import { TabSlide } from './TabSlide';
 import { panelMemory, usePanelScope, usePanelsVersion } from './panelMemory';
 import { cardStartsOpen } from './panelFolds';
 import { CustomSelect, type SelectOption, type SelectGroup } from '../shared/CustomSelect';
-import { sliderDomain, sliderFillStyle, type SliderStep } from '../shared/sliderMath';
+import { keyKept, sliderDomain, sliderFillStyle, type SliderStep } from '../shared/sliderMath';
 import { NumberInput } from '../shared/NumberInput';
 import { onNameWords } from '../../utils/pointOnText';
 import { EMPTY_LINE, ChevronDown, ChevronRight, Search, X, Lock, type AppIcon } from '../ui/icons';
@@ -264,10 +264,11 @@ interface SliderRowProps extends RowTextProps {
   inputMax?: number;
   action?: React.ReactNode;
   logScale?: boolean;
+  keepUnit?: number;
   fillFrom?: number;
   dragSnap?: (v: number) => number;
 }
-export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max, keepFraction, step = 1, disabled: off, unit, display, minLabel, maxLabel, onCommit, deferred, onLive, format, inputMin, inputMax, action, hidden, logScale, fillFrom, dragSnap, ...textIn }: SliderRowProps) => {
+export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max, keepFraction, step = 1, disabled: off, unit, display, minLabel, maxLabel, onCommit, deferred, onLive, format, inputMin, inputMax, action, hidden, logScale, fillFrom, dragSnap, keepUnit, ...textIn }: SliderRowProps) => {
   const classicUi = useClassicUi();
   const unitInLabel = classicUi && !!unit && typeof textIn.label === 'string';
   const text = unitInLabel ? { ...textIn, label: labelWithUnit(textIn.label as string, unit as string) } : textIn;
@@ -282,7 +283,8 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
   const un = (x: number) => (logScale ? Math.exp(x) : x);
   const tStep: SliderStep = logScale ? 0.01 : step;
   const pointing = useRef(false);
-  const fromTrack = (raw: string) => { const v = un(parseFloat(raw)); return dragSnap && pointing.current ? dragSnap(v) : v; };
+  const fromTrack = (raw: string) => { const v = un(parseFloat(raw)); return pointing.current ? (dragSnap ? dragSnap(v) : v) : keepUnit && logScale ? keyKept(parseFloat(raw), shown, keepUnit, lo, hi, 0.01) : v; };
+  const hand = !!dragSnap || !!keepUnit;
   const pointOn = () => { pointing.current = true; };
   const pointOff = () => { pointing.current = false; };
   const endDrag = () => {
@@ -308,13 +310,13 @@ export const SliderRow: React.FC<SliderRowProps> = ({ value, onChange, min, max,
         <input type="range" min={tr(lo)} max={tr(hi)} step={tStep} value={tr(shown)} disabled={disabled}
           onPointerDown={() => { pointOn(); dragging.current = true; latest.current = value; setDrag(value); }}
           onChange={e => { const v = fromTrack(e.target.value); if (dragging.current) { latest.current = v; setDrag(v); onLive?.(v); } else onChangeU(v); }}
-          onPointerUp={() => { endDrag(); pointOff(); }} onLostPointerCapture={() => { endDrag(); pointOff(); }} onKeyDown={dragSnap ? pointOff : undefined}
+          onPointerUp={() => { endDrag(); pointOff(); }} onLostPointerCapture={() => { endDrag(); pointOff(); }} onKeyDown={hand ? pointOff : undefined}
           style={sliderFillStyle(tr(shown), tr(lo), tr(hi), fillFrom === undefined ? undefined : tr(fillFrom))} className="w-full" />
       ) : (
         <input type="range" min={tr(lo)} max={tr(hi)} step={tStep} value={tr(value)} disabled={disabled}
           onChange={e => onChangeU(fromTrack(e.target.value))}
-          onPointerDown={dragSnap ? pointOn : undefined} onLostPointerCapture={dragSnap ? pointOff : undefined} onKeyDown={dragSnap ? pointOff : undefined}
-          onPointerUp={onCommit ? (e) => { onCommit(fromTrack((e.target as HTMLInputElement).value)); pointOff(); } : dragSnap ? pointOff : undefined}
+          onPointerDown={hand ? pointOn : undefined} onLostPointerCapture={hand ? pointOff : undefined} onKeyDown={hand ? pointOff : undefined}
+          onPointerUp={onCommit ? (e) => { onCommit(fromTrack((e.target as HTMLInputElement).value)); pointOff(); } : hand ? pointOff : undefined}
           onKeyUp={onCommit ? (e) => { if (/^(Arrow|Home|End|Page)/.test(e.key)) onCommit(fromTrack((e.target as HTMLInputElement).value)); } : undefined}
           style={sliderFillStyle(tr(value), tr(lo), tr(hi), fillFrom === undefined ? undefined : tr(fillFrom))} className="w-full" />
       )}

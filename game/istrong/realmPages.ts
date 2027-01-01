@@ -1,7 +1,7 @@
 import { BOOK_TREES } from '../evolutionTrees.generated';
 import type { IstrongTreeData } from './istrongTrees.generated';
 import { bossRealmFamilies } from './realmBosses';
-import { REALM_TABLE } from './realmTable.generated';
+import { REALM_TABLE } from './realmTableNow';
 import { SMALL_FIX } from '../smallFixSwitch';
 export const REALM_PAGE_HEAD = 'is-';
 export const REALM_TANK_HEAD = 'ir~';
@@ -20,16 +20,18 @@ function arPage(): IstrongTreeData | null {
   const fileOfKey = new Map<string, string>();
   for (const [i, f] of ar.files) fileOfKey.set(ar.keys[i], f);
   const files: [number, string][] = [];
-  const keys = ar.keys.map((k, i) => { const f = fileOfKey.get(k) ?? k; files.push([i, f]); return REALM_PAGE_HEAD + f; });
+  const known = new Set(REALM_TABLE.tanks.map((t) => t[0])), at: number[] = [], keys: string[] = [];
+  for (const k of ar.keys) { const f = fileOfKey.get(k) ?? k; if (!known.has(f)) { at.push(-1); continue; } at.push(keys.length); files.push([keys.length, f]); keys.push(REALM_PAGE_HEAD + f); }
+  const root = at[ar.root], mine = ar.lists.filter((l) => at[l[0]] >= 0).map((l) => [at[l[0]], l[1], ...l.slice(2).map((j) => at[j]).filter((j) => j >= 0)]);
   const out = (i: number): boolean => _driveAuto.has(keys[i].slice(REALM_PAGE_HEAD.length));
-  const kept = ar.lists.map((l) => { const n = [l[0], l[1]]; for (let j = 2; j < l.length; j++) if (!out(l[j])) n.push(l[j]); return n; });
-  const reach = new Set<number>([ar.root]);
+  const kept = mine.map((l) => { const n = [l[0], l[1]]; for (let j = 2; j < l.length; j++) if (!out(l[j])) n.push(l[j]); return n; });
+  const reach = new Set<number>([root]);
   for (let grew = true; grew;) {
     grew = false;
     for (const l of kept) if (reach.has(l[0])) for (let j = 2; j < l.length; j++) if (!reach.has(l[j])) { reach.add(l[j]); grew = true; }
   }
   const lists = kept.filter((l) => reach.has(l[0]) && l.length > 2);
-  return { page: 'istrong-arms-race', root: ar.root, menu: 'menu_istrong', label: 'Arms Race', own: keys.length, keys, files, lists };
+  return { page: 'istrong-arms-race', root, menu: 'menu_istrong', label: 'Arms Race', own: keys.length, keys, files, lists };
 }
 
 export const REALM_BOSSES_ROOT = 'menu_istrongBosses';

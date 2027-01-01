@@ -21,6 +21,7 @@ import { enterFullscreen, isFullscreen, subscribeFullscreen, fullscreenSupported
 import { hudSlideLayer } from '../../utils/hudLayer';
 import { spawnHoldStore } from '../../game/spawnTool';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { cameras3D, nextEye3D, subscribeView3D } from '../../utils/view3d';
 export function mobSpendTo(logic: GameLogic, r: { id: UpgradeStat }, want: number, now: number): void {
   if (SMALL_FIX.G1380B !== 0) logic.upgradeStat(r.id, want - now, -1, want);
   else logic.upgradeStat(r.id, want - now);
@@ -193,6 +194,7 @@ export const MobileHud: React.FC<{ logic: GameLogic; scale: number; dark: boolea
   useEffect(() => () => { if (d.timer !== 0) clearTimeout(d.timer); if (d.id !== -1) { mobHudDragUp(); d.id = -1; } }, [d]);
 
   const isFull = useSyncExternalStore(subscribeFullscreen, isFullscreen, isFullscreen);
+  const cams = useSyncExternalStore(subscribeView3D, cameras3D, cameras3D);
   const held = useSyncExternalStore(spawnHoldStore.subscribe, spawnHoldStore.get, spawnHoldStore.get);
   const keysHeld = useRef(new Map<number, string>()).current;
   const keyDown = (e: React.PointerEvent, code: string) => {
@@ -238,7 +240,7 @@ export const MobileHud: React.FC<{ logic: GameLogic; scale: number; dark: boolea
       fill={fill} stroke={ink} strokeWidth={(font >= 20 ? HUD_STROKE_F_BIG : HUD_STROKE_F) * font} paintOrder="stroke" strokeLinejoin="round"
       style={{ pointerEvents: 'none' }}>{words}</text>
   );
-  const button = (key: string, x: number, y: number, w: number, words: string, onClick: () => void) => (
+  const button = (key: string, x: number, y: number, w: number, words: string, onClick: () => void, name = words) => (
     <g key={key}>
       <g opacity={HUD_UP_BAND_ALPHA}>
         <rect x={x} y={y} width={w} height={MOB_BTN_H * MOB_SK_BAND} fill={greyBands.top} />
@@ -247,14 +249,25 @@ export const MobileHud: React.FC<{ logic: GameLogic; scale: number; dark: boolea
       <rect x={x} y={y} width={w} height={MOB_BTN_H} rx={HUD_RING / 2} fill="none" stroke={ink} strokeWidth={HUD_RING} />
       {label(x + w / 2, y + MOB_BTN_H / 2, words, MOB_BTN_FONT)}
       <rect x={x} y={y} width={w} height={MOB_BTN_H} fill="transparent" style={{ pointerEvents: 'all', touchAction: 'none', cursor: 'var(--cur-pointer)' }}
-        onClick={onClick} />
+        role="button" aria-label={name} onClick={onClick} />
     </g>
   );
+
+  const camera = (x: number, y: number) => {
+    const cx = x + MOB_BTN_H / 2, cy = y + MOB_BTN_H / 2 + 1.5, line = HUD_STROKE_F_BIG * MOB_BTN_FONT;
+    return (
+      <g style={{ pointerEvents: 'none' }}>
+        <path d={`M${cx - 14.5} ${cy - 6.5} h6.5 l3.5 -5.5 h9 l3.5 5.5 h6.5 v17 h-29 z`} fill={text} stroke={ink} strokeWidth={line} paintOrder="stroke" strokeLinejoin="round" />
+        <circle cx={cx} cy={cy + 1.5} r={5.2} fill={greyBands.top} stroke={ink} strokeWidth={line / 2} />
+      </g>
+    );
+  };
 
   const n = rows.length;
   const rowW = HUD_UP_ORIGIN + n * HUD_UP_PITCH + 80;
   const rowH = MOB_SK_H + MOB_SK_STRIP + 4;
-  const blockW = 2 * (MOB_BTN_H + MOB_BTN_GAP) + MOB_FULL_W;
+  const fullX = (cams ? 3 : 2) * (MOB_BTN_H + MOB_BTN_GAP);
+  const blockW = fullX + MOB_FULL_W;
   const blockH = MOB_BTN_H;
   const boxW = open === 'menu' ? MENU_W : KEYS_W;
   const boxH = open === 'menu' ? MENU_H : KEYS_H;
@@ -282,9 +295,10 @@ export const MobileHud: React.FC<{ logic: GameLogic; scale: number; dark: boolea
           {held.on && held.turns && button('spl', 0, 0, MOB_BTN_H, '<', () => logic.spawnerTurn(-1))}
           {held.on && held.turns && button('spr', MOB_BTN_H + MOB_BTN_GAP, 0, MOB_BTN_H, '>', () => logic.spawnerTurn(1))}
           {held.on && button('spx', held.turns ? 2 * (MOB_BTN_H + MOB_BTN_GAP) : 0, 0, MOB_FULL_W, 'Cancel', () => logic.spawnerCancelHeld(true))}
-          {open === 'none' && !held.on && button('plus', 0, 0, MOB_BTN_H, '+', () => setOpen('menu'))}
-          {open === 'none' && !held.on && button('tick', MOB_BTN_H + MOB_BTN_GAP, 0, MOB_BTN_H, '`', () => setOpen('keys'))}
-          {open === 'none' && !held.on && !isFull && (SMALL_FIX.R1090 === 0 || fullscreenSupported()) && button('full', 2 * (MOB_BTN_H + MOB_BTN_GAP), 0, MOB_FULL_W, 'Fullscreen', fullscreen)}
+          {open === 'none' && !held.on && button('plus', 0, 0, MOB_BTN_H, '+', () => setOpen('menu'), 'More')}
+          {open === 'none' && !held.on && button('tick', MOB_BTN_H + MOB_BTN_GAP, 0, MOB_BTN_H, '`', () => setOpen('keys'), 'Keys')}
+          {open === 'none' && !held.on && cams && <>{button('cam', 2 * (MOB_BTN_H + MOB_BTN_GAP), 0, MOB_BTN_H, '', nextEye3D, 'Change Camera')}{camera(2 * (MOB_BTN_H + MOB_BTN_GAP), 0)}</>}
+          {open === 'none' && !held.on && !isFull && (SMALL_FIX.R1090 === 0 || fullscreenSupported()) && button('full', fullX, 0, MOB_FULL_W, 'Fullscreen', fullscreen)}
         </svg>
       </div>
       {open !== 'none' ? (

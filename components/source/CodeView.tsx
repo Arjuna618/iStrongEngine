@@ -7,48 +7,19 @@ import { lexCode, type Tokens } from './codeLexer';
 import { scrollGlide } from '../kit/presence';
 import { ArrowUp } from '../ui/icons';
 import { Fade } from '../kit/Collapse';
-import { fmtCount } from './sourceIndex';
+import { columnAt, lastAt, lineEndOf, linesOf, rowEndOf, rowsOf, wordSpan, type Lines, type Rows } from './codeRows';
 
 export const ROW_H = 20;
 const PAD = 12;
 const OVERSCAN = 40;
-const MAX_DRAWN = 4000;
+const COLS_UNMEASURED = 120;
+const NO_ROWS: Rows = { starts: new Uint32Array(1), line: new Uint32Array(1), first: new Uint32Array(1), count: 0 };
 const GUTTER_PAD = 36;
 const SYNC_LEX = 150_000;
 const MAX_HITS = 20_000;
 
 const TOK_CLASS = ['', 'k-sc-c', 'k-sc-k', 'k-sc-s', 'k-sc-n', 'k-sc-f', 'k-sc-y', 'k-sc-p', 'k-sc-u', 'k-sc-g', 'k-sc-a', 'k-sc-h'];
 
-interface Lines { starts: Uint32Array; count: number; widest: number }
-
-function linesOf(text: string): Lines {
-  const n = text.length;
-  let breaks = 0;
-  for (let i = 0; i < n; i++) if (text.charCodeAt(i) === 10) breaks++;
-  const endsWithBreak = n > 0 && text.charCodeAt(n - 1) === 10;
-  const count = Math.max(1, endsWithBreak ? breaks : breaks + 1);
-  const starts = new Uint32Array(count + 1);
-  let k = 1, from = 0, tabs = 0, widest = 0;
-  for (let i = 0; i < n; i++) {
-    const c = text.charCodeAt(i);
-    if (c === 9) tabs++;
-    else if (c === 10) {
-      const w = i - from + tabs * 3;
-      if (w > widest) widest = w;
-      if (k <= count) starts[k++] = i + 1;
-      from = i + 1; tabs = 0;
-    }
-  }
-  if (from < n) { const w = n - from + tabs * 3; if (w > widest) widest = w; }
-  starts[count] = endsWithBreak ? n : n + 1;
-  return { starts, count, widest };
-}
-
-function lineAt(lines: Lines, pos: number): number {
-  let lo = 0, hi = lines.count - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lines.starts[mid] <= pos) lo = mid; else hi = mid - 1; }
-  return lo;
-}
 function tokenAt(tk: Tokens, pos: number): number {
   let lo = 0, hi = tk.count - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tk.starts[mid] <= pos) lo = mid; else hi = mid - 1; }
@@ -75,6 +46,11 @@ function findHits(lower: string, q: string, lines: Lines): Hits {
 function firstHitOf(h: Hits, line: number): number {
   let lo = 0, hi = h.count;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (h.line[mid] < line) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+function firstHitPast(h: Hits, lines: Lines, pos: number): number {
+  let lo = 0, hi = h.count;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (lines.starts[h.line[mid]] + h.end[mid] <= pos) lo = mid + 1; else hi = mid; }
   return lo;
 }
 
@@ -127,22 +103,21 @@ export function prepareCode(text: string, lang: string): Promise<void> | null {
   return peekTokens(text, lang) ? null : tokensOf(text, lang).then(() => undefined);
 }
 
-const Row = React.memo(function Row({ i, text, s, e, tk, hits, active }: {
-  i: number; text: string; s: number; e: number; tk: Tokens | null; hits: Hits; active: number;
+const Row = React.memo(function Row({ i, text, s, e, tk, hits, lines, active }: {
+  i: number; text: string; s: number; e: number; tk: Tokens | null; hits: Hits; lines: Lines; active: number;
 }) {
   const parts: React.ReactNode[] = [];
-  const cut = Math.min(e, s + MAX_DRAWN);
   let t = tk ? tokenAt(tk, s) : -1;
-  let h = hits.count ? firstHitOf(hits, i) : 0;
+  let h = hits.count ? firstHitPast(hits, lines, s) : 0;
   let p = s, key = 0;
-  while (p < cut) {
-    let end = cut, kind = 0, mark = 0;
+  while (p < e) {
+    let end = e, kind = 0, mark = 0;
     if (tk) {
       kind = tk.kinds[t];
       if (t + 1 < tk.count && tk.starts[t + 1] < end) end = tk.starts[t + 1];
     }
-    if (h < hits.count && hits.line[h] === i) {
-      const hs = s + hits.start[h], he = s + hits.end[h];
+    if (h < hits.count) {
+      const ls = lines.starts[hits.line[h]], hs = ls + hits.start[h], he = ls + hits.end[h];
       if (p < hs) { if (hs < end) end = hs; }
       else { mark = h === active ? 2 : 1; if (he < end) end = he; }
     }
@@ -152,19 +127,17 @@ const Row = React.memo(function Row({ i, text, s, e, tk, hits, active }: {
     parts.push(cls ? <span key={key++} className={cls}>{piece}</span> : piece);
     p = end;
     if (tk) while (t + 1 < tk.count && tk.starts[t + 1] <= p) t++;
-    if (h < hits.count && hits.line[h] === i && p >= s + hits.end[h]) h++;
+    if (h < hits.count && p >= lines.starts[hits.line[h]] + hits.end[h]) h++;
   }
   return (
     <div className="k-sc-row" data-i={i} style={{ top: PAD + i * ROW_H }}>
       <span className="k-sc-text">{parts}</span>
-      {e > cut && <span className="k-sc-more">{`  +${fmtCount(e - cut)} more characters`}</span>}
     </div>
   );
 });
 
-const TEXT_PAD = 48;
-const isWordCh = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36 || c > 127;
-const isSpaceCh = (c: number) => c === 32 || c === 9;
+const TEXT_PAD = 14;
+const scaleOf = (el: HTMLElement) => { const w = el.offsetWidth; return w > 0 ? el.getBoundingClientRect().width / w : 1; };
 let _range: Range | null = null;
 function charRange(words: HTMLElement, c: number): Range | null {
   const r = _range ?? (_range = document.createRange());
@@ -211,6 +184,18 @@ export interface CodeViewProps {
 export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find, step, onFind, goLine, arrive }) => {
   const box = useRef<HTMLDivElement>(null);
   const lines = useMemo(() => linesOf(text), [text]);
+  const digits = String(lines.count).length;
+  const [fit, setFit] = useState(0);
+  const rows = useMemo(() => (fit > 0 ? rowsOf(text, lines, fit) : NO_ROWS), [text, lines, fit]);
+  const ready = fit > 0;
+  const probe = useRef<HTMLSpanElement>(null);
+  const rowOfPos = (p: number) => lastAt(rows.starts, rows.count, p);
+  const topAt = useRef({ pos: -1, sub: 0 });
+  const noteTop = (el: HTMLElement) => {
+    if (!rows.count) return;
+    const r = Math.max(0, Math.min(rows.count - 1, Math.floor((el.scrollTop - PAD) / ROW_H)));
+    topAt.current = { pos: el.scrollTop <= PAD ? -1 : rows.starts[r], sub: el.scrollTop - PAD - r * ROW_H };
+  };
   const [tk, setTk] = useState<Tokens | null>(() => peekTokens(text, lang));
   useEffect(() => {
     if (tk) return;
@@ -233,6 +218,11 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
     raf.current = 0;
     const el = box.current;
     if (!el) return;
+    const pr = probe.current, one = pr ? pr.getBoundingClientRect().width / scaleOf(el) / 32 : 0;
+    if (one > 0 && el.clientWidth > 0) {
+      const room = Math.max(8, Math.floor((el.clientWidth - GUTTER_PAD - TEXT_PAD) / one + 0.02) - digits);
+      setFit(v => (v === room ? v : room));
+    } else setFit(v => v || COLS_UNMEASURED);
     const top = el.scrollTop, h = el.clientHeight || 600;
     setView(v => (Math.abs(v.top - top) < ROW_H * 8 && v.h === h ? v : { top, h }));
   };
@@ -242,8 +232,18 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
     measure();
     const ro = new ResizeObserver(() => { if (!raf.current) raf.current = requestAnimationFrame(measure); });
     ro.observe(el);
+    if (probe.current) ro.observe(probe.current);
     return () => { ro.disconnect(); if (raf.current) cancelAnimationFrame(raf.current); };
-  }, []);
+  }, [digits]);
+  const rowsSeen = useRef<{ rows: Rows; text: string } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current, was = rowsSeen.current;
+    if (!rows.count) return;
+    rowsSeen.current = { rows, text };
+    if (!el || !was || was.rows === rows || was.text !== text || topAt.current.pos < 0) return;
+    el.scrollTop = PAD + rowOfPos(topAt.current.pos) * ROW_H + Math.min(ROW_H - 1, Math.max(0, topAt.current.sub));
+    measure();
+  }, [rows]);
   const dark = useHtmlDark();
   const classic = useSyncExternalStore(subscribeUiTheme, classicNow, classicNow);
   useLayoutEffect(() => {
@@ -267,12 +267,10 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
     }
     if (fill) el.style.setProperty('--k-sc-under', fill); else el.style.removeProperty('--k-sc-under');
   }, [dark, classic]);
-  const lastLeft = useRef(0);
   const [far, setFar] = useState(false);
   const onScroll = () => {
     const el = box.current;
-    if (el && el.scrollLeft !== lastLeft.current) { lastLeft.current = el.scrollLeft; el.style.setProperty('--k-sc-sl', `${el.scrollLeft}px`); }
-    if (el) { const next = el.scrollTop > 240; setFar(prev => (prev === next ? prev : next)); }
+    if (el) { noteTop(el); const next = el.scrollTop > 240; setFar(prev => (prev === next ? prev : next)); }
     if (!raf.current) raf.current = requestAnimationFrame(measure);
   };
   const toTop = () => { const el = box.current; if (el) scrollGlide(el, () => 0, { follow: 30 }); };
@@ -281,19 +279,13 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
   const onLine = active >= 0 ? hits.line[active] : askedLine;
 
   const placed = useRef(false);
-  const bring = (line: number, col?: number) => {
+  const bring = (line: number, col = 0) => {
     const el = box.current;
     if (!el) return;
-    const to = Math.max(0, PAD + line * ROW_H - el.clientHeight / 2 + ROW_H / 2);
-    if (!placed.current) { el.scrollTop = to; placed.current = true; measure(); }
+    const row = rowOfPos(lines.starts[Math.min(line, lines.count - 1)] + col);
+    const to = Math.max(0, PAD + row * ROW_H - el.clientHeight / 2 + ROW_H / 2);
+    if (!placed.current) { el.scrollTop = to; placed.current = true; noteTop(el); measure(); }
     else scrollGlide(el, to);
-    if (col !== undefined) {
-      const ch = parseFloat(getComputedStyle(el).fontSize) * 0.6;
-      const gutter = String(lines.count).length * ch + GUTTER_PAD;
-      const x = gutter + col * ch;
-      if (x < el.scrollLeft + gutter + 8 || x > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = Math.max(0, x - gutter - el.clientWidth / 3);
-      else if (x < el.clientWidth * 0.6) el.scrollLeft = 0;
-    }
   };
   const brought = useRef(false);
   const arriveAsk = useRef(false);
@@ -305,6 +297,7 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
   };
   const goSeq = goLine?.seq;
   useLayoutEffect(() => {
+    if (!ready) return;
     if (!goLine) { placed.current = true; return; }
     setAskedLine(goLine.line - 1);
     markLine.current = goLine.line - 1;
@@ -314,20 +307,21 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
       setActive(k);
       goTo(k);
     } else arriveAsk.current = true;
-  }, [goSeq]);
+  }, [goSeq, ready]);
   useLayoutEffect(() => {
+    if (!ready) return;
     hitsSeen.current = hits;
     if (!hits.count) { setActive(-1); brought.current = false; arriveAsk.current = false; return; }
     const el = box.current;
-    const from = markLine.current ?? (el ? Math.max(0, Math.floor((el.scrollTop - PAD) / ROW_H)) : 0);
+    const from = markLine.current ?? (el && rows.count ? rows.line[Math.max(0, Math.min(rows.count - 1, Math.floor((el.scrollTop - PAD) / ROW_H)))] : 0);
     const k0 = firstHitOf(hits, from), k = k0 < hits.count ? k0 : 0;
     setActive(k);
     if (arriveAsk.current) { arriveAsk.current = false; goTo(k); } else brought.current = false;
-  }, [hits]);
+  }, [hits, ready]);
   useEffect(() => {
     if (!step.seq || !hits.count) return;
     const cur = active < 0 ? 0 : active;
-    const el = box.current, ln = hits.line[cur];
+    const el = box.current, ln = rowOfPos(lines.starts[hits.line[cur]] + hits.start[cur]);
     const seen = !!el && PAD + ln * ROW_H >= el.scrollTop && PAD + (ln + 1) * ROW_H <= el.scrollTop + el.clientHeight;
     const k = brought.current || seen ? ((cur + step.delta) % hits.count + hits.count) % hits.count : cur;
     setActive(k);
@@ -336,31 +330,21 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
   useEffect(() => { onFind(active, hits.count); }, [active, hits.count, onFind]);
 
   const a = Math.max(0, Math.floor((view.top - PAD) / ROW_H) - OVERSCAN);
-  const b = Math.min(lines.count, Math.ceil((view.top + view.h) / ROW_H) + OVERSCAN);
-  const rows: React.ReactNode[] = [];
+  const b = Math.min(rows.count, Math.ceil((view.top + view.h) / ROW_H) + OVERSCAN);
+  const drawn: React.ReactNode[] = [];
   const nums: React.ReactNode[] = [];
-  for (let i = a; i < b; i++) {
-    const s = lines.starts[i];
-    let e = lines.starts[i + 1] - 1;
-    if (e > text.length) e = text.length;
-    if (e > s && text.charCodeAt(e - 1) === 13) e--;
+  for (let r = a; r < b; r++) {
+    const i = rows.line[r];
     const lineActive = active >= 0 && hits.line[active] === i ? active : -1;
-    rows.push(<Row key={i} i={i} text={text} s={s} e={e} tk={tk} hits={hits} active={lineActive} />);
-    nums.push(<span key={i} className={onLine === i ? 'k-sc-num k-sc-num-on' : 'k-sc-num'} style={{ top: PAD + i * ROW_H }}>{i + 1}</span>);
+    drawn.push(<Row key={r} i={r} text={text} s={rows.starts[r]} e={rowEndOf(text, lines, rows, r)} tk={tk} hits={hits} lines={lines} active={lineActive} />);
+    if (rows.first[i] === r) nums.push(<span key={i} className={onLine === i ? 'k-sc-num k-sc-num-on' : 'k-sc-num'} style={{ top: PAD + r * ROW_H }}>{i + 1}</span>);
   }
 
   const layer = useRef<HTMLDivElement>(null);
   const selLayer = useRef<HTMLDivElement>(null);
-  const probe = useRef<HTMLSpanElement>(null);
   const sel = useRef<{ a: number; f: number } | null>(null);
   const built = useRef({ a: 0, b: 0 });
-  const lineEnd = (i: number) => {
-    const s = lines.starts[i];
-    let e = Math.min(text.length, lines.starts[i + 1] - 1);
-    if (e > s && text.charCodeAt(e - 1) === 13) e--;
-    return e;
-  };
-  const scaleOf = (el: HTMLElement) => { const w = el.offsetWidth; return w > 0 ? el.getBoundingClientRect().width / w : 1; };
+  const lineEnd = (i: number) => lineEndOf(text, lines, i);
   const colW = () => { const p = probe.current; return p && p.offsetWidth > 0 ? p.offsetWidth / 32 : 7.5; };
   const wordsOf = (i: number): HTMLElement | null => {
     const row = layer.current?.querySelector<HTMLElement>(`:scope > .k-sc-row[data-i="${i}"]`);
@@ -372,49 +356,37 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
     const r = charRange(words, c - 1);
     return r ? (r.getBoundingClientRect().right - left) / k : Math.max(0, words.offsetWidth - TEXT_PAD);
   };
-  const colAt = (i: number, lx: number, left: number, k: number): number => {
-    const s = lines.starts[i], e = lineEnd(i);
-    const dl = Math.min(e, s + MAX_DRAWN) - s;
-    if (lx <= 0 || dl <= 0) return lx <= 0 ? 0 : e - s;
+  const colAt = (i: number, lx: number, left: number, k: number, letter: boolean): number => {
+    const s = rows.starts[i], e = rowEndOf(text, lines, rows, i);
+    const dl = e - s;
+    if (lx <= 0 || dl <= 0) return 0;
     const words = wordsOf(i);
     if (words) {
-      if (lx >= Math.max(0, words.offsetWidth - TEXT_PAD)) return e - s;
-      let lo = 0, hi = dl;
-      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (xOf(words, dl, mid, left, k) <= lx) lo = mid; else hi = mid - 1; }
-      if (lo < dl && xOf(words, dl, lo + 1, left, k) - lx < lx - xOf(words, dl, lo, left, k)) lo++;
-      return lo;
+      if (lx >= Math.max(0, words.offsetWidth - TEXT_PAD)) return letter ? dl - 1 : dl;
+      return columnAt(dl, lx, c => xOf(words, dl, c, left, k), letter);
     }
     const cw = colW();
     let col = 0;
     for (let c = 0; c < e - s; c++) {
       const next = text.charCodeAt(s + c) === 9 ? (Math.floor(col / 4) + 1) * 4 : col + 1;
-      if (lx < ((col + next) / 2) * cw) return c;
+      if (lx < (letter ? next : (col + next) / 2) * cw) return c;
       col = next;
     }
-    return e - s;
+    return letter ? dl - 1 : dl;
   };
-  const posAt = (x: number, y: number): number => {
-    const el = layer.current, sc = box.current;
-    if (!el || !sc || lines.count === 0) return 0;
+  const posAt = (x: number, y: number, letter = false): number => {
+    const el = layer.current;
+    if (!el || rows.count === 0) return 0;
     const lr = el.getBoundingClientRect(), k = scaleOf(el);
     const i = Math.floor(((y - lr.top) / k - PAD) / ROW_H);
-    if (i >= lines.count) return lineEnd(lines.count - 1);
+    if (i >= rows.count) return lineEnd(lines.count - 1);
     const li = Math.max(0, i);
-    const lx = Math.max((x - lr.left) / k, sc.scrollLeft);
-    return lines.starts[li] + colAt(li, lx, lr.left, k);
+    return rows.starts[li] + colAt(li, Math.max(0, (x - lr.left) / k), lr.left, k, letter);
   };
-  const lineOfPos = (p: number) => lineAt(lines, Math.min(p, Math.max(0, text.length - 1)));
+  const lineOfPos = (p: number) => lastAt(lines.starts, lines.count, Math.min(p, Math.max(0, text.length - 1)));
   const wordAt = (p: number): [number, number] => {
-    const i = lineOfPos(p), s = lines.starts[i], e = lineEnd(i);
-    if (e <= s) return [s, s];
-    const at = p < e ? p : e - 1;
-    const c = text.charCodeAt(at);
-    const same = isWordCh(c) ? isWordCh : isSpaceCh(c) ? isSpaceCh : null;
-    if (!same) return [at, at + 1];
-    let a0 = at, a1 = at + 1;
-    while (a0 > s && same(text.charCodeAt(a0 - 1))) a0--;
-    while (a1 < e && same(text.charCodeAt(a1))) a1++;
-    return [a0, a1];
+    const i = lineOfPos(p);
+    return wordSpan(text, p, lines.starts[i], lineEnd(i));
   };
   const lineSpan = (p: number): [number, number] => { const i = lineOfPos(p); return [lines.starts[i], Math.min(text.length, lines.starts[i + 1])]; };
   const picked = () => { const s = sel.current; return s && s.a !== s.f ? text.slice(Math.min(s.a, s.f), Math.max(s.a, s.f)) : ''; };
@@ -423,17 +395,18 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
     if (!host || !el) return;
     const s = sel.current;
     const boxes: number[] = [];
-    if (s && s.a !== s.f && lines.count > 0) {
+    if (s && s.a !== s.f && rows.count > 0) {
       const lo = Math.min(s.a, s.f), hi = Math.max(s.a, s.f);
-      const from = Math.max(lineOfPos(lo), built.current.a), to = Math.min(lineOfPos(hi), built.current.b - 1);
+      const from = Math.max(rowOfPos(lo), built.current.a), to = Math.min(rowOfPos(hi), built.current.b - 1);
       if (from <= to) {
         const left = el.getBoundingClientRect().left, k = scaleOf(el), nl = colW();
         for (let i = from; i <= to; i++) {
           const words = wordsOf(i);
           if (!words) continue;
-          const ls = lines.starts[i], le = lineEnd(i), dl = Math.min(le, ls + MAX_DRAWN) - ls;
+          const ls = rows.starts[i], le = rowEndOf(text, lines, rows, i), dl = le - ls;
+          const ends = i + 1 >= rows.count || rows.line[i + 1] !== rows.line[i];
           const x0 = lo <= ls ? 0 : xOf(words, dl, lo - ls, left, k);
-          const x1 = hi > le ? Math.max(0, words.offsetWidth - TEXT_PAD) + nl : xOf(words, dl, hi - ls, left, k);
+          const x1 = hi > le ? Math.max(0, words.offsetWidth - TEXT_PAD) + (ends ? nl : 0) : xOf(words, dl, hi - ls, left, k);
           if (x1 > x0) boxes.push(i, x0, x1);
         }
       }
@@ -485,9 +458,9 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
     if ((e.clientX - br.left) / k > sc.clientLeft + sc.clientWidth || (e.clientY - br.top) / k > sc.clientTop + sc.clientHeight) return;
     e.preventDefault();
     sc.focus({ preventScroll: true });
-    const onNumbers = e.clientX < el.getBoundingClientRect().left + sc.scrollLeft * scaleOf(el);
-    const p = posAt(e.clientX, e.clientY);
+    const onNumbers = e.clientX < el.getBoundingClientRect().left;
     const mode: 'char' | 'word' | 'line' = onNumbers || e.detail >= 3 ? 'line' : e.detail === 2 ? 'word' : 'char';
+    const p = posAt(e.clientX, e.clientY, mode === 'word');
     let a0 = p, a1 = p;
     const cur = sel.current;
     if (mode === 'char' && e.shiftKey && cur) { a0 = a1 = cur.a; sel.current = { a: cur.a, f: p }; }
@@ -503,20 +476,17 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
       if (!s2 || !l2) return;
       const r = s2.getBoundingClientRect(), kk = scaleOf(s2);
       const top = r.top + s2.clientTop * kk, bottom = top + s2.clientHeight * kk;
-      const left = l2.getBoundingClientRect().left + s2.scrollLeft * scaleOf(l2), right = r.left + (s2.clientLeft + s2.clientWidth) * kk;
-      const maxTop = s2.scrollHeight - s2.clientHeight, maxLeft = s2.scrollWidth - s2.clientWidth;
+      const maxTop = s2.scrollHeight - s2.clientHeight;
       const dy = d.y < top && s2.scrollTop > 0 ? d.y - top : d.y > bottom && s2.scrollTop < maxTop - 0.5 ? d.y - bottom : 0;
-      const dx = d.x < left && s2.scrollLeft > 0 ? d.x - left : d.x > right && s2.scrollLeft < maxLeft - 0.5 ? d.x - right : 0;
-      if (dx || dy) {
+      if (dy) {
         const dt = d.t ? Math.min(0.05, (now - d.t) / 1000) : 1 / 60;
         const speed = (v: number) => Math.sign(v) * Math.min(4000, 120 + Math.abs(v / kk) * 14) * dt;
-        if (dy) s2.scrollTop += speed(dy);
-        if (dx) s2.scrollLeft += speed(dx);
+        s2.scrollTop += speed(dy);
         d.t = now;
       } else d.t = 0;
-      extendTo(d, posAt(d.x, d.y));
+      extendTo(d, posAt(d.x, d.y, d.mode === 'word'));
       paint();
-      if (dx || dy) d.raf = requestAnimationFrame(tick);
+      if (dy) d.raf = requestAnimationFrame(tick);
     };
     const move = (ev: MouseEvent) => {
       if (!(ev.buttons & 1)) { endDrag.current(); return; }
@@ -537,22 +507,21 @@ export const CodeView: React.FC<CodeViewProps> = React.memo(({ text, lang, find,
       endDrag.current = () => {};
     };
   };
-  const digits = String(lines.count).length;
-  const cols = Math.min(lines.widest, MAX_DRAWN + 24);
+  const bandAt = onLine !== null && onLine < lines.count ? rows.first[onLine] : 0, bandRows = onLine !== null && onLine < lines.count ? rows.first[onLine + 1] - bandAt : 1;
 
   return (
     <div className="k-sc-view">
       <div ref={box} className="k-sc-scroll custom-scrollbar" onScroll={onScroll} onKeyDown={onKeyDown} onMouseDown={onMouseDown} tabIndex={0}
         role="region" aria-label="Code" style={{ ['--k-sc-digits' as string]: digits } as React.CSSProperties}>
-        <div className="k-sc-rows" style={{ height: PAD * 2 + lines.count * ROW_H, width: `calc(${digits + cols}ch + ${GUTTER_PAD + 60}px)` }}>
-          <Fade when={onLine !== null && onLine < lines.count}>{() => <div className="k-sc-band" style={{ top: PAD + (onLine as number) * ROW_H }} aria-hidden />}</Fade>
+        <div className="k-sc-rows" style={{ height: PAD * 2 + rows.count * ROW_H }}>
+          <Fade when={ready && onLine !== null && onLine < lines.count}>{() => <div className="k-sc-band" style={{ top: PAD + bandAt * ROW_H, height: bandRows * ROW_H }} aria-hidden />}</Fade>
           <div className="k-sc-gutter" aria-hidden>{nums}</div>
           <div ref={layer} className={arrive ? 'k-sc-lines k-sc-arrive' : 'k-sc-lines'}>
             <div ref={selLayer} className="k-sc-sel" aria-hidden />
             <span ref={probe} className="k-sc-probe" aria-hidden>{'0'.repeat(32)}</span>
             <div className="k-sc-skel" style={{ top: PAD, height: a * ROW_H }} aria-hidden />
-            {rows}
-            <div className="k-sc-skel" style={{ top: PAD + b * ROW_H, height: Math.max(0, lines.count - b) * ROW_H }} aria-hidden />
+            {drawn}
+            <div className="k-sc-skel" style={{ top: PAD + b * ROW_H, height: Math.max(0, rows.count - b) * ROW_H }} aria-hidden />
           </div>
         </div>
       </div>

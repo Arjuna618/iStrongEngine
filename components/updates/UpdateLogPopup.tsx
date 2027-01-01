@@ -543,7 +543,7 @@ export const UpdateLogPopup: React.FC<Props> = ({ onClose }) => {
                   : shownMonth ? `Updates for ${shownMonth.label}`
                   : 'Update log'
                 }
-                className="absolute inset-0 overflow-y-auto popup-scrollbar"
+                className="k-long absolute inset-0 overflow-y-auto popup-scrollbar"
               >
                 <SwapInPlace swapKey={!ready ? 'wait' : failed ? 'fail' : searching ? 'search' : view === 'archive' && firstEntryDate ? 'archive' : shownMonth ? 'month' : 'none'} hold={false}
                   className="min-h-full flex flex-col">

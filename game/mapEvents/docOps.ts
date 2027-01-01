@@ -326,16 +326,23 @@ export function pasteLine(doc: MapEventsDoc, zones: readonly ZoneLike[], listPat
   const r = withIds(doc, (take, base) => reId(relink(line, base, zones, take), take) as SpawnGroup);
   return insertAt(r.doc, listPath, -1, r.value);
 }
+const copyStep = (): number => SMALL_FIX.R1357 !== 0 ? 0 : 1;
 export function duplicatePlaced(doc: MapEventsDoc, id: Id): { doc: MapEventsDoc; id: Id } {
   const i = indexOfId(doc, 'placed', id);
   if (i < 0) return { doc, id };
   const r = withIds(doc, (take, base) => {
-    const p = base.placed![i];
-    const copy = { ...p, id: take(), name: freeName(p.name, base.placed!), cx: p.cx + 1, cy: p.cy + 1 } as PlacedEntity;
-    if (SMALL_FIX.G838 !== 0 && p.spots) copy.spots = p.spots.map(s => ({ ...s, cx: s.cx + 1, cy: s.cy + 1 }));
+    const p = base.placed![i], d = copyStep();
+    const copy = { ...p, id: take(), name: freeName(p.name, base.placed!), cx: p.cx + d, cy: p.cy + d } as PlacedEntity;
+    if (SMALL_FIX.G838 !== 0 && p.spots) copy.spots = p.spots.map(s => ({ ...s, cx: s.cx + d, cy: s.cy + d }));
     return copy;
   });
   return { doc: insertAt(r.doc, ['placed'], i + 1, r.value), id: r.value.id };
+}
+function _hisCopy<Z extends ZoneLike>(z: Z): Z {
+  if (SMALL_FIX.C640 === 0) return z;
+  const o = { ...z } as Z & { modeBase?: boolean; modeName?: string; modeRockClear?: boolean };
+  delete o.modeBase; delete o.modeName; delete o.modeRockClear;
+  return o;
 }
 export function duplicateZone(root: MapEventsDoc, index: number, zonesKey = '@zones'): { doc: MapEventsDoc; id: Id } {
   const zones = (root as Record<string, unknown>)[zonesKey] as (ZoneLike & { behaviors?: Row[] })[];
@@ -343,13 +350,14 @@ export function duplicateZone(root: MapEventsDoc, index: number, zonesKey = '@zo
   if (!z) return { doc: root, id: -1 };
   const nextZoneId = zones.reduce((m, q) => Math.max(m, q.id), 0) + 1;
   const r = withIds(root, take => {
-    const copy = reId(z, take) as ZoneLike;
+    const copy = _hisCopy(reId(z, take) as ZoneLike);
     const names = new Set(zones.map(q => q.name));
     let name = z.name ?? 'Area';
     for (let i = 2; names.has(name); i++) name = `${z.name ?? 'Area'} ${i}`;
-    const out: ZoneLike = { ...copy, id: nextZoneId, uid: take(), name, gx: z.gx + 1, gy: z.gy + 1 };
-    if (z.more) out.more = z.more.map(m => ({ ...m, gx: m.gx + 1, gy: m.gy + 1 }));
-    if (z.shape) out.shape = shiftShape(z.shape, 1, 1);
+    const d = copyStep();
+    const out: ZoneLike = { ...copy, id: nextZoneId, uid: take(), name, gx: z.gx + d, gy: z.gy + d };
+    if (z.more) out.more = z.more.map(m => ({ ...m, gx: m.gx + d, gy: m.gy + d }));
+    if (z.shape) out.shape = shiftShape(z.shape, d, d);
     return out;
   });
   return { doc: { ...r.doc, [zonesKey]: [...zones, r.value] } as MapEventsDoc, id: nextZoneId };
@@ -393,7 +401,7 @@ export function mirrorZone(root: MapEventsDoc, index: number, w: number, h: numb
     const zones = (next as Record<string, unknown>)[zonesKey] as (ZoneLike & { behaviors?: Row[] })[];
     const nextZoneId = zones.reduce((m, q) => Math.max(m, q.id), 0) + 1;
     const r = withIds(next, take => {
-      const copy = reId(z, take) as ZoneLike;
+      const copy = _hisCopy(reId(z, take) as ZoneLike);
       const out: ZoneLike = { ...copy, id: nextZoneId, uid: take(), name: freeName(z.name ?? 'Area', zones as { name?: string }[]), gx: spot.gx, gy: spot.gy };
       if (z.more) out.more = z.more.map(m => flip(m, fx, fy));
       if (z.shape) out.shape = flipShape(z.shape, w, h, fx, fy);
@@ -668,17 +676,23 @@ export function wordOfWalls(v: unknown, none = 'No Walls'): string {
   const l = Array.isArray(v) ? v.filter((t): t is number => typeof t === 'number' && WALL_RULES[t] !== undefined) : [];
   return l.length === 0 ? none : l.map(t => WALL_RULES[t].name).join(', ');
 }
+type Thing = (word: string) => string;
+const asIs: Thing = w => w;
 const isRowLike = (x: unknown): x is Row => !!x && typeof x === 'object' && typeof (x as Row).k === 'string' && !!(x as Row).a && typeof (x as Row).a === 'object';
 const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t);
-function sentenceWith(def: KindDef, row: Row, name: (id: number) => string | undefined): string {
-  return def.sentence.replace(/\{([a-zA-Z]+)\}/g, (_a, k: string) => wordOfValue(row.a[k], def, k, name)).replace(/ {2,}/g, ' ').trim();
+function sentenceWith(def: KindDef, row: Row, name: (id: number) => string | undefined, thing: Thing = asIs): string {
+  const noCount = def.kind === 'count.crossed' && !row.a.tag && !row.a.type && !row.a.team, home = def.fields.homeOf;
+  return def.sentence.replace(/\{([a-zA-Z]+)\}/g, (_a, k: string) => (noCount && k === 'tag' ? '...'
+    : k === 'area' && !row.a.area && home?.t === 'target' ? `the Home of ${wordOfTarget((row.a.homeOf ?? home.def) as { w: string }, name)}`
+      : k === 'to' && def.fields.to === undefined && def.fields.form !== undefined ? wordOfValue(row.a.form, def, 'form', name, thing) || wordOfValue(row.a.tank, def, 'tank', name, thing)
+        : wordOfValue(row.a[k], def, k, name, thing))).replace(/ {2,}/g, ' ').trim();
 }
-function condsWords(v: unknown, name: (id: number) => string | undefined, depth = 0): string {
+function condsWords(v: unknown, name: (id: number) => string | undefined, depth = 0, thing: Thing = asIs): string {
   const l = Array.isArray(v) ? v.filter(isRowLike) : [];
   if (l.length === 0) return '...';
-  return l.map(c => condWords(c, name, depth)).join(' and ');
+  return l.map(c => condWords(c, name, depth, thing)).join(' and ');
 }
-function condWords(c: Row, name: (id: number) => string | undefined, depth: number): string {
+function condWords(c: Row, name: (id: number) => string | undefined, depth: number, thing: Thing): string {
   const def = kindOf('cond', c.k);
   if (!def) return 'a test of a newer version';
   const inner = Array.isArray(c.a.list) ? (c.a.list as unknown[]).filter(isRowLike) : [];
@@ -688,38 +702,43 @@ function condWords(c: Row, name: (id: number) => string | undefined, depth: numb
   }
   if ((c.k === 'not' || c.k === 'any' || c.k === 'all') && depth < 3) {
     if (inner.length === 0) return c.k === 'not' ? 'not ...' : '...';
-    const words = inner.map(x => condWords(x, name, depth + 1));
+    const words = inner.map(x => condWords(x, name, depth + 1, thing));
     if (c.k === 'not') return `not (${words.join(' and ')})`;
     return words.length === 1 ? words[0] : `(${words.join(c.k === 'any' ? ' or ' : ' and ')})`;
   }
-  return sentenceWith(def, c, name);
+  return sentenceWith(def, c, name, thing);
 }
 const linesOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map(s => s.trim()) : []);
 function lineWords(v: unknown): string {
   const l = linesOf(v), more = l.length - 2;
   return l.length === 0 ? '' : `with ${l.slice(0, 2).map(s => `"${clip(s, 24)}"`).join(more > 0 ? ', ' : ' or ')}${more > 0 ? ` or ${more} more` : ''} in it`;
 }
-function stepWords(s: Row, name: (id: number) => string | undefined): string {
+function stepWords(s: Row, name: (id: number) => string | undefined, thing: Thing = asIs): string {
   const def = kindOf('step', s.k);
   if (!def) return 'A step of a newer version';
   if (s.k === 'say') { const t = typeof s.a.text === 'string' ? tokensToNames(s.a.text.trim(), name) : ''; return t ? `Says "${clip(t, 44)}"` : 'Says nothing yet'; }
   if (s.k === 'bots.say' && !botsSayHides(s.a, 'lines')) { const l = linesOf(s.a.lines); return l.length === 0 ? 'A bot says nothing yet' : `A bot says "${clip(l[0], 36)}"${l.length > 1 ? ` or ${l.length - 1} more` : ''}`; }
-  return clip(tagWords(sentenceWith(def, s, name)), 52);
+  return clip(tagWords(sentenceWith(def, s, name, thing)), 52);
 }
-function wordOfValue(v: unknown, def: KindDef, key: string, name: (id: number) => string | undefined): string {
+function wordOfValue(v: unknown, def: KindDef, key: string, name: (id: number) => string | undefined, thing: Thing = asIs): string {
   const f = def.fields[key];
-  if (f?.t === 'conds') return condsWords(v, name);
+  if (f?.t === 'conds') return condsWords(v, name, 0, thing);
   if (f?.t === 'bodytest') { const w = wordOfBodyTest(v as Record<string, unknown> | undefined, name); return f.none !== undefined && w === 'Anything' ? f.none : w; }
   if (f?.t === 'refs') { const list = (v as Ref[] | undefined) ?? []; return list.length ? list.map(r => name(r.id) ?? r.n).join(', ') : '...'; }
   if (f?.t === 'walls') return wordOfWalls(v ?? f.def, f.def.length === 0 ? 'Any Wall' : 'No Walls');
   if (f?.t === 'json' && f.lines !== undefined) return lineWords(v);
-  if ((v === undefined || v === null || v === '') && ((f?.t === 'ref' && f.optional) || f?.t === 'team')) return f?.t === 'ref' ? f.none ?? '' : '';
+  if ((v === undefined || v === null || v === '') && ((f?.t === 'ref' && f.optional) || f?.t === 'team')) return f?.none ?? '';
   if (v === undefined || v === null || v === '') return '...';
   if (f?.t === 'enum') { const i = f.of.indexOf(v as never); return i >= 0 && f.shown ? f.shown[i] : f.strict ? NEWER_WORD : String(v); }
   if (f?.t === 'bool') return v ? 'On' : 'Off';
   if (f?.t === 'text') return `"${String(v)}"`;
   if (f?.t === 'ref') { const r = v as Ref; return name(r.id) ?? r.n ?? '...'; }
-  if (f?.t === 'target') return wordOfTarget(v as { w: string; ref?: Ref; word?: string; team?: string }, name);
+  if (f?.t === 'target') return wordOfTarget(v as { w: string; ref?: Ref; word?: string; team?: string }, name, thing);
+  if (f?.t === 'tank' && typeof v === 'string') return thing(v);
+  if (f?.t === 'cards') { const l = Array.isArray(v) ? v as SpawnCard[] : []; return l.length === 0 ? '...' : wordOfCards(l, thing); }
+  if (f?.t === 'place') { const p = v as { w?: string; areas?: Ref[] | 'plan' }; return p.w === 'in' && !(Array.isArray(p.areas) && p.areas.length) ? '...' : p.w === 'point' ? 'A Point' : wordOfPlace(p, name) || '...'; }
+  if (f?.t === 'rows') return kindOf('order', (v as Row).k)?.label ?? '...';
+  if (f?.t === 'wavetest') return wordOfWaves(v as { from?: number; to?: number; every?: number; list?: number[] }) || '...';
   if (SMALL_FIX.R1047 !== 0 && f?.t === 'team' && typeof v === 'string') return sideShown(v);
   if (typeof v === 'number') return String(v);
   if (typeof v === 'string') return v;
@@ -748,7 +767,7 @@ export function wordOfTarget(t: { w: string; ref?: Ref; word?: string; team?: st
   if (t.team) return SMALL_FIX.G965 !== 0 ? sideShown(t.team) : t.team;
   return t.w;
 }
-export function sentenceOf(family: Family, row: Row, doc: MapEventsDoc | undefined, zones: readonly ZoneLike[]): string {
+export function sentenceOf(family: Family, row: Row, doc: MapEventsDoc | undefined, zones: readonly ZoneLike[], thing: Thing = asIs): string {
   const def = kindOf(family, row.k);
   if (!def) return 'Made in a newer version';
   const name = namesOf(doc, zones);
@@ -757,7 +776,7 @@ export function sentenceOf(family: Family, row: Row, doc: MapEventsDoc | undefin
     if (does === 'instant') return 'Destroys anything not on its Whitelist';
     if (does === 'pct') return `Takes ${wordOfValue(row.a.pct, def, 'pct', name)} % of its health a second from anything not on its Whitelist`;
   }
-  return sentenceWith(def, row, name);
+  return sentenceWith(def, row, name, thing);
 }
 
 export interface Fact { key: string; text: string }
@@ -765,6 +784,10 @@ const FACTS_MAX = 6;
 const STEP_WORDS_MAX = 2;
 const SPAWN_MODE_WORD: Record<string, string> = { timer: 'On A Timer', replace: 'Replaces The Dead', maxAlive: 'Keeps Some Alive', waves: 'In Waves', signal: 'On A Signal' };
 const cut = (t: string): string => (t.length > 60 ? `${t.slice(0, 58)}...` : t);
+const wordOfWaves = (t: { from?: number; to?: number; every?: number; list?: number[] }): string =>
+  (t.list?.length ? `Waves ${t.list.join(', ')}` : [t.from ? `From Wave ${t.from}` : '', t.to ? `To Wave ${t.to}` : '', t.every ? `Every ${t.every}` : ''].filter(Boolean).join(', '));
+const wordOfPlace = (p: { w?: string; areas?: Ref[] | 'plan' }, name: (id: number) => string | undefined): string =>
+  (p.w === 'in' ? (Array.isArray(p.areas) && p.areas.length ? p.areas.map(r => name(r.id) ?? r.n ?? '').filter(Boolean).join(', ') : 'No Place') : p.w === 'point' ? 'At A Point' : p.w === 'homeOf' ? 'Its Home Area' : '');
 export const wordOfCards = (cards: readonly SpawnCard[], thing: (word: string) => string): string => {
   if (cards.length === 0) return 'Nothing Yet';
   if (cards.length > 1) return `${cards.length} Kinds`;
@@ -823,18 +846,18 @@ export function factsOf(family: Family, row: Row, doc: MapEventsDoc | undefined,
       case 'bodytest': { const w = wordOfBodyTest(v as Record<string, unknown> | undefined, name); if (w !== 'Anything') add(k, w); break; }
       case 'tank': if (typeof v === 'string' && v) add(k, thing(v)); break;
       case 'team': if (typeof v === 'string' && v) add(k, SIDE_WORDS.find(s => s.word === v)?.shown ?? v); break;
-      case 'wavetest': { const t = v as { from?: number; to?: number; every?: number; list?: number[] } | undefined; if (t) add(k, t.list?.length ? `Waves ${t.list.join(', ')}` : [t.from ? `From Wave ${t.from}` : '', t.to ? `To Wave ${t.to}` : '', t.every ? `Every ${t.every}` : ''].filter(Boolean).join(', ')); break; }
+      case 'wavetest': { const t = v as { from?: number; to?: number; every?: number; list?: number[] } | undefined; if (t) add(k, wordOfWaves(t)); break; }
       case 'rows': { const o = v as Row | undefined; if (o) add(k, kindOf('order', o.k)?.label ?? ''); break; }
-      case 'place': { const p = v as { w?: string; areas?: Ref[] | 'plan' } | undefined; if (p?.w === 'in') add(k, Array.isArray(p.areas) && p.areas.length ? p.areas.map(refName).filter(Boolean).join(', ') : 'No Place'); else if (p?.w === 'point') add(k, 'At A Point'); else if (p?.w === 'homeOf') add(k, 'Its Home Area'); break; }
+      case 'place': { const p = v as { w?: string; areas?: Ref[] | 'plan' } | undefined; if (p) add(k, wordOfPlace(p, name)); break; }
       case 'cards': add(k, wordOfCards((v as SpawnCard[] | undefined) ?? [], thing)); break;
-      case 'conds': { const l = Array.isArray(v) ? v.filter(isRowLike) : []; if (l.length) add(k, `${label}: ${tagWords(condsWords(l, name))}`); break; }
+      case 'conds': { const l = Array.isArray(v) ? v.filter(isRowLike) : []; if (l.length) add(k, `${label}: ${tagWords(condsWords(l, name, 0, thing))}`); break; }
       case 'steps': {
         const l = Array.isArray(v) ? v.filter(isRowLike) : [];
         const room = FACTS_MAX - out.length;
         if (l.length === 0 || room <= 0) break;
         const shown = l.length <= Math.min(STEP_WORDS_MAX, room) ? l.length : Math.min(STEP_WORDS_MAX, room - 1);
         if (shown < 1) { add(k, `${label}: ${l.length} Steps`); break; }
-        for (let n = 0; n < shown; n++) add(`${k}${n}`, n === 0 ? `${label}: ${stepWords(l[n], name)}` : stepWords(l[n], name));
+        for (let n = 0; n < shown; n++) add(`${k}${n}`, n === 0 ? `${label}: ${stepWords(l[n], name, thing)}` : stepWords(l[n], name, thing));
         if (l.length > shown) add(`${k}More`, l.length - shown === 1 ? '1 More Step' : `${l.length - shown} More Steps`);
         break;
       }

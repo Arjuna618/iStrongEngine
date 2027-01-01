@@ -1,4 +1,4 @@
-import { useSettingUndo } from './kit/settingUndo';
+import { useSettingUndo, settingWrite } from './kit/settingUndo';
 import React, { useState, useRef, useCallback, useSyncExternalStore } from 'react';
 import { pushUndoAction } from './shell/undoActions';
 import { GameLogic } from '../game/GameLogic';
@@ -182,7 +182,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
   const [pendingTeams, setPendingTeams] = useState<number | null>(null);
   const menuScale = useMenuScale();
 
-  const applyConfig = useCallback((partial: Partial<GameModeConfig>, replace = false) => {
+  const applyConfigNow = useCallback((partial: Partial<GameModeConfig>, replace = false) => {
     if (!logic) return;
     const newConfig = replace
       ? ({ ...partial } as GameModeConfig)
@@ -227,10 +227,11 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
     logic.applyGameMode(newConfig);
     onUpdate();
   }, [logic, onUpdate]);
+  const applyConfig = useCallback((partial: Partial<GameModeConfig>, replace = false) => settingWrite(() => applyConfigNow(partial, replace)), [applyConfigNow]);
   const pickTeams = (n: number) => {
     if (logic && SMALL_FIX.R898 !== 0 && SMALL_FIX.R899 !== 0 && logic.teamTwinOf(n) !== ''
       && logic.worldHoldsWork(logic.state.multiAreaConfig.enableMultiArea ? logic.state.multiAreaConfig.activeAreaId : '')) {
-      void askBeforeModeSwitch(`The ${n} team mode`).then(ok => { if (ok) { logic.convertCustomMapsToGenerated(); applyConfig({ teams: n }); } });
+      void askBeforeModeSwitch(`The ${n} team mode`).then(ok => { if (ok) settingWrite(() => { logic.convertCustomMapsToGenerated(); applyConfig({ teams: n }); }); });
       return;
     }
     if (logic && SMALL_FIX.R899 !== 0 && logic.teamTwinOf(n) !== ''
@@ -261,13 +262,13 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
     if (!logic) return;
     const n: GameModeConfig = { ...logic.state.gameModeConfig };
     if (val === undefined) delete n.largestSize; else n.largestSize = Math.round(val);
-    logic.updateState({ gameModeConfig: n });
+    settingWrite(() => logic.updateState({ gameModeConfig: n }));
     onUpdate();
   }, [logic, onUpdate]);
 
   const setModeWords = useCallback((patch: Pick<Partial<GameModeConfig>, 'vampirism' | 'startingScore' | 'tierLevels'>) => {
     if (!logic) return;
-    logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, ...patch } });
+    settingWrite(() => logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, ...patch } }));
     onUpdate();
   }, [logic, onUpdate]);
 
@@ -281,7 +282,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
     if (isCurrentEngineModeKey(logic.state.gameModeConfig, key)) return;
     if (SMALL_FIX.R898 !== 0) {
       const work = logic.worldHoldsWork(logic.state.multiAreaConfig.enableMultiArea ? logic.state.multiAreaConfig.activeAreaId : '');
-      const go = () => { logic.convertCustomMapsToGenerated(); commitMode(key); };
+      const go = () => settingWrite(() => { logic.convertCustomMapsToGenerated(); commitMode(key); });
       if (work && (logic.state.gameModeConfig.mode !== 'sandbox' || SMALL_FIX.R898S !== 0)) { void askBeforeModeSwitch(modeKeyLabel(key)).then(ok => { if (ok) go(); }); return; }
       go();
       return;
@@ -323,7 +324,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
   const growthModel = config.growthModel ?? 'simple';
   const growthRules = config.growthRules;
   const setGrowthModel = (m: 'simple' | 'rules') => { logic.setGrowthModel(m); onUpdate(); };
-  const setGrowthRules = (r: GrowthRules) => { logic.setGrowthRules(r); onUpdate(); };
+  const setGrowthRules = (r: GrowthRules) => { settingWrite(() => logic.setGrowthRules(r)); onUpdate(); };
   const scoreKept = growthModel === 'rules' && !!growthRules?.respawn.on;
 
   const growthCapUnlimited = (config.growthMaxMultiplier ?? 5) >= 1000;
@@ -421,10 +422,10 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
             : <FieldRow label="Level Cap" help="Manhunt has no level cap: levels keep going up."><span className="k-value-text">None in Manhunt</span></FieldRow>}
         </Reveal>
         <SliderRow label="XP Gain" help="How fast every tank earns score: kills, food shapes and everything else. Below 1x everyone grows and earns skill points slower, above 1x faster. A level the game sets, like a spawn level, is not changed. Default: 1x." deferred
-          value={config.xpRate ?? 1} onChange={handleXpRateChange} min={0.1} max={10} step={0.01} logScale
+          value={config.xpRate ?? 1} onChange={handleXpRateChange} min={0.1} max={10} step={0.01} logScale keepUnit={0.01}
           format={v => `${Math.round(v * 100) / 100}x`} />
         <SliderRow label="Rare Shape XP" help="How much score the rare colors of food shapes give, Shiny, Legendary, Shadow, Rainbow and Trans, and the 3D shapes: the Cube, the Dodecahedron and the Icosahedron. Below 1x they give less, above 1x more, on top of the XP Gain. A rare shape never gives less than the same shape in its plain color. How often they appear is set in the Farmable Shapes window. Default: 1x." deferred
-          value={config.rareXpRate ?? 1} onChange={handleRareXpChange} min={0.01} max={10} step={0.01} logScale
+          value={config.rareXpRate ?? 1} onChange={handleRareXpChange} min={0.01} max={10} step={0.01} logScale keepUnit={0.01}
           format={v => `${Math.round(v * 100) / 100}x`} />
         <Reveal when={isOD && (config.levelCap ?? 45) < 45}>
           <p className="k-hint k-hint-strong">
@@ -474,7 +475,7 @@ export const GameModeDesignerUI: React.FC<Props> = ({ logic, onUpdate, className
       <ModeRulesCard logic={logic} config={config} applyConfig={applyConfig} onUpdate={onUpdate} />
 
       <Reveal when={ALL_MODES.ON !== 0 && !config.preset && !isOD}>
-        <RandomMapCard logic={logic} config={config} onChange={pool => { logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, mapPool: pool } }); onUpdate(); }} />
+        <RandomMapCard logic={logic} config={config} onChange={pool => { settingWrite(() => logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, mapPool: pool } })); onUpdate(); }} />
       </Reveal>
 
       <Reveal when={isTDM || teamListShown(config)}>

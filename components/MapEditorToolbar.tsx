@@ -8,6 +8,7 @@ import { MAP_EVENTS } from '../game/mapEventsSwitch';
 import type { GameLogic } from '../game/GameLogic';
 import type { MapEditorTool, AreaToolShape } from '../game/MapEditor';
 import { AREA_SIDES_MIN, AREA_SIDES_MAX } from '../game/areaShape';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 import { cancelMapEditInteraction, clearMapEditSelection,
   MAP_EDIT_WALL_MIN_CELLS, MAP_EDIT_WALL_MAX_CELLS,
   rockSizeLimits } from '../game/MapEditor';
@@ -137,7 +138,7 @@ const EntityPicker: React.FC<{ logic: GameLogic; onClose: () => void }> = ({ log
     const mac = logic.state.multiAreaConfig;
     const cfg = mac.enableMultiArea ? mac.areas.find(a => a.id === mac.activeAreaId)?.mapConfig : logic.state.mapConfig;
     const same = (cfg?.events?.types ?? []).find(t => t.forms.length === 1 && t.forms[0].tank === w);
-    if (same) { me.entityType = same.id; me.entityTank = ''; } else { me.entityType = -1; me.entityTank = w; }
+    if (same) { me.entityType = same.id; me.entityTank = SMALL_FIX.C802 !== 0 ? w : ''; } else { me.entityType = -1; me.entityTank = w; }
     tell();
   };
   const mode: LibMode = {

@@ -7,7 +7,7 @@ import { type Tool, TOOL_ORDER } from '../shell/engineTools';
 import { toolStore } from '../shell/toolStore';
 import { flushDesignHistory } from '../shell/historyRecorder';
 import { turretListMarks } from './InstalledTurretsList';
-import { undoActionIn, canUndoActionIn, redoActionIn, canRedoActionIn, redoActionIsNewer, noteMapUndo } from '../shell/undoActions';
+import { undoActionIn, canUndoActionIn, redoActionIn, canRedoActionIn, redoActionIsNewer, undoMapStep, redoMapStep } from '../shell/undoActions';
 import { flushSettingUndo } from '../kit/settingUndo';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { shortcutKey } from '../../utils/shortcutKey';
@@ -25,7 +25,7 @@ export function editorRedo(logic: GameLogic): boolean {
   if (SMALL_FIX.U959 === 0) { if (t !== 'map-designer') return false; return logic.redoMapEdit(); }
   if (t === 'tank' || t === 'turret') return false;
   flushSettingUndo();
-  if (t === 'map-designer') return (redoActionIsNewer(logic, t) && redoActionIn(logic, t)) || logic.redoMapEdit() || redoActionIn(logic, t);
+  if (t === 'map-designer') return (redoActionIsNewer(logic, t) && redoActionIn(logic, t)) || redoMapStep(logic) || redoActionIn(logic, t);
   return redoActionIn(logic, t);
 }
 
@@ -39,9 +39,7 @@ export function editorUndo(logic: GameLogic): boolean {
   flushSettingUndo();
   if (activeTool === 'map-designer') {
     if (undoActionIn(logic, activeTool)) return true;
-    if (!logic.undoMapEdit()) return false;
-    noteMapUndo();
-    return true;
+    return undoMapStep(logic);
   }
   return undoActionIn(logic, activeTool);
 }

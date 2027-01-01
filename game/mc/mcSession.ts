@@ -1,5 +1,6 @@
 import { GameLogic, RoundShell, BotShell, ShapeShell } from '../GameLogic';
 import { HfShell } from '../humanFeel';
+import { mapLineOf } from '../MapSystem';
 import { Vector } from '../../utils/MathUtils';
 import type { StepAccumulator } from '../fixedStep';
 import { packWorld, unpackWorld, LibIndex, warmSample, REBUILD_STATS } from './handover';
@@ -7,7 +8,7 @@ import { MirrorView, type MirrorMsg } from './mirror';
 import { WORLD_CLASSES, HOT_CLASSES } from './worldClasses';
 import { WORLD_MODULES } from './worldModules';
 import { VOID_CALLS } from './viewNames';
-import { makeViewSpec, CALLS_VIEW, CALLS_BOTH, CALLS_SPLIT, CALLS_WORKER, PAGE_OWN, PAGE_ONLY, INTERP_MARKS } from './viewSpec';
+import { makeViewSpec, PAUSE_QUESTIONS, CALLS_VIEW, CALLS_BOTH, CALLS_SPLIT, CALLS_WORKER, PAGE_OWN, PAGE_ONLY, INTERP_MARKS } from './viewSpec';
 import { guardHeapShare, GUARD_HEAP_EVERY_MS } from '../crashGuard';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { isGameDark } from '../../utils/gameColors';
@@ -362,6 +363,7 @@ export class McSession {
     const w = this.worker!;
     const libArr = v.state.tankLibrary;
     const lib = new LibIndex().of(libArr);
+    if (v.mapState) mapLineOf(v.mapState);
     let out;
     const tp0 = performance.now();
     try { out = packWorld(v, WORLD_CLASSES, { lib, mods: WORLD_MODULES, keepOwn: new Set(PAGE_ONLY), hot: HOT_CLASSES, libSkip: packRowUnbuilt }); }
@@ -540,7 +542,11 @@ export class McSession {
     this.depth++;
     try {
       if (m.stepped) (v as any)._fsInterp.capture(v);
+      const tp = m.tp as number[] | null, objs = this.mirror.objs, olds: any[] = [];
+      if (tp) for (let i = 0; i < tp.length; i += 2) olds.push(objs[tp[i]]);
       this.mirror.apply(m.msg as MirrorMsg);
+      if (tp) for (let i = 0; i < tp.length; i += 2) { const from = olds[i >> 1] ?? objs[tp[i]], to = objs[tp[i + 1]]; if (from && to) (v as any)._fsInterp.takePlace(from, to); }
+      v.spawnerHoldShown();
     } finally { this.depth--; }
     const ip = (v as any)._fsInterp, im = m.im as unknown[] | undefined;
     if (ip && im) for (let i = 0; i < INTERP_MARKS.length; i++) ip[INTERP_MARKS[i]] = im[i];
@@ -600,6 +606,7 @@ export class McSession {
       (v as any).chat = chat;
     }
     v.mcAdopt(true);
+    v.spawnerHoldShown();
     const a = this.pageAcc!;
     a.acc = m.acc[0]; a.lastDt = m.acc[1]; a.steps = m.acc[2];
     if (this.backAskAt >= 0) this.stats.backMs = performance.now() - this.backAskAt;
@@ -673,7 +680,7 @@ export class McSession {
           if (self.phase === 'early') {
             if (self.depth > 0) return orig.apply(this, args);
             if (name === 'takeOverTank' && SMALL_FIX.R1184T !== 0 && self.earlyTakes(this as GameLogic, orig, args[0])) return true;
-            if (kind === 0 || EARLY_FRAME_CALLS.has(name)) { self.depth++; try { return orig.apply(this, args); } finally { self.depth--; } }
+            if (kind === 0 || EARLY_FRAME_CALLS.has(name) || PAUSE_QUESTIONS.has(name)) { self.depth++; try { return orig.apply(this, args); } finally { self.depth--; } }
             let enc: unknown[] | null = null;
             if (kind === 1 || kind === 3 || EARLY_BOTH_CALLS.has(name)) {
               enc = [];

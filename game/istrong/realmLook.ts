@@ -38,12 +38,18 @@ function evenParts(d: PackData): EvenPart[] {
 }
 const evenNear = (a: number, b: number): boolean => Math.abs(a - b) <= EVEN_SHARE * Math.max(Math.abs(a), Math.abs(b)) + 1e-9;
 const evenGap = (a: number, b: number): number => { const x = Math.abs(a - b) % (2 * Math.PI); return x > Math.PI ? 2 * Math.PI - x : x; };
-function evenUnder(ps: readonly EvenPart[], flip: boolean, ang: number): boolean {
+function otherEnd(p: EvenPart, q: EvenPart, x: number, y: number, a: number): boolean {
+  if (p.auto || q.kind !== 'decorative' || p.kind !== q.kind || evenGap(q.a, a + Math.PI) > EVEN_TURN) return false;
+  const l = mapVal(p.l, 1, 100, 0.02, 21), as = p.s > 0 ? p.s : 1;
+  return Math.abs(x + Math.cos(a) * l - q.x) <= EVEN_AT && Math.abs(y + Math.sin(a) * l - q.y) <= EVEN_AT && evenNear(q.l, p.l) && evenNear(q.w, p.w * as) && evenNear(q.s, 1 / as);
+}
+function evenUnder(ps: readonly EvenPart[], flip: boolean, ang: number, ends = false): boolean {
   const c = Math.cos(ang), s = Math.sin(ang);
   for (const p of ps) {
     const x = flip ? p.x * c + p.y * s : p.x * c - p.y * s, y = flip ? p.x * s - p.y * c : p.x * s + p.y * c, a = flip ? ang - p.a : p.a + ang;
     let hit = false;
     for (const q of ps) {
+      if (ends && otherEnd(p, q, x, y, a)) { hit = true; break; }
       if (q.kind !== p.kind || Math.abs(q.x - x) > EVEN_AT || Math.abs(q.y - y) > EVEN_AT || (!p.auto && evenGap(q.a, a) > EVEN_TURN)) continue;
       if (evenNear(q.w, p.w) && evenNear(q.l, p.l) && evenNear(q.s, p.s) && evenNear(q.c, p.c)) { hit = true; break; }
     }
@@ -60,9 +66,9 @@ export function realmEvenOf(d: PackData): RealmEven {
   return { axis, turns };
 }
 export function realmEvenKeeps(base: RealmEven, d: PackData): boolean {
-  const ps = evenParts(d);
-  if (base.axis !== null) return evenUnder(ps, true, 2 * base.axis);
-  if (base.turns >= 2) return evenUnder(ps, false, (2 * Math.PI) / base.turns);
+  const ps = evenParts(d), ends = SMALL_FIX.R1396 !== 0;
+  if (base.axis !== null) return evenUnder(ps, true, 2 * base.axis, ends);
+  if (base.turns >= 2) return evenUnder(ps, false, (2 * Math.PI) / base.turns, ends);
   return true;
 }
 
@@ -116,39 +122,43 @@ const inGun = (px: number, py: number, g: LookPart): boolean => {
 type Box = [number, number, number, number];
 const gunBox = (g: LookPart): Box => { const ex = g.x + g.ux * g.len, ey = g.y + g.uy * g.len, m = g.hw; return [Math.min(g.x, ex) - m, Math.min(g.y, ey) - m, Math.max(g.x, ex) + m, Math.max(g.y, ey) + m]; };
 const discBox = (x: number, y: number, r: number): Box => [x - r, y - r, x + r, y + r];
+const seenPart = (p: LookPart, hidden: ((x: number, y: number) => boolean) | null, M = N): Seen => (p.auto ? seenOf((x, y) => inDisc(x, y, p.x, p.y, p.r), discBox(p.x, p.y, p.r), hidden, M) : seenOf((x, y) => inGun(x, y, p), gunBox(p), hidden, M));
 const boxesMeet = (a: Box, b: Box): boolean => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 
-function share(lowIn: (x: number, y: number) => boolean, lowBox: Box, highIn: (x: number, y: number) => boolean, highBox: Box, hidden: ((x: number, y: number) => boolean) | null, M = N): number {
-  if (!boxesMeet(lowBox, highBox)) return 0;
-  const [x0, y0, x1, y1] = lowBox;
-  let n = 0, hit = 0;
+function share(low: Seen, highIn: (x: number, y: number) => boolean, highBox: Box): number {
+  if (!boxesMeet(low.box, highBox)) return 0;
+  const at = low.at ?? (low.at = seenPoints(low)), n = at.length / 2;
+  let hit = 0;
+  for (let i = 0; i < at.length; i += 2) if (highIn(at[i], at[i + 1])) hit++;
+  return n ? hit / n : 0;
+}
+interface Seen { in: (x: number, y: number) => boolean; box: Box; hidden: ((x: number, y: number) => boolean) | null; M: number; at: number[] | null }
+const seenOf = (lowIn: (x: number, y: number) => boolean, box: Box, hidden: ((x: number, y: number) => boolean) | null, M = N): Seen => ({ in: lowIn, box, hidden, M, at: null });
+function seenPoints(s: Seen): number[] {
+  const [x0, y0, x1, y1] = s.box, M = s.M, at: number[] = [];
   for (let i = 0; i <= M; i++) for (let j = 0; j <= M; j++) {
     const px = x0 + (x1 - x0) * i / M, py = y0 + (y1 - y0) * j / M;
-    if (!lowIn(px, py) || (hidden !== null && hidden(px, py))) continue;
-    n++; if (highIn(px, py)) hit++;
+    if (s.in(px, py) && (s.hidden === null || !s.hidden(px, py))) at.push(px, py);
   }
-  return n ? hit / n : 0;
+  return at;
 }
 
 const FULL_N = 36;
 export function realmBaseOverlap(d: PackData, isBase: (id: string) => boolean): string | null {
   const parts = partsOf(d);
   const hidden = (px: number, py: number) => inDrawnBody(px, py, num(d.tankSides, 0));
+  const low = parts.map((L) => seenPart(L, L.under ? hidden : null)), full = parts.map((L) => seenPart(L, L.under ? hidden : null, FULL_N));
   for (let hi = 0; hi < parts.length; hi++) for (let lo = 0; lo < hi; lo++) {
     const H = parts[hi], L = parts[lo];
     if (isBase(H.id) === isBase(L.id)) continue;
-    const hid = L.under ? hidden : null;
-    const over = (lowIn: (x: number, y: number) => boolean, lowBox: Box, highIn: (x: number, y: number) => boolean, highBox: Box): number => {
-      const s = share(lowIn, lowBox, highIn, highBox, hid);
-      return s > LOOK_STACK - SAMPLE_MARGIN ? share(lowIn, lowBox, highIn, highBox, hid, FULL_N) : 0;
-    };
+    const over = (highIn: (x: number, y: number) => boolean, highBox: Box): number => (share(low[lo], highIn, highBox) > LOOK_STACK - SAMPLE_MARGIN ? share(full[lo], highIn, highBox) : 0);
     let s = 0, kind = '';
     if (H.auto && !L.auto) {
-      if (H.r > 0) { s = over((px, py) => inGun(px, py, L), gunBox(L), (px, py) => inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.r)); kind = 'ON-GUN'; }
+      if (H.r > 0) { s = over((px, py) => inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.r)); kind = 'ON-GUN'; }
     } else if (H.auto && L.auto && L.r > 0) {
-      s = over((px, py) => inDisc(px, py, L.x, L.y, L.r), discBox(L.x, L.y, L.r), (px, py) => inDisc(px, py, H.x, H.y, H.sweep) && !inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.sweep)); kind = 'SWEEP';
+      s = over((px, py) => inDisc(px, py, H.x, H.y, H.sweep) && !inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.sweep)); kind = 'SWEEP';
     } else if (!H.auto && L.auto && L.r > 0) {
-      s = over((px, py) => inDisc(px, py, L.x, L.y, L.r), discBox(L.x, L.y, L.r), (px, py) => inGun(px, py, H), gunBox(H)); kind = 'GUN-ON';
+      s = over((px, py) => inGun(px, py, H), gunBox(H)); kind = 'GUN-ON';
     }
     if (s > LOOK_STACK) return kind + ' ' + s.toFixed(2) + ': ' + H.id + ' over ' + L.id;
   }
@@ -190,10 +200,11 @@ export function realmLookFix(d: PackData, groups: ReadonlyMap<string, ReadonlySe
     const off = new Set<string>();
     for (const A of parts) {
       if (!A.auto || !isAdded(A.id) || A.r <= 0) continue;
+      const low = seenPart(A, A.under ? hidden : null);
       for (const G of parts) {
         if (G.auto || isAdded(G.id) || !G.fires) continue;
         const gunSeen = G.under ? (px: number, py: number) => inGun(px, py, G) && !hidden(px, py) : (px: number, py: number) => inGun(px, py, G);
-        const s = share((px, py) => inDisc(px, py, A.x, A.y, A.r), discBox(A.x, A.y, A.r), gunSeen, gunBox(G), A.under ? hidden : null);
+        const s = share(low, gunSeen, gunBox(G));
         if (s > LOOK_ON_GUN - SAMPLE_MARGIN) { off.add(A.id); break; }
       }
     }
@@ -230,18 +241,18 @@ export function realmLookFix(d: PackData, groups: ReadonlyMap<string, ReadonlySe
   {
     const parts = partsOf(d);
     const hidden = (px: number, py: number) => inDrawnBody(px, py, num(d.tankSides, 0));
+    const low = parts.map((L) => seenPart(L, L.under ? hidden : null));
     for (let hi = 0; hi < parts.length; hi++) for (let lo = 0; lo < hi; lo++) {
       const H = parts[hi], L = parts[lo];
       if ((groupOf.get(H.id) ?? '') === (groupOf.get(L.id) ?? '')) continue;
-      const hid = L.under ? hidden : null;
       let s = 0, kind = '';
       if (H.auto && !L.auto) {
-        if (H.r > 0) { s = share((px, py) => inGun(px, py, L), gunBox(L), (px, py) => inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.r), hid); kind = 'ON-GUN'; }
-        if (s <= LOOK_STACK - SAMPLE_MARGIN && H.under === L.under) { s = share((px, py) => inGun(px, py, L), gunBox(L), (px, py) => inDisc(px, py, H.x, H.y, H.sweep) && !inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.sweep), hid); kind = 'CROSS'; }
+        if (H.r > 0) { s = share(low[lo], (px, py) => inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.r)); kind = 'ON-GUN'; }
+        if (s <= LOOK_STACK - SAMPLE_MARGIN && H.under === L.under) { s = share(low[lo], (px, py) => inDisc(px, py, H.x, H.y, H.sweep) && !inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.sweep)); kind = 'CROSS'; }
       } else if (H.auto && L.auto && L.r > 0) {
-        s = share((px, py) => inDisc(px, py, L.x, L.y, L.r), discBox(L.x, L.y, L.r), (px, py) => inDisc(px, py, H.x, H.y, H.sweep) && !inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.sweep), hid); kind = 'SWEEP';
+        s = share(low[lo], (px, py) => inDisc(px, py, H.x, H.y, H.sweep) && !inDisc(px, py, H.x, H.y, H.r), discBox(H.x, H.y, H.sweep)); kind = 'SWEEP';
       } else if (!H.auto && L.auto && L.r > 0) {
-        s = share((px, py) => inDisc(px, py, L.x, L.y, L.r), discBox(L.x, L.y, L.r), (px, py) => inGun(px, py, H), gunBox(H), hid); kind = 'GUN-ON';
+        s = share(low[lo], (px, py) => inGun(px, py, H), gunBox(H)); kind = 'GUN-ON';
       }
       if (s > LOOK_STACK - SAMPLE_MARGIN) return { ok: false, why: kind + ' ' + s.toFixed(2) + ': ' + H.id + ' over ' + L.id, dropped, pair: [H.id, L.id] };
     }
@@ -279,10 +290,13 @@ export function mirrorBox(p: MirrorPart): Box {
   const ex = p.x + p.ux * p.len, ey = p.y + p.uy * p.len, m = Math.max(p.hw0, p.hw1);
   return [Math.min(p.x, ex) - m, Math.min(p.y, ey) - m, Math.max(p.x, ex) + m, Math.max(p.y, ey) + m];
 }
-function mirrorMeet(A: MirrorPart, B: MirrorPart, hidden: ((x: number, y: number) => boolean) | null): number {
-  const a = mirrorBox(A), b = mirrorBox(B);
-  if (!boxesMeet(a, b)) return 0;
-  return Math.max(share((x, y) => inMirrorPart(A, x, y), a, (x, y) => inMirrorPart(B, x, y), b, hidden), share((x, y) => inMirrorPart(B, x, y), b, (x, y) => inMirrorPart(A, x, y), a, hidden));
+function mirrorMeet(P: readonly MirrorPart[], pts: readonly [Seen, Seen][], i: number, j: number): number {
+  const under = P[i].under && P[j].under ? 1 : 0, a = pts[i][under], b = pts[j][under];
+  return boxesMeet(a.box, b.box) ? Math.max(share(a, (x, y) => inMirrorPart(P[j], x, y), b.box), share(b, (x, y) => inMirrorPart(P[i], x, y), a.box)) : 0;
+}
+function mirrorPoints(d: PackData, P: readonly MirrorPart[]): [Seen, Seen][] {
+  const hidden = (px: number, py: number): boolean => inDrawnBody(px, py, num(d.tankSides, 0));
+  return P.map((A) => { const on = (x: number, y: number): boolean => inMirrorPart(A, x, y), box = mirrorBox(A); return [seenOf(on, box, null), seenOf(on, box, hidden)]; });
 }
 export function isMirrorTwin(A: MirrorPart, B: MirrorPart): boolean {
   return B.sig === A.sig && B.cls === A.cls && Math.abs(B.x - A.x) <= MIRROR_TOL && Math.abs(B.y + A.y) <= MIRROR_TOL &&
@@ -295,11 +309,11 @@ export function realmMirrorOrder(d: PackData, meets: ((A: MirrorPart, B: MirrorP
   order.sort((p, q) => ((ts[p].aboveTankBody ? 1 : 0) - (ts[q].aboveTankBody ? 1 : 0)) || (num(ts[p].renderLayer, 0) - num(ts[q].renderLayer, 0)) || (p - q));
   const P = order.map((i) => mirrorPartOf(d, ts[i], i, meets !== null));
   const tw = P.map((A) => P.findIndex((B) => isMirrorTwin(A, B)));
-  const hidden = (px: number, py: number): boolean => inDrawnBody(px, py, num(d.tankSides, 0));
   const meet: [number, number][] = [];
+  const pts = meets !== null ? [] : mirrorPoints(d, P);
   let broken = false;
   for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) {
-    if (tw[a] < 0 || tw[b] < 0 || tw[a] === b || (meets !== null ? !meets(P[a], P[b]) : mirrorMeet(P[a], P[b], P[a].under && P[b].under ? hidden : null) <= MIRROR_MEET)) continue;
+    if (tw[a] < 0 || tw[b] < 0 || tw[a] === b || (meets !== null ? !meets(P[a], P[b]) : mirrorMeet(P, pts, a, b) <= MIRROR_MEET)) continue;
     meet.push([a, b]);
     if (!(tw[a] === a && tw[b] === b) && tw[a] > tw[b]) broken = true;
   }
@@ -364,12 +378,12 @@ const ownPlate = (plate: PackPiece, gun: PackPiece): boolean => SMALL_FIX.R1335 
 function platesOver(d: PackData, ts: readonly PackPiece[], push: readonly boolean[]): boolean[] {
   const ride = ts.map(() => false);
   if (SMALL_FIX.R1335 === 0 || ts.every((t, i) => push[i] || pieceFires(t))) return ride;
-  const P = ts.map((t, i) => mirrorPartOf(d, t, i)), hidden = (px: number, py: number): boolean => inDrawnBody(px, py, num(d.tankSides, 0));
+  const P = ts.map((t, i) => mirrorPartOf(d, t, i)), pts = mirrorPoints(d, P);
   for (let more = true; more;) {
     more = false;
     for (let b = 1; b < ts.length; b++) {
       if (push[b] || ride[b]) continue;
-      for (let a = 0; a < b && !ride[b]; a++) ride[b] = (push[a] || ride[a]) && P[a].cls === P[b].cls && ownPlate(ts[b], ts[a]) && mirrorMeet(P[a], P[b], P[a].under && P[b].under ? hidden : null) > MIRROR_MEET;
+      for (let a = 0; a < b && !ride[b]; a++) ride[b] = (push[a] || ride[a]) && P[a].cls === P[b].cls && ownPlate(ts[b], ts[a]) && mirrorMeet(P, pts, a, b) > MIRROR_MEET;
       if (ride[b]) more = true;
     }
   }
@@ -380,12 +394,11 @@ export function realmPushersUnder(d: PackData): number {
   if (push === null || ts.some((t) => !t || t.mountedTurretId)) return 0;
   const order = ts.map((_, i) => i);
   order.sort((p, q) => ((ts[p].aboveTankBody ? 1 : 0) - (ts[q].aboveTankBody ? 1 : 0)) || (num(ts[p].renderLayer, 0) - num(ts[q].renderLayer, 0)) || (p - q));
-  const P = order.map((i) => mirrorPartOf(d, ts[i], i));
-  const hidden = (px: number, py: number): boolean => inDrawnBody(px, py, num(d.tankSides, 0));
+  const P = order.map((i) => mirrorPartOf(d, ts[i], i)), pts = mirrorPoints(d, P);
   let n = 0;
   for (let a = 0; a < P.length; a++) {
     if (!push[P[a].at]) continue;
-    for (let b = a + 1; b < P.length; b++) if (!push[P[b].at] && P[b].cls === P[a].cls && !ownPlate(ts[P[b].at], ts[P[a].at]) && mirrorMeet(P[a], P[b], P[a].under && P[b].under ? hidden : null) > MIRROR_MEET) n++;
+    for (let b = a + 1; b < P.length; b++) if (!push[P[b].at] && P[b].cls === P[a].cls && !ownPlate(ts[P[b].at], ts[P[a].at]) && mirrorMeet(P, pts, a, b) > MIRROR_MEET) n++;
   }
   return n;
 }

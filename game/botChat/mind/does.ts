@@ -168,6 +168,7 @@ export function gunsOf(T: readonly Gun[]): string {
   while (L.length > 3) L.pop();
   for (;;) { const s = L.length < 2 ? L[0] : L.slice(0, -1).join(' ') + ' and ' + L[L.length - 1]; if (s.length <= 38 || L.length < 2) return s; L.pop(); }
 }
+Object.setPrototypeOf(SAME, null);
 export function skillDoes(name: string): [string, string] { const n = SAME[name] ?? name, d = SKILL.get(n); return d === undefined ? ['', ''] : [n, d]; }
 export function skillFor(line: string): string { for (const [re, s] of WANT) if (re.test(line)) return s; return ''; }
 export function shapeIs(name: string): [string, string, string] { const n = name.replace(/s$/, ''), d = SHAPE.get(n); return d === undefined ? ['', '', ''] : [n, n.replace(/ p/, 'P'), d]; }

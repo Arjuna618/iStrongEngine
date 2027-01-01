@@ -1,0 +1,649 @@
+{
+  "version": "1.0.0",
+  "type": "Tank",
+  "name": "Porcupine",
+  "timestamp": 1793491200000,
+  "category": "Arms Race",
+  "data": {
+    "_configVersion": 5,
+    "tankSides": 0,
+    "tankShapeDepth": 0,
+    "tankShapeCurved": false,
+    "tankSize": 9,
+    "tankColor": "#3ca4cb",
+    "tankHP": 220,
+    "tankBodyDamage": 3.3000000000000003,
+    "tankMovementSpeed": 3,
+    "tankPushShare": 0.252964,
+    "tankShieldRegen": 3,
+    "tankShieldCapacity": 65.5,
+    "fovMultiplier": 1.05,
+    "turrets": [],
+    "maxSkillPoints": 42,
+    "maxPointsPerSkill": 12,
+    "bonusSkillPoints": 42,
+    "skillCaps": {
+      "bodyDamage": 12,
+      "maxHealth": 12,
+      "bulletSpeed": 0,
+      "bulletHealth": 0,
+      "bulletPenetration": 0,
+      "bulletDamage": 0,
+      "reload": 12,
+      "movementSpeed": 12,
+      "shieldRegen": 12,
+      "shieldCapacity": 12
+    },
+    "canEarnSkillPoints": true,
+    "primaryTurretId": null,
+    "useCustomAimDirection": true,
+    "customAimAngle": 0,
+    "cameraZoomEnabled": false,
+    "cameraZoomDistance": 225,
+    "mirrorMode": false,
+    "autoPlacement": false,
+    "autoPlacementCount": 2,
+    "snapPlacement": false,
+    "snapPlacementCount": 4,
+    "baseSpinEnabled": false,
+    "baseSpinSpeed": 50,
+    "baseSpinDirection": 1,
+    "bodyLayers": [
+      {
+        "id": "d38b8fd68536844a__t0",
+        "label": "Spike",
+        "sides": 3,
+        "sizeRatio": 0.9,
+        "color": "#484848",
+        "colorMap": 9,
+        "useInheritColor": false,
+        "spinEnabled": true,
+        "spinDirection": 1,
+        "spinSpeed": 100.85,
+        "copies": 1,
+        "initialAngle": 0.523599,
+        "starDepth": 0,
+        "starCurved": false,
+        "intangible": true,
+        "showHealerCross": false,
+        "stationary": false,
+        "turretIds": [],
+        "renderOrder": 2,
+        "maxAliveEnabled": false,
+        "maxAlive": 0,
+        "_currentAngle": 0
+      },
+      {
+        "id": "d38b8fd68536844a__t1",
+        "label": "Spike",
+        "sides": 3,
+        "sizeRatio": 0.9,
+        "color": "#484848",
+        "colorMap": 9,
+        "useInheritColor": false,
+        "spinEnabled": true,
+        "spinDirection": 1,
+        "spinSpeed": 100.85,
+        "copies": 1,
+        "initialAngle": 1.570797,
+        "starDepth": 0,
+        "starCurved": false,
+        "intangible": true,
+        "showHealerCross": false,
+        "stationary": false,
+        "turretIds": [],
+        "renderOrder": 2,
+        "maxAliveEnabled": false,
+        "maxAlive": 0,
+        "_currentAngle": 0
+      },
+      {
+        "id": "d38b8fd68536844a__t2",
+        "label": "Layer A",
+        "sides": 0,
+        "sizeRatio": 1.25,
+        "color": "#484848",
+        "colorMap": 9,
+        "useInheritColor": false,
+        "spinEnabled": true,
+        "spinDirection": 1,
+        "spinSpeed": 100.85,
+        "copies": 1,
+        "initialAngle": 3.141593,
+        "starDepth": 0,
+        "starCurved": false,
+        "intangible": true,
+        "showHealerCross": false,
+        "stationary": false,
+        "turretIds": [],
+        "renderOrder": 0,
+        "maxAliveEnabled": false,
+        "maxAlive": 0,
+        "_currentAngle": 0,
+        "outline": [
+          [
+            1,
+            0
+          ],
+          [
+            0.9988,
+            0.0491
+          ],
+          [
+            0.9952,
+            0.098
+          ],
+          [
+            0.989,
+            0.1467
+          ],
+          [
+            0.9794,
+            0.1948
+          ],
+          [
+            0.964,
+            0.2415
+          ],
+          [
+            0.9386,
+            0.2847
+          ],
+          [
+            0.9002,
+            0.3221
+          ],
+          [
+            0.8503,
+            0.3522
+          ],
+          [
+            0.7977,
+            0.3773
+          ],
+          [
+            0.7546,
+            0.4034
+          ],
+          [
+            0.7303,
+            0.4377
+          ],
+          [
+            0.7247,
+            0.4842
+          ],
+          [
+            0.7288,
+            0.5405
+          ],
+          [
+            0.7306,
+            0.5996
+          ],
+          [
+            0.7217,
+            0.6541
+          ],
+          [
+            0.7005,
+            0.7005
+          ],
+          [
+            0.67,
+            0.7392
+          ],
+          [
+            0.6342,
+            0.7727
+          ],
+          [
+            0.5957,
+            0.8032
+          ],
+          [
+            0.5556,
+            0.8315
+          ],
+          [
+            0.5141,
+            0.8577
+          ],
+          [
+            0.4714,
+            0.8819
+          ],
+          [
+            0.4276,
+            0.904
+          ],
+          [
+            0.3827,
+            0.9238
+          ],
+          [
+            0.3366,
+            0.9409
+          ],
+          [
+            0.2891,
+            0.9532
+          ],
+          [
+            0.2397,
+            0.9568
+          ],
+          [
+            0.1884,
+            0.9472
+          ],
+          [
+            0.1369,
+            0.923
+          ],
+          [
+            0.0877,
+            0.8902
+          ],
+          [
+            0.0423,
+            0.8615
+          ],
+          [
+            0,
+            0.85
+          ],
+          [
+            -0.0423,
+            0.8615
+          ],
+          [
+            -0.0877,
+            0.8902
+          ],
+          [
+            -0.1369,
+            0.923
+          ],
+          [
+            -0.1884,
+            0.9472
+          ],
+          [
+            -0.2397,
+            0.9568
+          ],
+          [
+            -0.2891,
+            0.9532
+          ],
+          [
+            -0.3366,
+            0.9409
+          ],
+          [
+            -0.3827,
+            0.9238
+          ],
+          [
+            -0.4276,
+            0.904
+          ],
+          [
+            -0.4714,
+            0.8819
+          ],
+          [
+            -0.5141,
+            0.8577
+          ],
+          [
+            -0.5556,
+            0.8315
+          ],
+          [
+            -0.5957,
+            0.8032
+          ],
+          [
+            -0.6342,
+            0.7727
+          ],
+          [
+            -0.67,
+            0.7392
+          ],
+          [
+            -0.7005,
+            0.7005
+          ],
+          [
+            -0.7217,
+            0.6541
+          ],
+          [
+            -0.7306,
+            0.5996
+          ],
+          [
+            -0.7288,
+            0.5405
+          ],
+          [
+            -0.7247,
+            0.4842
+          ],
+          [
+            -0.7303,
+            0.4377
+          ],
+          [
+            -0.7546,
+            0.4034
+          ],
+          [
+            -0.7977,
+            0.3773
+          ],
+          [
+            -0.8503,
+            0.3522
+          ],
+          [
+            -0.9002,
+            0.3221
+          ],
+          [
+            -0.9386,
+            0.2847
+          ],
+          [
+            -0.964,
+            0.2415
+          ],
+          [
+            -0.9794,
+            0.1948
+          ],
+          [
+            -0.989,
+            0.1467
+          ],
+          [
+            -0.9952,
+            0.098
+          ],
+          [
+            -0.9988,
+            0.0491
+          ],
+          [
+            -1,
+            0
+          ],
+          [
+            -0.9988,
+            -0.0491
+          ],
+          [
+            -0.9952,
+            -0.098
+          ],
+          [
+            -0.989,
+            -0.1467
+          ],
+          [
+            -0.9794,
+            -0.1948
+          ],
+          [
+            -0.964,
+            -0.2415
+          ],
+          [
+            -0.9386,
+            -0.2847
+          ],
+          [
+            -0.9002,
+            -0.3221
+          ],
+          [
+            -0.8503,
+            -0.3522
+          ],
+          [
+            -0.7977,
+            -0.3773
+          ],
+          [
+            -0.7546,
+            -0.4034
+          ],
+          [
+            -0.7303,
+            -0.4377
+          ],
+          [
+            -0.7247,
+            -0.4842
+          ],
+          [
+            -0.7288,
+            -0.5405
+          ],
+          [
+            -0.7306,
+            -0.5996
+          ],
+          [
+            -0.7217,
+            -0.6541
+          ],
+          [
+            -0.7005,
+            -0.7005
+          ],
+          [
+            -0.67,
+            -0.7392
+          ],
+          [
+            -0.6342,
+            -0.7727
+          ],
+          [
+            -0.5957,
+            -0.8032
+          ],
+          [
+            -0.5556,
+            -0.8315
+          ],
+          [
+            -0.5141,
+            -0.8577
+          ],
+          [
+            -0.4714,
+            -0.8819
+          ],
+          [
+            -0.4276,
+            -0.904
+          ],
+          [
+            -0.3827,
+            -0.9238
+          ],
+          [
+            -0.3366,
+            -0.9409
+          ],
+          [
+            -0.2891,
+            -0.9532
+          ],
+          [
+            -0.2397,
+            -0.9568
+          ],
+          [
+            -0.1884,
+            -0.9472
+          ],
+          [
+            -0.1369,
+            -0.923
+          ],
+          [
+            -0.0877,
+            -0.8902
+          ],
+          [
+            -0.0423,
+            -0.8615
+          ],
+          [
+            0,
+            -0.85
+          ],
+          [
+            0.0423,
+            -0.8615
+          ],
+          [
+            0.0877,
+            -0.8902
+          ],
+          [
+            0.1369,
+            -0.923
+          ],
+          [
+            0.1884,
+            -0.9472
+          ],
+          [
+            0.2397,
+            -0.9568
+          ],
+          [
+            0.2891,
+            -0.9532
+          ],
+          [
+            0.3366,
+            -0.9409
+          ],
+          [
+            0.3827,
+            -0.9238
+          ],
+          [
+            0.4276,
+            -0.904
+          ],
+          [
+            0.4714,
+            -0.8819
+          ],
+          [
+            0.5141,
+            -0.8577
+          ],
+          [
+            0.5556,
+            -0.8315
+          ],
+          [
+            0.5957,
+            -0.8032
+          ],
+          [
+            0.6342,
+            -0.7727
+          ],
+          [
+            0.67,
+            -0.7392
+          ],
+          [
+            0.7005,
+            -0.7005
+          ],
+          [
+            0.7217,
+            -0.6541
+          ],
+          [
+            0.7306,
+            -0.5996
+          ],
+          [
+            0.7288,
+            -0.5405
+          ],
+          [
+            0.7247,
+            -0.4842
+          ],
+          [
+            0.7303,
+            -0.4377
+          ],
+          [
+            0.7546,
+            -0.4034
+          ],
+          [
+            0.7977,
+            -0.3773
+          ],
+          [
+            0.8503,
+            -0.3522
+          ],
+          [
+            0.9002,
+            -0.3221
+          ],
+          [
+            0.9386,
+            -0.2847
+          ],
+          [
+            0.964,
+            -0.2415
+          ],
+          [
+            0.9794,
+            -0.1948
+          ],
+          [
+            0.989,
+            -0.1467
+          ],
+          [
+            0.9952,
+            -0.098
+          ],
+          [
+            0.9988,
+            -0.0491
+          ]
+        ]
+      }
+    ],
+    "tankPushability": 1,
+    "globalMaxAliveEnabled": false,
+    "globalMaxAlive": 0,
+    "isSmasher": true,
+    "statNamesType": "smasher",
+    "recorded": {
+      "card": "d38b8fd68536844a"
+    }
+  },
+  "source": "arras-migration"
+}

@@ -193,6 +193,7 @@ export interface EntityType {
   minimapAll?: boolean;
   countsAsKill?: boolean;
   inWalls?: boolean;
+  seenThroughWalls?: boolean;
   showName?: boolean;
   score?: number;
   worth?: 'score' | 'none';

@@ -573,6 +573,7 @@ export function cancelMapEditInteraction(me: MapEditorState): void {
 export function clearMapEditSelection(me: MapEditorState): void {
   me.vtxSel = -1; me.vtxSels = []; me.vtxMode = false;
   me.hasSelection = false;
+  if (SMALL_FIX.C801 !== 0) me.marks = [];
   me.selection.id = -1;
   me.selection.genKey = '';
   me.selection.areaId = '';
@@ -581,6 +582,7 @@ export function clearMapEditSelection(me: MapEditorState): void {
 export function setMapEditSelection(me: MapEditorState, sel: MapEditorSelection): void {
   if (!me.hasSelection || me.selection.id !== sel.id || me.selection.kind !== sel.kind || me.selection.areaId !== sel.areaId) { me.vtxMode = false; me.vtxSel = -1; me.vtxSels = []; }
   if (SMALL_FIX.G1173 !== 0 && me.hasSelection && (me.selection.kind !== sel.kind || me.selection.areaId !== sel.areaId)) me.marks = [];
+  if (SMALL_FIX.C801 !== 0 && me.marks.length > 0 && !me.marks.includes(sel.id)) me.marks = [];
   me.selection.areaId = sel.areaId;
   me.selection.kind = sel.kind;
   me.selection.id = sel.id;

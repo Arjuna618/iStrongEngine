@@ -96,7 +96,7 @@ function fitSides(d: PackData, G: readonly PackPiece[], own: ReadonlySet<PackPie
   for (const t of G) { const a = Math.round((ang(num(t.angle, 0)) * 180) / Math.PI / 3); const l = by.get(a); if (l) l.push(t); else by.set(a, [t]); }
   for (const l of by.values()) {
     const reach = Math.max(...l.map((t) => Math.abs(acrossOf(t)) + halfOf(t)));
-    if (reach <= h * SIDE_OVER || l.every((t) => own.has(t))) continue;
+    if (reach <= h * SIDE_OVER || l.every((t) => own.has(t)) || heldBack(l)) continue;
     const k = h / reach;
     for (const t of l) { const m = acrossOf(t) * (k - 1), a = num(t.angle, 0); t.xOffset = num(t.xOffset, 0) - Math.sin(a) * m; t.yOffset = num(t.yOffset, 0) + Math.cos(a) * m; thinner(t, k); }
   }
@@ -104,6 +104,8 @@ function fitSides(d: PackData, G: readonly PackPiece[], own: ReadonlySet<PackPie
 const tailOf = (t: PackPiece): string => String(t.id).slice(String(t.id).indexOf('__') + 2);
 const stackOf = (G: readonly PackPiece[], t: PackPiece): PackPiece[] => { const a = num(t.angle, 0), sn = Math.sin(a), cs = Math.cos(a), m = acrossOf(t);
   return G.filter((u) => Math.abs(ang(num(u.angle, 0) - a)) < 0.02 && Math.abs(-num(u.xOffset, 0) * sn + num(u.yOffset, 0) * cs - m) < 0.06); };
+const heldBack = (S: readonly PackPiece[]): boolean => SMALL_FIX.R1384D !== 0 && S.some((u) => !pieceFires(u) && num(u.aspect, 1) > 1.05 && alongOf(u) < 0
+  && S.some((v) => v !== u && Math.abs(alongOf(u) + longOf(num(u.length, 1)) - alongOf(v)) <= 0.1 && Math.abs(num(v.width, 0) - num(u.width, 0) * num(u.aspect, 1)) <= 0.15 * num(v.width, 0)));
 const OUT_SEEN = 0.08;
 function tuckFront(d: PackData, G: readonly PackPiece[], own: ReadonlySet<PackPiece>, its: ReadonlyMap<string, PackPiece>): void {
   const sides = num(d.tankSides, 0);
@@ -117,12 +119,65 @@ function tuckFront(d: PackData, G: readonly PackPiece[], own: ReadonlySet<PackPi
     if (done.has(t) || own.has(t) || !(out(t, 1) > real) || (!!b && out(b, 1) > OUT_SEEN) || Math.abs(ang(num(t.angle, 0))) > 1.2 || alongOf(t) > 0.9 || Math.abs(acrossOf(t)) + wideOf(num(t.width, 0)) / 2 <= 1.02) continue;
     const S = stacks[i].filter((u) => !done.has(u) && !own.has(u));
     for (const u of S) done.add(u);
+    if (heldBack(stacks[i])) continue;
     const near = S.filter((u) => alongOf(u) <= 0.9), x = num(t.xOffset, 0), y = num(t.yOffset, 0);
     const at = (u: PackPiece, s: number, k: number): number => rootOut(num(u.xOffset, 0) + (s - 1) * x, num(u.yOffset, 0) + (s - 1) * y, num(u.angle, 0), (wideOf(num(u.width, 0)) / 2) * k, sides);
     let s = 0, k = 1;
     for (; k > 0.6 && !(s > 0); k -= 0.05) { s = tuckIn((q) => Math.max(...near.map((u) => at(u, q, k))), TUCK_LEAST); if (s > 0) break; }
     if (!(s > 0)) continue;
     for (const u of S) { u.xOffset = num(u.xOffset, 0) + (s - 1) * x; u.yOffset = num(u.yOffset, 0) + (s - 1) * y; if (k < 1) thinner(u, k); }
+  }
+}
+const ROOT_IN = -0.02, ROOT_STEP = 0.02, ROOT_SEEN = 0.005, ROOT_THIN = 0.4, ROOT_SHIFT = 0.6;
+function backBy(x: number, y: number, a: number, hw: number, al: number, sides: number): number {
+  let back = 0, least = Infinity;
+  for (let z = 0; z <= al + 1e-9; z += ROOT_STEP) { const o = rootOut(x - z * Math.cos(a), y - z * Math.sin(a), a, hw, sides); if (o < least - 1e-9) { least = o; back = z; } if (o <= ROOT_IN) break; }
+  return back;
+}
+function backAlong(t: PackPiece, z: number): void {
+  const a = num(t.angle, 0);
+  t.xOffset = num(t.xOffset, 0) - z * Math.cos(a); t.yOffset = num(t.yOffset, 0) - z * Math.sin(a); t.length = num(t.length, 1) + (z / 20.98) * 99;
+}
+function rootsIn(d: PackData, G: readonly PackPiece[], own: ReadonlySet<PackPiece>, from: number): void {
+  const sides = num(d.tankSides, 0), half = (t: PackPiece): number => wideOf(num(t.width, 0)) / 2, P = G.map((t, i) => mirrorPartOf(d, t, i)), stacks = G.map((t) => stackOf(G, t)), tw = P.map((A) => P.findIndex((B) => isMirrorTwin(A, B)));
+  const outBy = (t: PackPiece, k = 1, s = 0): number => { const a = num(t.angle, 0), to = acrossOf(t) > 0 ? -s : s; return rootOut(num(t.xOffset, 0) - Math.sin(a) * to, num(t.yOffset, 0) + Math.cos(a) * to, a, half(t) * k, sides); };
+  const cross = (t: PackPiece, q: PackPiece): boolean => pieceFires(t) && Math.abs(ang(num(t.angle, 0) - num(q.angle, 0))) > 0.05;
+  const hangs = (t: PackPiece, i: number, air: boolean): boolean => { const x = num(t.xOffset, 0), y = num(t.yOffset, 0), a = num(t.angle, 0), e = outBy(t) > OUT_SEEN ? 0.04 : 0.01;
+    return [-1, 1].some((s) => { const cx = x - Math.sin(a) * half(t) * s, cy = y + Math.cos(a) * half(t) * s; return outOfBody(cx, cy, sides) > from && !P.some((q, j) => j !== i && (air || !cross(t, G[j])) && gapOf(q, cx, cy) <= e); }); };
+  const hung = G.map((t, i) => hangs(t, i, false)), free = G.map((t, i) => hangs(t, i, true)), ask = (l: readonly boolean[], t: PackPiece, i: number): boolean => hangs(t, i, l === free) || (tw[i] >= 0 && l[tw[i]]);
+  for (const [i, t] of G.entries()) {
+    const x = num(t.xOffset, 0), y = num(t.yOffset, 0), a = num(t.angle, 0), al = alongOf(t), was = outBy(t);
+    if (own.has(t) || Math.abs(al) > 0.95 || !(was > from)) continue;
+    if (!ask(hung, t, i)) continue;
+    const air = ask(free, t, i);
+    if (was > OUT_SEEN && al >= 0.1 && !pieceFires(t) && Math.abs(num(t.aspect, 1)) < 0.97) { t.width = num(t.width, 0) * Math.abs(num(t.aspect, 1)); t.aspect = 1; }
+    if (al > 0) backAlong(t, backBy(x, y, a, half(t), al, sides));
+    if (!air || !(outBy(t) > ROOT_SEEN)) continue;
+    let s = 0;
+    while (s < ROOT_SHIFT && outBy(t, 1, s) > 0) s += 0.01;
+    if (!pieceFires(t) || (from < OUT_SEEN && Math.abs(acrossOf(t)) - halfOf(t) < s)) {
+      let k = 1;
+      while (k > ROOT_THIN && outBy(t, k) > 0) k -= 0.01;
+      if (outBy(t, k) <= 0) { thinner(t, k); t.aspect = num(t.aspect, 1) / k; }
+      continue;
+    }
+    if (outBy(t, 1, s) > 0) continue;
+    const to = acrossOf(t) > 0 ? -s : s;
+    for (const u of stacks[i]) if (!own.has(u)) { u.xOffset = num(u.xOffset, 0) - Math.sin(a) * to; u.yOffset = num(u.yOffset, 0) + Math.cos(a) * to; }
+  }
+}
+function turretRoots(d: PackData, deep = 0): void {
+  const onRound = (t: PackPiece): void => { const c = (t.projectileType as Unit | undefined)?.customProjectileDesign; if (c && deep < 4) turretRoots(c as unknown as PackData, deep + 1); };
+  for (const t of d.turrets || []) {
+    onRound(t);
+    if (t.turretType !== 'auto') continue;
+    for (const u of t.autoSubTurrets || []) onRound(u);
+    if (t.autoCircleHidden) continue;
+    for (const u of t.autoSubTurrets || []) {
+      const x = num(u.xOffset, 0), y = num(u.yOffset, 0), a = num(u.angle, 0), al = alongOf(u), hw = wideOf(num(u.width, 0)) / 2;
+      if (u.look || u.turretType === 'auto' || !(hw > 0) || al <= 0 || al > 0.95 || !(rootOut(x, y, a, hw, 0) > ROOT_SEEN)) continue;
+      backAlong(u, backBy(x, y, a, hw, al, 0));
+    }
   }
 }
 const LEAN_MOST = (6 * Math.PI) / 180, CUT_SEEN = 0.03, CUT_MOST = 0.7, SLIDE_MOST = 0.06, SLIDE_FAR = 0.15;
@@ -177,16 +232,21 @@ function splitPairs(d: PackData, G: readonly PackPiece[], own: ReadonlySet<PackP
     }
     if (d1 === null) continue;
     const all = [...M, ...(T as PackPiece[])], turns: { r: number; g: PackPiece[] }[] = [{ r: 0, g: all }];
+    const lacks = (q: PackPiece, u: PackPiece): number => (SMALL_FIX.R1338B !== 0 && Math.abs(num(q.length, 1) - num(u.length, 1)) >= 0.05 && Math.abs(Math.abs(num(q.aspect, 1)) - Math.abs(num(u.aspect, 1))) < 0.01 ? longOf(num(u.length, 1)) - longOf(num(q.length, 1)) : 0);
+    const stands = (q: PackPiece, u: PackPiece, c: number, n: number): boolean => {
+      const by = lacks(q, u), a = num(u.angle, 0), x = num(u.xOffset, 0) + by * Math.cos(a), y = num(u.yOffset, 0) + by * Math.sin(a);
+      return (by !== 0 || Math.abs(num(q.length, 1) - num(u.length, 1)) < 0.05) && Math.hypot(num(q.xOffset, 0) - x * c + y * n, num(q.yOffset, 0) - x * n - y * c) < 0.02;
+    };
     for (const w of G) {
       const r = ang(num(w.angle, 0) - num(t.angle, 0)), c = Math.cos(r), n = Math.sin(r);
       if (Math.abs(r) < 0.3 || done.has(w) || turns.some((q) => Math.abs(ang(q.r - r)) < 0.02)) continue;
-      const g = all.map((u) => G.find((q) => !done.has(q) && Math.abs(ang(num(q.angle, 0) - num(u.angle, 0) - r)) < 0.02 && Math.abs(num(q.width, 0) - num(u.width, 0)) < 0.05 && Math.abs(num(q.length, 1) - num(u.length, 1)) < 0.05 &&
-        Math.hypot(num(q.xOffset, 0) - num(u.xOffset, 0) * c + num(u.yOffset, 0) * n, num(q.yOffset, 0) - num(u.xOffset, 0) * n - num(u.yOffset, 0) * c) < 0.02));
+      const g = all.map((u) => G.find((q) => !done.has(q) && Math.abs(ang(num(q.angle, 0) - num(u.angle, 0) - r)) < 0.02 && Math.abs(num(q.width, 0) - num(u.width, 0)) < 0.05 && stands(q, u, c, n)));
       if (g.every((q) => q !== undefined) && new Set(g).size === g.length) { turns.push({ r, g: g as PackPiece[] }); for (const q of g) done.add(q as PackPiece); }
     }
     const to = [...M.keys()].map((n) => { const p = d1.at[n]; return { x: p.x - slide * Math.cos(p.a), y: p.y - slide * Math.sin(p.a), a: p.a }; }), at = [...to, ...to.map((p) => ({ x: p.x, y: -p.y, a: -p.a }))];
-    for (const { r, g } of turns) g.forEach((u, n) => {
-      const p = at[n], c = Math.cos(r), z = Math.sin(r);
+    const short = turns.map(({ g }) => g.map((q, n) => lacks(q, all[n])));
+    for (const [i, { r, g }] of turns.entries()) g.forEach((u, n) => {
+      const by = short[i][n], p = { x: at[n].x + by * Math.cos(at[n].a), y: at[n].y + by * Math.sin(at[n].a), a: at[n].a }, c = Math.cos(r), z = Math.sin(r);
       u.xOffset = p.x * c - p.y * z; u.yOffset = p.x * z + p.y * c; u.angle = p.a + r;
       if (d1.k < 1) thinner(u, d1.k);
     });
@@ -280,7 +340,9 @@ export function realmFitLook(key: string, d: PackData, base: PackData | null): L
   const own = new Set<PackPiece>(G.filter((t) => { const b = its.get(tailOf(t)); return !!b && near(b.xOffset, t.xOffset, 0) && near(b.yOffset, t.yOffset, 0) && near(b.angle, t.angle, 0) && near(b.width, t.width, 0) && near(b.length, t.length, 1) && near(b.aspect, t.aspect, 1); }));
   fitSides(d, G, own);
   tuckFront(d, G, own, its);
+  if (SMALL_FIX.R1341 !== 0) rootsIn(d, G, own, OUT_SEEN);
   splitPairs(d, G, own);
+  if (SMALL_FIX.R1341 !== 0) { rootsIn(d, G, new Set(), ROOT_SEEN); turretRoots(d); }
   if (key.split('~')[1] === HYPER) broadBarrel(d, G);
   return laid;
 }

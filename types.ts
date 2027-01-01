@@ -479,6 +479,8 @@ export interface Turret {
   shootResist?: number;
   launchReversed?: boolean;
   releaseDepth?: number;
+  partPool?: string;
+  partPoolMax?: number;
   shootDensity?: number;
   angle: number;
   animProgress: number;
@@ -506,6 +508,7 @@ export interface Turret {
   autoFireDelay: number;
   manualControl: boolean;
   fireWithTank?: boolean;
+  dronesReady?: boolean;
   pushOnly?: boolean;
   autoCircleSize: number;
   autoCircleBaseSides: number;
@@ -554,6 +557,14 @@ export interface Turret {
   _autoProjNextScan?: number;
   autoTargetId: string | null;
   autoShapeLockId: string | null;
+  _atTaken?: number;
+  _atLost?: number;
+  _atGone?: number;
+  _atRank?: number;
+  _atMx?: number;
+  _atMy?: number;
+  _atMvx?: number;
+  _atMvy?: number;
   _healContId?: string;
   _lastAutoRestAngle?: number;
   _lateBase?: number;
@@ -1819,6 +1830,7 @@ export interface FloatingPolygon {
   _wtOwPy: number;
   _wtOwPk: number;
   _mmAll: boolean;
+  _walled: boolean;
   _cantDie: boolean;
   _wornSlot: number;
   _mevDeath: number;
@@ -2318,6 +2330,7 @@ export interface BaseZoneRect {
 
 export interface MapState {
   walls: WallEntity[];
+  mapLine?: number;
   shrinkHX?: number;
   shrinkHY?: number;
   extraWalls?: number[];
@@ -3431,6 +3444,7 @@ export interface EnemyTank {
   isSpawning: boolean;
   spawnStartTime: number;
   _becameAt: number;
+  _rldWas: number;
   isDying: boolean;
   deathStartTime: number;
 
@@ -4048,6 +4062,8 @@ export interface GameState {
   snapPlacement: boolean;
   snapPlacementCount: number;
   snapTarget: SnapTarget;
+  placeSideOffset: number;
+  autoSubTurretPlaceSideOffset: number;
   presetPreviewTurrets: Turret[];
   presetPreviewXform: { x: number; y: number; turn: number; size: number };
 
@@ -4091,7 +4107,7 @@ export interface GameState {
   savedEditingTurretBeforePick: Omit<Turret, 'id' | 'angle' | 'animProgress'> | null;
   savedAutoSubEditingBeforePick: Omit<Turret, 'id' | 'angle' | 'animProgress'> | null;
 
-  editorStateByContext: Record<string, { editingTurret: Omit<Turret, 'id' | 'angle' | 'animProgress'> }>;
+  editorStateByContext: Record<string, { editingTurret: Omit<Turret, 'id' | 'angle' | 'animProgress'>; side?: number }>;
 }
 
 export const DEFAULT_TURRET_CONFIG: Omit<Turret, 'id' | 'angle' | 'animProgress'> = {
@@ -4406,6 +4422,8 @@ export const INITIAL_GAME_STATE: GameState = {
   snapPlacement: false,
   snapPlacementCount: 0,
   snapTarget: 'faces',
+  placeSideOffset: 0,
+  autoSubTurretPlaceSideOffset: 0,
   presetPreviewTurrets: [],
   presetPreviewXform: { x: 0, y: 0, turn: 0, size: 1 },
 
@@ -5093,6 +5111,8 @@ const AI_CONSTANTS_DEF = {
   BT_SQUAD: 1,
   BT_CLEARPOINT: 1,
   HF_TEAMDRONES: 0.2,
+  HF_BOSSAREA: 1,
+  HF_SQUADBACK: 1,
 };
 const AI_CONST_OFF: boolean = (typeof location !== 'undefined' && /[?&]oldaiconst(?:[=&]|$)/.test(location.search))
   || (typeof process !== 'undefined' && !!process.env && process.env.ISTRONG_OLD_AICONST === '1');
@@ -5721,6 +5741,8 @@ function AiConstantsShell(this: typeof AI_CONSTANTS_DEF, s: typeof AI_CONSTANTS_
   this.BT_SQUAD = s.BT_SQUAD;
   this.BT_CLEARPOINT = s.BT_CLEARPOINT;
   this.HF_TEAMDRONES = s.HF_TEAMDRONES;
+  this.HF_BOSSAREA = s.HF_BOSSAREA;
+  this.HF_SQUADBACK = s.HF_SQUADBACK;
 }
 export const AI_CONSTANTS: typeof AI_CONSTANTS_DEF = AI_CONST_OFF ? AI_CONSTANTS_DEF
   : new (AiConstantsShell as unknown as { new (s: typeof AI_CONSTANTS_DEF): typeof AI_CONSTANTS_DEF })(AI_CONSTANTS_DEF);

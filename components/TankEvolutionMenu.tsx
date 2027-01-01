@@ -20,7 +20,7 @@ import {
   hudColors, hudTileBands, hudUpLayout, hudUpFitCols, hudUpTileX, hudUpTileY, hudUpSpinAngle, hudSlideStep,
   HUD_UP_TILE, HUD_UP_SPIN, HUD_UP_BAND_SPLIT, HUD_UP_BAND_ALPHA, HUD_RING, HUD_UP_ICON, HUD_ICON_OUTLINE,
   HUD_UP_NAME_FONT, HUD_UP_KEY_FONT, HUD_UP_NAME_DX, HUD_UP_KEY_RIGHT, HUD_UP_TEXT_BOTTOM, HUD_UP_KEYS,
-  HUD_DU_TEXT, HUD_DU_W, HUD_DU_H, HUD_DU_FONT, HUD_STROKE_F, HUD_FONT_FAMILY, hudUpNameFit, hudUpNameRests,
+  HUD_UP_ORIGIN, HUD_DU_TEXT, HUD_DU_W, HUD_DU_H, HUD_DU_FONT, HUD_STROKE_F, HUD_FONT_FAMILY, hudUpNameFit, hudUpNameRests,
 } from '../utils/hudArras';
 import { FADE_EM, newTextSlide, slideHover, slideLeave, slideStep, slideFadeLeft, slideFadeRight } from '../utils/textGlide';
 import type { TextSlide } from '../utils/textGlide';
@@ -32,8 +32,9 @@ import { keepStyle } from '../utils/keptStyle';
 import { mobileActive, mobHud, mobTilesChanged } from '../utils/mobileMode';
 import { mobTileColY, MOB_FIT_W } from '../utils/mobileArras';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import { onPicturesLost } from '../utils/pictureLoss';
 import type { HudUpLayout, HudColors } from '../utils/hudArras';
-import { hc, HcKept, hcTextOn, hcMeasure, hudCanvasRegister, hudCanvasDuPressed, useHudCanvasOn, useHudNone } from './hudCanvas';
+import { hc, hudCards, HcKept, hcTextOn, hcMeasure, hudCanvasRegister, hudCanvasDuPressed, useHudCanvasOn, useHudNone } from './hudCanvas';
 const HUD_DU_CSS = `
 .hud-du .hud-du-bands { background: linear-gradient(to bottom, var(--du-t) 60%, var(--du-b) 60%); }
 .hud-du:hover .hud-du-bands { background: linear-gradient(to bottom, var(--du-th) 60%, var(--du-bh) 60%); }
@@ -327,6 +328,7 @@ function _upRestsOf(names: readonly string[], keys: readonly (string | undefined
 }
 let _upScr: HTMLCanvasElement | null = null, _upScrC: CanvasRenderingContext2D | null = null;
 let _upFade: CanvasGradient | null = null;
+onPicturesLost(() => { _upScr = null; _upScrC = null; _upFade = null; });
 
 function _upScratch(w: number, h: number): CanvasRenderingContext2D | null {
   if (_upScrC === null) {
@@ -483,6 +485,7 @@ function _upDraw(ctx: CanvasRenderingContext2D, px: number, py: number): boolean
   const dpr = hc.dpr, k = m.u * dpr;
   const x0 = Math.round(-(1 - a.p) * a.hidePx * dpr);
   _upX = x0; _upK = k; _upLive = !a.dismissing;
+  hudCards.foot = (lay.height - HUD_UP_ORIGIN) * k * a.p; hudCards.right = lay.width * k * a.p;
   const m0 = Math.ceil(HUD_RING / 2 * k) + 1;
   const T = HUD_UP_TILE * k;
   if (!_upA.live || !_upB.live || m.sig !== _upKSig || k !== _upKK || m.dark !== _upKDark) {

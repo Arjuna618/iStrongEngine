@@ -421,7 +421,7 @@ function SourceBody({ project, touch, narrow }: { project: SourceProject; touch:
   );
   const shownFile = page.kind === 'file' ? project.byPath.get(page.path) : undefined;
   let pageEl = (
-    <div key="overview" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+    <div key="overview" className="k-long flex-1 min-h-0 overflow-y-auto custom-scrollbar">
       <OverviewPage project={project} onOpen={path => openFile(path, '', null, true)} />
     </div>
   );
@@ -695,11 +695,11 @@ const FilePage: React.FC<{ project: SourceProject; file: SourceFile; find: strin
       </div>
       {isText && (
         <Reveal when={findOpen}>
-          <div ref={findBox} className="k-sc-findbar"
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); next(e.shiftKey ? -1 : 1); } }}>
+          <div ref={findBox} className="k-sc-findbar">
             <div className="k-search-host relative k-sc-findfield">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--k-search-icon)] pointer-events-none" />
               <input type="text" value={find} maxLength={TEXT_LIMITS.SEARCH} onChange={e => setFind(e.target.value)} placeholder="Find in this file" spellCheck={false} autoFocus
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); next(e.shiftKey ? -1 : 1); } }}
                 className="k-text-in k-search-bar w-full h-8 pl-8 pr-3 rounded-lg text-[12.5px] bg-[var(--k-search-bg)] border border-[var(--alpha-card-border)] text-[var(--text-primary)] placeholder:text-[var(--k-placeholder)] outline-none" />
             </div>
             <span className="k-sc-findcount">

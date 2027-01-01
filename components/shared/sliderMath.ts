@@ -9,6 +9,14 @@ export function sliderFillStyle(val: number, min: number, max: number, center?: 
 
 export type SliderStep = number | 'any';
 
+export function keyKept(raw: number, now: number, unit: number, lo: number, hi: number, step: number): number {
+  const from = Math.log(Math.max(1e-9, lo)), steps = Math.round((raw - from) / step) - Math.round((Math.log(Math.max(1e-9, now)) - from) / step);
+  if (steps === 0) return now;
+  const v = Math.exp(raw), dir = steps > 0 ? 1 : -1;
+  if ((Math.round(v / unit) - Math.round(now / unit)) * dir > 0) return v;
+  return Math.min(hi, Math.max(lo, (Math.round(now / unit) + dir) * unit));
+}
+
 const DOMAIN_PAD = 0.15;
 
 export function sliderDomain(min: number, max: number, val: number, step: SliderStep): { lo: number; hi: number } {

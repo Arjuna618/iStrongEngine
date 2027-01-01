@@ -2,6 +2,7 @@ import { lbU32, lbWhole, lbAbbrev, lbScoreOf } from './hudEase';
 import { hudColors, hudHpBarAlpha, HUD_FONT_FAMILY } from './hudArras';
 import { drawnOpacity } from './seenRule';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import { signLift, signs3D } from './view3d';
 const tagWhole = SMALL_FIX.R994 !== 0 ? lbWhole : lbU32;
 
 export const TAG_NAME_FONT = 0.55;
@@ -548,7 +549,9 @@ export function runNameTags(
   if (!v.showNames && !v.showScores) return 0;
   const zoom = v.zoom;
   const halfView = tagHalfView(v.W, v.H, zoom);
+  const at = signs3D();
   const halfW = v.W * 0.5, halfH = v.H * 0.5;
+  const thin = at !== null ? v.W / 850 : 0;
   const room = Math.floor(out.length / TAG_QUAD_FLOATS);
   let quads = 0;
   for (let i = 0; i < n; i++) {
@@ -567,15 +570,17 @@ export function runNameTags(
 
     const size = t.size * 0.5;
     if (!(size > 0)) continue;
-    const E = tagEdge(px - v.camX, size, halfView);
+    if (at !== null) at.at(px, py, size * 0.6);
+    const E = at !== null ? (at.s > 0 ? at.s * at.veil(px, py, at.x, at.y - signLift(at.k, size) - (doName ? (doScore ? 1.9 : 1.6) : 1.45) * size, size * 1.5) : 0) : tagEdge(px - v.camX, size, halfView);
     if (E <= 0) continue;
     const c = t.isDying ? tagDeathFade(v.now - t.deathStartTime, v.deathMs) : 1;
     const g = tagFade(E, c, v.allNames === true ? 1 : drawnOpacity(t, v.now));
     if (!(g > 0)) continue;
 
     const R = size * zoom;
-    const sx = (px - v.camX) * zoom + halfW;
-    const sy = (py - v.camY) * zoom + halfH;
+    let sx = (px - v.camX) * zoom + halfW;
+    let sy = (py - v.camY) * zoom + halfH;
+    if (at !== null) { sx = (at.x - v.camX) * zoom + halfW; sy = (at.y - v.camY) * zoom + halfH - signLift(at.k, R); }
     let cache = _caches.get(t);
     if (cache === undefined) {
       cache = { name: newLine(), score: newLine(), scoreKey: -1, scoreText: '', life: t.id, pal: null };
@@ -609,7 +614,8 @@ export function runNameTags(
       const font = fontW * zoom;
       const lw = tagStrokeWorld(fontW) * zoom;
       const f10 = Math.ceil(10 * font), l10 = Math.ceil(10 * lw);
-      if (f10 < 1) continue;
+      if (f10 < 1 || font <= thin) continue;
+      const g1 = at !== null && font < thin * 1.7 ? g * (font - thin) / (thin * 0.7) : g;
       let r = Math.round(lw / font * 64);
       if (r < 1) r = 1; else if (r > 1024) r = 1024;
       const e = lineEntry(line, k === 1, text, f10, l10, r, v, atlas, sink);
@@ -631,10 +637,10 @@ export function runNameTags(
         cx = tagBoxLeft(sx, wS, L) + tagTextX(wS, L) - s * tagTextX(e.w, e.lw) + qw / 2;
         cy = tagBoxTop(top, L) + tagTextY(f10 / 10, L) - s * tagTextY(e.font, e.lw) + qh / 2;
       }
-      if (k === 0 && t.palMark === true) quads = palQuad(cache, sx - e.w * (f10 / e.f10) * 0.5, top, f10, l10, r, g, v, atlas, sink, out, quads, room);
+      if (k === 0 && t.palMark === true) quads = palQuad(cache, sx - e.w * (f10 / e.f10) * 0.5, top, f10, l10, r, g1, v, atlas, sink, out, quads, room);
       if (cx + qw * 0.5 <= 0 || cx - qw * 0.5 >= v.W || cy + qh * 0.5 <= 0 || cy - qh * 0.5 >= v.H) continue;
       const o = quads * TAG_QUAD_FLOATS;
-      out[o] = cx; out[o + 1] = cy; out[o + 2] = qw; out[o + 3] = qh; out[o + 4] = g;
+      out[o] = cx; out[o + 1] = cy; out[o + 2] = qw; out[o + 3] = qh; out[o + 4] = g1;
       out[o + 5] = e.u0; out[o + 6] = e.v0; out[o + 7] = e.uw; out[o + 8] = e.vh;
       quads++;
     }

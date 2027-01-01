@@ -1,5 +1,5 @@
 import type {
-  CustomProjectileDesign, EnemyConfig, FoodShapeDesign, GameState, LibraryItem, MapConfig, MultiAreaMapConfig, OtherDesign,
+  CustomProjectileDesign, EnemyConfig, FoodShapeDesign, GameState, LibraryItem, MapConfig, MapPaint, MultiAreaMapConfig, OtherDesign,
   TurretPreset, TankConfig, ShapeSpawnConfig,
 } from '../../types';
 
@@ -47,7 +47,8 @@ export interface LibraryData {
 
 export interface EditorData {
   camera: { x: number; y: number; zoom: number } | null;
-  mapEditor: { wallCells: number; rockSize: number; rockRotation: number; rockKind: string; zoneTeam: number; portalStatic: boolean };
+  mapEditor: { wallCells: number; rockSize: number; rockRotation: number; rockKind: string; zoneTeam: number; portalStatic: boolean;
+    wallPaint?: MapPaint | null; rockPaint?: MapPaint | null };
 }
 
 export interface EngineSnapshot {

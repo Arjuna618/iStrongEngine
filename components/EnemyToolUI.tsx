@@ -227,11 +227,12 @@ export const EnemyToolUI: React.FC<Props> = ({ logic, className }) => {
   };
 
   const handleSaveConfig = (config: EnemyConfig) => {
-    const was = SMALL_FIX.U959 !== 0 ? logic.state.enemyConfigs.find(c => c.id === config.id) : undefined;
+    const own = (c: EnemyConfig | undefined) => (c && SMALL_FIX.C846 !== 0 ? { ...c } : c);
+    const was = own(SMALL_FIX.U959 !== 0 ? logic.state.enemyConfigs.find(c => c.id === config.id) : undefined);
     if (editingConfig) {
       logic.updateEnemyConfig(config.id, config);
-      const now = logic.state.enemyConfigs.find(c => c.id === config.id);
-      if (was && now) pushUndoAction(logic, () => logic.updateEnemyConfig(was.id, was), 'enemy', () => logic.updateEnemyConfig(now.id, now));
+      const now = own(logic.state.enemyConfigs.find(c => c.id === config.id));
+      if (was && now) pushUndoAction(logic, () => logic.updateEnemyConfig(was.id, was, true), 'enemy', () => logic.updateEnemyConfig(now.id, now, true));
     } else {
       logic.addEnemyConfig(selectedLibraryItem ? { ...config, sourceTankWord: pickWordOf(logic.state.tankLibrary, selectedLibraryItem, false) } : config);
       fireTip('enemySaved');

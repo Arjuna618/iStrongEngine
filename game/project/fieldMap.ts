@@ -25,6 +25,7 @@ export const PROJECT_FIELDS: Record<keyof GameState, Home> = {
   mirrorMode: 'canvas', autoPlacement: 'canvas', autoPlacementCount: 'canvas', snapPlacement: 'canvas', snapPlacementCount: 'canvas',
   autoSubTurretMirrorMode: 'canvas', autoSubTurretSnapPlacement: 'canvas', autoSubTurretSnapPlacementCount: 'canvas',
   snapTarget: 'canvas', autoSubTurretSnapTarget: 'canvas',
+  placeSideOffset: 'canvas', autoSubTurretPlaceSideOffset: 'canvas',
   autoSubTurretAutoPlacement: 'canvas', autoSubTurretAutoPlacementCount: 'canvas',
 
   mapSize: 'world', mapConfig: 'world', multiAreaConfig: 'world', shapeSpawnConfig: 'world', spawnRate: 'world',

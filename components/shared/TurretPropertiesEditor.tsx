@@ -5,6 +5,7 @@ import { NumberField, ToggleRow, Dim, SliderRow } from '../kit/kit';
 import { Reveal } from '../kit/Collapse';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { KNOCKBACK_HARD_MIN, CANVAS_EXTENT } from '@/game/ValueClamp';
+import { sideOffsetOf, sideOffsetPatch } from '../../utils/sideOffset';
 import { PlaceRow, SizeRow, AngleRow, OpacityRow, degreesOf, aroundPatch, facingPatch } from './transformRows';
 import { ColorMapControl, ColorMapSwitch } from './ColorMapField';
 import { type ColorMapValue, cmfTurretValue, cmfTurretSwitchValue, cmfTurretPatch, CMF_TURRET_DEFAULT_LABEL } from './colorMapRules';
@@ -27,6 +28,7 @@ interface Props {
   showAboveBase?: boolean;
   sideSlide?: { v: number; onChange: (v: number) => void } | null;
   facingSnaps?: readonly number[] | null;
+  placeSide?: { v: number; onChange: (v: number) => void } | null;
 }
 
 export function turretPropsPartShows(part: TurretPropsPart, t: Pick<Turret, 'turretType' | 'look'>, opts: { fragmentMode?: boolean; hideAmmoStats?: boolean; showAboveBase?: boolean } = {}): boolean {
@@ -56,6 +58,7 @@ export const TurretPropertiesEditor: React.FC<Props> = ({
   showAboveBase,
   sideSlide,
   facingSnaps = null,
+  placeSide = null,
 }) => {
   const updateT = (updates: Partial<Turret>) => onUpdate(updates);
   const uid = React.useId();
@@ -102,11 +105,17 @@ export const TurretPropertiesEditor: React.FC<Props> = ({
         const off = dist > 1e-9;
         const facing = selectedTurretAngle ?? (picked ? turretAngle : null);
         const along = picked && off ? Math.atan2(y, x) : (selectedTurretAngle ?? null);
+        const points = picked ? (t.turretType === 'auto' && facing != null ? facing : turretAngle as number) : null;
         return (<>
           <PlaceRow label="X Offset" value={x} onChange={(v) => updateT({ xOffset: v })} bound={CANVAS_EXTENT} disabled={disabled}
             help={picked ? 'Moves the turret forward or back, in body radii. 0 is the middle.' : 'Shifts the turret forward or back from where you click, in body radii.'} />
           <PlaceRow label="Y Offset" value={y} onChange={(v) => updateT({ yOffset: v })} bound={CANVAS_EXTENT} disabled={disabled}
             help={picked ? 'Moves the turret to the side, in body radii. 0 is the middle.' : 'Shifts the turret to the side from where you click, in body radii.'} />
+          {SMALL_FIX.R1358 !== 0 && placeSide && <PlaceRow label="Side Offset" bound={CANVAS_EXTENT} disabled={disabled}
+            value={points != null ? sideOffsetOf(x, y, points) : placeSide.v}
+            onChange={(v) => { if (points != null) updateT(sideOffsetPatch(x, y, points, v)); else placeSide.onChange(v); }}
+            help={picked ? 'Moves the turret to its own left (below 0) or right (above 0), whichever way it points, in body radii.'
+              : 'Places the turret to its own left (below 0) or right (above 0), whichever way it points, in body radii. With Compass every copy moves to its own side.'} />}
           <SizeRow label="Distance From Center" value={dist} min={0} base={2} bound={CANVAS_EXTENT} disabled={disabled || along == null}
             onChange={(v) => { if (along != null) updateT({ xOffset: v * Math.cos(along), yOffset: v * Math.sin(along) }); }}
             help="How far the turret sits from the middle, in body radii. It moves straight out or in." />

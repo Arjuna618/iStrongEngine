@@ -546,7 +546,7 @@ every friend means more gifts from the gods
 more guns, and more gifts
 == allydie
 an ally who falls does not come back in this visit
-a friend from the chat comes back, other allies do not
+a friend from the chat comes back to you, but only at home
 nobody takes the place of a fallen ally, watch over them
 == wherefriends
 friends come through the portal after you

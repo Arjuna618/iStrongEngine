@@ -297,7 +297,7 @@ export const PLAY_CATEGORIES: readonly PlayCategoryInfo[] = [
   {
     id: 'growth', arras: true,
     title: 'Growth',
-    description: 'Normal modes up to level 1000, and your tank grows',
+    description: SMALL_FIX.R994 !== 0 ? 'Normal modes where your tank grows as it levels up' : 'Normal modes up to level 1000, and your tank grows',
     image: catGrowth,
   },
   ...(ALL_MODES.ON !== 0 ? [{

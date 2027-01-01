@@ -19,6 +19,7 @@ import { gameGridLine } from '../shared/GameFloor';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { useBlurOnUnmount } from '../kit/motion';
 import { useClassicUi } from '../shared/useClassicUi';
+import { uiThemeId } from '../../utils/uiTheme';
 
 export interface GridSection { id: string; title?: string; entries: readonly LibEntry[]; }
 
@@ -39,6 +40,7 @@ export interface LibraryGridHandle {
   toEdge(end: boolean): void;
   neighbour(key: string, dx: number, dy: number): string | null;
   firstKey(): string | null;
+  dropBack(): void;
 }
 
 interface Props {
@@ -81,7 +83,16 @@ export interface HubHost {
   onRenameDone(e: LibEntry, name: string | null): void;
   onRename(e: LibEntry): void;
   need(e: LibEntry): void;
+  drag?: HubDrag | null;
 }
+export interface HubDrag { start(e: LibEntry): boolean; to(e: LibEntry, i: number): void; end(keep: boolean): void; }
+interface CardDrag {
+  key: string; e: LibEntry; sid: string;
+  px: number; py: number; gx: number; gy: number;
+  x: number; y: number; sx: number; sy: number; freed: number;
+  edge: boolean;
+}
+const TAKE_PX = 6, TOUCH_HOLD_MS = 350, TOUCH_STILL = 9, DROP_MS = 170, EDGE = 48, EDGE_SPEED = 0.9;
 const FAST_PX_S = 2600;
 const SETTLE_MS = 90;
 const EASE_MS = 70;
@@ -434,7 +445,7 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
     const vp = vpRef.current;
     if (!vp) return;
     const measure = () => {
-      const w = vp.clientWidth, h = vp.clientHeight;
+      const w = vp.clientWidth - (parseFloat(getComputedStyle(vp).paddingRight) || 0), h = vp.clientHeight;
       setVw(prev => (Math.abs(prev - w) > 0.5 ? w : prev));
       setVh(prev => (Math.abs(prev - h) > 0.5 ? h : prev));
       st.vh = h;
@@ -466,9 +477,10 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
       const L = layoutRef.current;
       const show = L.contentH > st.vh + 1;
       t.style.opacity = show ? '' : '0';
+      tr.style.visibility = show ? '' : 'hidden';
       if (show) {
         const trackH = tr.clientHeight;
-        const th = Math.max(36, trackH * st.vh / L.contentH);
+        const th = Math.max(uiThemeId() === 'classic' ? 48 : 36, trackH * st.vh / L.contentH);
         const ty = st.maxY > 0 ? (st.y / st.maxY) * (trackH - th) : 0;
         t.style.height = th + 'px';
         t.style.transform = `translate3d(0, ${ty}px, 0)`;
@@ -502,6 +514,83 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
     }
     setMotionV(v => v + 1);
   }, []);
+
+  const dragRef = useRef<CardDrag | null>(null);
+  const dragOff = useRef<(() => void) | null>(null);
+  useEffect(() => () => dragOff.current?.(), []);
+  const placeDrag = useCallback((now: number): boolean => {
+    const d = dragRef.current;
+    if (!d) return false;
+    const el = cardEls.current.get(d.key);
+    const rx = el ? parseFloat(el.style.left) || 0 : d.x, ry = el ? parseFloat(el.style.top) || 0 : d.y;
+    let home = false;
+    if (d.freed === 0) { d.x = d.px - d.gx; d.y = d.py - d.gy + st.y; }
+    else {
+      const t = st.reduce || !el ? 1 : Math.max(0, Math.min(1, (now - d.freed) / DROP_MS)), left = (1 - t) ** 3;
+      d.x = rx + (d.sx - rx) * left; d.y = ry + (d.sy - ry) * left; home = t >= 1;
+    }
+    if (el) {
+      el.style.transform = home ? '' : `translate(${Math.round((d.x - rx) * 100) / 100}px, ${Math.round((d.y - ry) * 100) / 100}px)`;
+      el.style.zIndex = home ? '' : '5'; el.style.opacity = ''; el.style.cursor = d.freed === 0 ? 'grabbing' : '';
+    }
+    const m = motionRef.current?.cards.find(c => c.key === d.key);
+    if (m && el) { m.cx = m.rx; m.cy = m.ry; }
+    if (home) dragRef.current = null;
+    return d.freed !== 0 && !home;
+  }, [st]);
+  const aimDrag = useCallback(() => {
+    const d = dragRef.current, L = layoutRef.current, secs = sectionsRef.current;
+    const si = d ? secs.findIndex(s => s.id === d.sid) : -1;
+    if (!d || si < 0) return;
+    const y = d.py + st.y;
+    let row: Row | null = null;
+    for (const r of L.rows) if (r.section === si && r.kind === 'cards' && (row === null || y > r.top - GAP / 2)) row = r;
+    if (!row) return;
+    const col = Math.max(0, Math.min(L.cols - 1, Math.floor((d.px - PAD + GAP / 2) / (L.cardW + GAP))));
+    const n = secs[si].entries, i = Math.min(row.start + col, n.length - 1);
+    if (n[i] && n[i].key !== d.e.key) hubHostRef.current?.drag?.to(d.e, i);
+  }, [st]);
+  const freeCard = useCallback((keep: boolean) => {
+    const d = dragRef.current;
+    if (!d || d.freed !== 0) return;
+    dragOff.current?.();
+    placeDrag(0);
+    if (keep) aimDrag();
+    d.sx = d.x; d.sy = d.y; d.freed = performance.now();
+    hubHostRef.current?.drag?.end(keep);
+    host.loop.request();
+  }, [aimDrag, placeDrag, host]);
+  const cardUnder = (t: EventTarget | null): { key: string; e: LibEntry; sid: string } | null => {
+    if (!hubHostRef.current?.drag || !(t instanceof Element) || t.closest('button,input')) return null;
+    const el = t.closest('[role="gridcell"]');
+    if (el) for (const [key, n] of cardEls.current) {
+      if (n !== el) continue;
+      for (const s of sectionsRef.current) for (const e of s.entries) if (e.key + '@' + s.id === key) return { key, e, sid: s.id };
+    }
+    return null;
+  };
+  const takeCard = (hit: { key: string; e: LibEntry; sid: string }, id: number, x0: number, y0: number, x: number, y: number): boolean => {
+    const vp = vpRef.current, el = cardEls.current.get(hit.key);
+    if (!vp || !el || dragRef.current?.freed === 0 || !hubHostRef.current?.drag?.start(hit.e)) return false;
+    const r = vp.getBoundingClientRect(), k = r.height / Math.max(1, vp.clientHeight);
+    const was = dragRef.current?.key === hit.key ? dragRef.current : null, m = motionRef.current?.cards.find(c => c.key === hit.key);
+    const cx = was ? was.x : m ? m.cx : parseFloat(el.style.left) || 0, cy = was ? was.y : m ? m.cy : parseFloat(el.style.top) || 0;
+    if (dragRef.current && !was) { dragRef.current.freed = 1; placeDrag(performance.now()); }
+    const d: CardDrag = { ...hit, px: (x - r.left) / k, py: (y - r.top) / k, gx: (x0 - r.left) / k - cx, gy: (y0 - r.top) / k + st.y - cy, x: cx, y: cy, sx: 0, sy: 0, freed: 0, edge: false };
+    dragRef.current = d;
+    st.target = st.y;
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) { freeCard(true); return; }
+      d.px = (e.clientX - r.left) / k; d.py = (e.clientY - r.top) / k;
+      host.loop.request();
+    };
+    const up = (e: PointerEvent) => { if (e.pointerId === id) freeCard(e.type === 'pointerup'); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    dragOff.current = () => { dragOff.current = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+    host.loop.request();
+    return true;
+  };
 
   useLayoutEffect(() => {
     const prev = prevL.current;
@@ -557,6 +646,13 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
         if (!moving) endMotion();
       }
       const prev = st.y;
+      const d = dragRef.current;
+      if (d && d.freed === 0) {
+        const over = d.py < EDGE ? d.py - EDGE : d.py > st.vh - EDGE ? d.py - st.vh + EDGE : 0;
+        const y = Math.max(0, Math.min(st.maxY, st.y + Math.max(-1, Math.min(1, over / EDGE)) * EDGE_SPEED * Math.min(dt, 50)));
+        d.edge = over !== 0 && (over < 0 ? st.y > 0 : st.y < st.maxY);
+        if (d.edge && !moving) st.y = st.target = y;
+      }
       if (!st.dragging && !moving) {
         if (st.reduce) st.y = st.target;
         else if (st.auto) {
@@ -581,10 +677,14 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
         if (st.slowMs >= SETTLE_MS) { st.fast = false; setSettle(n => n + 1); }
         more = true;
       }
+      if (d) {
+        if (d.freed === 0 && !d.edge) aimDrag();
+        if (placeDrag(ts) || d.edge) more = true;
+      }
       return more;
     });
     return off;
-  }, [host, st, applyScroll, rangeFor, stepMotion, endMotion]);
+  }, [host, st, applyScroll, rangeFor, stepMotion, endMotion, aimDrag, placeDrag]);
 
   useEffect(() => {
     const provider: GridPassProvider = {
@@ -598,6 +698,24 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
         const occ = host.occluderLeft ? host.occluderLeft() : null;
         if (occ !== null) pass.w = Math.max(0, Math.min(pass.w, (occ - st.offX) * dev));
         const top = st.y, bottom = st.y + st.vh;
+        const held = dragRef.current;
+        const under = (x: number, y: number): number => {
+          if (!held) return 1;
+          const w = L.cardW - Math.abs(x - held.x), h = Math.min(y + L.cardH, held.y + L.cardH) - Math.max(y + L.heroTop, held.y);
+          return w <= 0 || h <= 0 ? 1 : Math.max(0, Math.min(1, 1.5 - 4 * w * h / (L.cardW * L.heroH)));
+        };
+        const inHand = (): void => {
+          const e = held?.e;
+          if (!held || !e || (e.hub && (!e.hub.preview || (!e.item && !e.shape))) || !hasPicture(e, dk)) return;
+          const pic = pictureOf(e, dk);
+          if (pic.parts.length === 0 || held.y >= bottom || held.y + L.cardH <= top) return;
+          let slot = pass.slots[n];
+          if (!slot) { slot = { pic, x: 0, y: 0, fade: 0 }; pass.slots[n] = slot; }
+          slot.pic = pic; slot.fade = 0; slot.alpha = undefined;
+          slot.x = (st.offX + held.x + L.cardW / 2) * dev;
+          slot.y = (st.offY + held.y - st.y + L.heroTop + L.heroH / 2) * dev;
+          n++;
+        };
         const m = motionRef.current;
         if (m) {
           for (const it of m.cards) {
@@ -610,15 +728,18 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
             const pic = pictureOf(e, dk);
             if (!readyKeys.current.has(it.key)) { readyKeys.current.add(it.key); el.dataset.ready = '1'; }
             if (pic.parts.length === 0 || it.cy >= bottom || it.cy + L.cardH <= top) continue;
+            const a = it.alpha * under(it.cx, it.cy);
+            if (it.key === held?.key || a <= 0.001) continue;
             let slot = pass.slots[n];
             if (!slot) { slot = { pic, x: 0, y: 0, fade: 0 }; pass.slots[n] = slot; }
             slot.pic = pic;
             slot.x = (st.offX + it.cx + L.cardW / 2) * dev;
             slot.y = (st.offY + it.cy - st.y + L.heroTop + L.heroH / 2) * dev;
             slot.fade = lockRef.current && lockRef.current(e) ? 0.6 : 0;
-            slot.alpha = it.alpha < 0.999 ? it.alpha : undefined;
+            slot.alpha = a < 0.999 ? a : undefined;
             n++;
           }
+          inHand();
           pass.count = n;
           return true;
         }
@@ -653,6 +774,7 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
               alpha = Math.max(0, Math.min(1, (performance.now() - ra - PIC_WAIT_MS) / FOLD_FADE_MS));
               if (alpha >= 1) readyAt.current.delete(sk); else more = true;
             }
+            if (held) { alpha *= under(PAD + c * (L.cardW + GAP), row.top); if (sk === held.key || alpha <= 0.001) continue; }
             let slot = pass.slots[n];
             if (!slot) { slot = { pic, x: 0, y: 0, fade: 0 }; pass.slots[n] = slot; }
             slot.pic = pic;
@@ -663,6 +785,7 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
             n++;
           }
         }
+        inHand();
         pass.count = n;
         return more;
       },
@@ -720,7 +843,20 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
     host.loop.request();
   };
   const onVpDown = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (ev.pointerType === 'mouse') return;
+    const hit = cardUnder(ev.target), id = ev.pointerId, x0 = ev.clientX, y0 = ev.clientY;
+    if (ev.pointerType === 'mouse') {
+      if (!hit || ev.button !== 0) return;
+      const off = () => { window.removeEventListener('pointermove', go); window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); };
+      const go = (e: PointerEvent) => {
+        if (e.pointerId !== id) return;
+        if (e.buttons === 0) { off(); return; }
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) < TAKE_PX) return;
+        off(); takeCard(hit, id, x0, y0, e.clientX, e.clientY);
+      };
+      window.addEventListener('pointermove', go); window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off);
+      return;
+    }
+    let wait = 0;
     const startY = ev.clientY, startScroll = st.y;
     const vp = vpRef.current!;
     const scale = vp.getBoundingClientRect().height / Math.max(1, vp.clientHeight);
@@ -728,16 +864,26 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
     st.target = st.y;
     let lastY = ev.clientY, lastT = performance.now(), v = 0;
     const move = (e: PointerEvent) => {
+      if (wait && e.pointerId === id) {
+        if (Math.hypot(e.clientX - x0, e.clientY - y0) < TOUCH_STILL) return;
+        window.clearTimeout(wait); wait = 0;
+      }
       const now = performance.now(), dt = now - lastT;
       if (dt > 0) v = v * 0.6 + ((e.clientY - lastY) / scale / dt) * 0.4;
       lastY = e.clientY; lastT = now;
       st.y = st.target = Math.max(0, Math.min(st.maxY, startScroll - (e.clientY - startY) / scale)); applyScroll(); host.loop.request();
     };
     const up = (e: PointerEvent) => {
+      if (wait) { window.clearTimeout(wait); wait = 0; }
       st.dragging = false; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
       if (e.type === 'pointerup' && performance.now() - lastT < 80 && Math.abs(v) > 0.2) st.target = Math.max(0, Math.min(st.maxY, st.y - v * FLICK_MS));
       host.loop.request();
     };
+    if (hit) wait = window.setTimeout(() => {
+      wait = 0;
+      if (!takeCard(hit, id, x0, y0, x0, y0)) return;
+      st.dragging = false; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    }, TOUCH_HOLD_MS);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
@@ -782,9 +928,10 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
       for (const s of secs) if (s.entries.length > 0) return s.entries[0].key;
       return null;
     },
-  }), [host, st]);
+    dropBack() { freeCard(false); },
+  }), [host, st, freeCard]);
 
-  useLayoutEffect(() => { if (motionRef.current) stepMotion(performance.now()); });
+  useLayoutEffect(() => { if (motionRef.current) stepMotion(performance.now()); if (dragRef.current) placeDrag(performance.now()); });
 
   const items: React.ReactNode[] = [];
   const L = layout;
@@ -876,10 +1023,16 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
     }
   }
 
+  const inHandKey = dragRef.current?.key;
+  if (inHandKey && !loading && !items.some(n => React.isValidElement(n) && n.key === inHandKey)) {
+    const p = slotPositions(L, sections).get(inHandKey);
+    if (p?.data.e) items.push(cardOf(p.data.e, inHandKey, p.x, p.y));
+  }
+
   const noResults = !loading && L.rows.length === 0;
   return (
-    <div ref={vpRef} onPointerDown={onVpDown} className="relative flex-1 min-w-0 min-h-0 overflow-hidden" style={{ touchAction: 'none' }} role="grid" aria-busy={loading}>
-      <div ref={contentRef} className="absolute left-0 top-0 right-0 will-change-transform" style={{ height: 0 }}>
+    <div ref={vpRef} onPointerDown={onVpDown} onContextMenuCapture={ev => { if (dragRef.current?.freed === 0) { ev.preventDefault(); ev.stopPropagation(); } }} className="k-lgrid relative flex-1 min-w-0 min-h-0 overflow-hidden" style={{ touchAction: 'none' }} role="grid" aria-busy={loading}>
+      <div ref={contentRef} className="k-lgrid-in absolute left-0 top-0 right-0 will-change-transform" style={{ height: 0 }}>
         {patterns}
         {items}
       </div>
@@ -888,7 +1041,7 @@ export const LibraryGrid = React.forwardRef<LibraryGridHandle, Props>((props, re
         <div
           ref={thumbRef}
           onPointerDown={onThumbDown}
-          className="absolute left-0.5 right-0.5 top-0 rounded-full bg-[var(--scrollbar-thumb)] hover:bg-[var(--scrollbar-hover)] transition-colors cursor-default"
+          className="k-lgrid-thumb absolute left-0.5 right-0.5 top-0 rounded-full bg-[var(--scrollbar-thumb)] hover:bg-[var(--scrollbar-hover)] transition-colors cursor-default"
           style={{ height: 36 }}
         />
       </div>

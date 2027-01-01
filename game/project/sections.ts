@@ -17,6 +17,7 @@ import type { EngineSnapshot, CanvasData, EnemyConfigData, LibraryData } from '.
 import { canonicalStringify, DEFAULT_PARSE_LIMITS } from './canonical';
 import FROZEN_V1 from './defaults.v1.json';
 import FROZEN_ENEMIES_V2 from './defaults.enemies.v2.json';
+import ENEMIES_V4_ADDED from './defaults.enemies.v4-added.json';
 import { ALL_MODES } from '../allModesSwitch';
 import { SHAPE_SPAWN_PLAN } from '../shapesSwitch';
 import { cleanMapPool } from '../mapPool';
@@ -28,7 +29,7 @@ import { cleanTankPack, cleanTierLevels } from '../istrongModeWords';
 export type SectionId = 'canvas' | 'world' | 'mode' | 'enemies' | 'library' | 'editor' | 'panels';
 export const SECTION_IDS: readonly SectionId[] = ['canvas', 'world', 'mode', 'enemies', 'library', 'editor', 'panels'];
 
-export const SECTION_VERSIONS: Record<SectionId, number> = { canvas: 1, world: SHAPE_SPAWN_PLAN !== 0 ? 5 : 3, mode: 1, enemies: 3, library: 1, editor: 1, panels: 1 };
+export const SECTION_VERSIONS: Record<SectionId, number> = { canvas: 1, world: SHAPE_SPAWN_PLAN !== 0 ? 5 : 3, mode: 1, enemies: 4, library: 1, editor: 1, panels: 1 };
 
 function _enemiesOneToTwo(d: any): any {
   if (ALL_MODES.ON === 0 || !d || typeof d !== 'object') return d;
@@ -52,8 +53,19 @@ function _enemiesTwoToThree(d: any): any {
   return { ...d, aiBehaviorCategories: _renamedIn('aiBehaviorCategories' in d ? structuredClone(d.aiBehaviorCategories) : structuredClone((FROZEN_ENEMIES_V2 as any).aiBehaviorCategories)) };
 }
 
+function _with1361(cats: any): any {
+  if (!cats || !Array.isArray(cats.categories)) return cats;
+  const known = new Set<string>(); for (const c of cats.categories) if (c && Array.isArray(c.tankNames)) for (const n of c.tankNames) known.add(n);
+  const more = ENEMIES_V4_ADDED as Record<string, string[]>;
+  return { ...cats, categories: cats.categories.map((c: any) => (c && Array.isArray(c.tankNames) && more[c.id] ? { ...c, tankNames: [...c.tankNames, ...more[c.id].filter((n) => !known.has(n))] } : c)) };
+}
+function _enemiesThreeToFour(d: any): any {
+  if (ALL_MODES.ON === 0 || !d || typeof d !== 'object') return d;
+  return { ...d, aiBehaviorCategories: _with1361('aiBehaviorCategories' in d ? structuredClone(d.aiBehaviorCategories) : structuredClone((FROZEN[3].enemies as any).aiBehaviorCategories)) };
+}
+
 export const MIGRATIONS: Record<SectionId, { from: number; up: (data: any) => any }[]> = {
-  canvas: [], world: [{ from: 1, up: (d: any) => d }, { from: 2, up: (d: any) => d }, { from: 3, up: (d: any) => d }, { from: 4, up: (d: any) => d }], mode: [], enemies: [{ from: 1, up: _enemiesOneToTwo }, { from: 2, up: _enemiesTwoToThree }], library: [], editor: [], panels: [],
+  canvas: [], world: [{ from: 1, up: (d: any) => d }, { from: 2, up: (d: any) => d }, { from: 3, up: (d: any) => d }, { from: 4, up: (d: any) => d }], mode: [], enemies: [{ from: 1, up: _enemiesOneToTwo }, { from: 2, up: _enemiesTwoToThree }, { from: 3, up: _enemiesThreeToFour }], library: [], editor: [], panels: [],
 };
 
 type FrozenTable = { world: Record<string, unknown>; mode: Record<string, unknown>; enemies: Record<string, unknown> };
@@ -70,7 +82,7 @@ const FROZEN: Record<number, FrozenTable> = {
 };
 {
   const t3 = FROZEN[3]; const ss3 = t3.world.shapeSpawnConfig as { baseShapes: Record<string, Record<string, unknown>> } & Record<string, unknown>;
-  FROZEN[4] = { ...t3, world: { ...t3.world, shapeSpawnConfig: { ...ss3,
+  FROZEN[4] = { ...t3, enemies: ALL_MODES.ON !== 0 ? { ...t3.enemies, aiBehaviorCategories: _with1361((t3.enemies as any).aiBehaviorCategories) } : t3.enemies, world: { ...t3.world, shapeSpawnConfig: { ...ss3,
     baseShapes: { ...ss3.baseShapes, egg: { ...ss3.baseShapes.egg, spawnWeight: 100 }, square: { ...ss3.baseShapes.square, spawnWeight: 94 }, triangle: { ...ss3.baseShapes.triangle, spawnWeight: 70 },
       pentagon: { ...ss3.baseShapes.pentagon, spawnWeight: 0 }, hexagon: { ...ss3.baseShapes.hexagon, spawnWeight: 0 } },
     shinyChance: 50000, legendaryChance: 1000000, shadowChance: 3000000, rainbowChance: 76000000, transChance: 152000000, polyhedraChance: 570000000,
@@ -140,6 +152,7 @@ export function writeSections(engine: EngineSnapshot, panels: PanelsData, blobOf
 export class SectionError extends Error {}
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+const KIND_LIST = /\.plan\.(nestWeights|relicWeights|crowd\.kinds)$/;
 
 export function conform(value: unknown, model: unknown, path: string): unknown {
   if (model === null || model === undefined) return value;
@@ -160,6 +173,7 @@ export function conform(value: unknown, model: unknown, path: string): unknown {
   if (isObj(model)) {
     if (!isObj(value)) throw new SectionError(`${path} is not a group of values`);
     const out: Record<string, unknown> = { ...value };
+    if (SMALL_FIX.C176 !== 0 && KIND_LIST.test(path)) return out;
     for (const k of Object.keys(model)) {
       out[k] = k in value ? conform(value[k], model[k], `${path}.${k}`) : structuredClone(model[k]);
     }
@@ -236,6 +250,17 @@ function checkTank(tank: unknown, what: string): TankConfig {
   return f.data as TankConfig;
 }
 
+function wholeGuns(guns: unknown[]): void {
+  for (const t of guns as Record<string, unknown>[]) {
+    if (!isObj(t)) continue;
+    if (typeof t.speed !== 'number') t.speed = 5;
+    if (typeof t.spread !== 'number') t.spread = 5;
+    if (typeof t.delay !== 'number') t.delay = 0;
+    if (typeof t.knockback !== 'number') t.knockback = 40;
+    if (Array.isArray(t.projectileBehaviors) && !t.projectileBehaviors.every(isObj)) t.projectileBehaviors = t.projectileBehaviors.filter(isObj);
+  }
+}
+
 function readCanvas(d: unknown, fresh: CanvasData): CanvasData {
   if (!isObj(d)) throw new SectionError('The canvas is not readable');
   const kind = d.kind === 'shape' || d.kind === 'other' ? d.kind : 'tank';
@@ -247,17 +272,23 @@ function readCanvas(d: unknown, fresh: CanvasData): CanvasData {
     const des = d.design;
     if (!isObj(des) || !isObj(des.tank) || !Array.isArray(des.turrets) || !Array.isArray(des.layers)) throw new SectionError('The tank on the canvas is missing');
     const tank = conform(structuredClone(des.tank), fresh.design!.tank, 'canvas.tank') as Record<string, unknown>;
+    if (SMALL_FIX.C175 !== 0) textOrNone(tank, ['primaryTurretId', 'editorTankLabel', 'currentTankFileName']);
     const whole: Record<string, unknown> = { ...tank, turrets: structuredClone(des.turrets), bodyLayers: structuredClone(des.layers) };
     sanitizeImport({ version: '1.0.0', type: 'Tank', name: 'canvas', timestamp: 0, data: whole as unknown as TankConfig });
     for (const k of Object.keys(tank)) tank[k] = whole[k];
     const turrets = Array.isArray(whole.turrets) ? whole.turrets as unknown[] : [];
     const layers = Array.isArray(whole.bodyLayers) ? whole.bodyLayers as unknown[] : [];
+    if (SMALL_FIX.C177 !== 0) for (const t of turrets as Record<string, unknown>[]) for (const k of ['autoSubTurrets', 'visualLayers', 'projectileBehaviors']) if (!Array.isArray(t[k])) t[k] = [];
+    for (const l of layers as Record<string, unknown>[]) if (typeof l.sizeRatio !== 'number') l.sizeRatio = 1.4;
+    wholeGuns(turrets);
     out.design = { tank, turrets, layers };
   }
+  for (const k of ['editingTurret', 'autoSubTurretEditing']) if (k in out.pick && !isObj(out.pick[k])) delete out.pick[k];
   const drafts: any[] = [];
   for (const k of ['editingTurret', 'savedEditingTurretBeforePick', 'savedEditingTurretBeforeAutoMode', 'autoSubTurretEditing', 'savedAutoSubEditingBeforePick']) if (isObj(out.pick[k])) drafts.push(out.pick[k]);
   if (isObj(out.pick.editorStateByContext)) for (const v of Object.values(out.pick.editorStateByContext)) if (isObj(v) && isObj((v as any).editingTurret)) drafts.push((v as any).editingTurret);
   if (drafts.length > 0) sanitizeImport({ version: '1.0.0', type: 'TurretPreset', name: 'drafts', timestamp: 0, data: { name: 'drafts', turrets: drafts } as unknown as TurretPreset });
+  wholeGuns(drafts);
   if (kind === 'shape' && isObj(d.shape)) out.shape = checkFile({ version: '1.0.0', type: 'FoodShape', name: String(d.shape.name ?? 'Shape'), timestamp: 0, data: d.shape }, 'The food shape on the canvas').data as FoodShapeDesign;
   if (kind === 'other' && isObj(d.other)) {
     if (typeof d.other.libraryId === 'string') out.other = { libraryId: d.other.libraryId };
@@ -280,6 +311,10 @@ function readEnemies(d: unknown, fresh: EngineSnapshot['enemies']): EngineSnapsh
     if (c.speedFirst !== undefined) cfg.speedFirst = Math.round(clamp(c.speedFirst, 0, 100, 95));
     cfg.turnSpeed = clamp(c.turnSpeed, 0, 100, 50);
     if (cfg.sourceTankWord !== undefined && typeof cfg.sourceTankWord !== 'string') delete cfg.sourceTankWord;
+    if (SMALL_FIX.C177 !== 0 && cfg.sourceLibraryName !== undefined && typeof cfg.sourceLibraryName !== 'string') delete cfg.sourceLibraryName;
+    if (cfg.aiBehavior !== undefined && typeof cfg.aiBehavior !== 'string') cfg.aiBehavior = 'Enemy';
+    if (cfg.upgradeLogic !== undefined && typeof cfg.upgradeLogic !== 'string') cfg.upgradeLogic = 'OffensiveWeighted';
+    if (cfg.facingType !== undefined && typeof cfg.facingType !== 'string') cfg.facingType = 'primaryTurret';
     if (isObj(c.tankRef) && typeof c.tankRef.libraryId === 'string') { cfg.tankRef = { libraryId: c.tankRef.libraryId }; delete cfg.tankConfig; }
     else if (isObj(c.tankConfig)) cfg.tankConfig = checkTank(c.tankConfig, `The tank of the enemy "${c.enemyName}"`);
     else throw new SectionError(`The enemy "${c.enemyName}" has no tank`);
@@ -321,6 +356,21 @@ function limitNum(o: Record<string, unknown>, k: string, lo: number, hi: number,
   if (typeof v !== 'number' || !Number.isFinite(v)) return;
   const r = int ? Math.round(v) : v;
   o[k] = r < lo ? lo : r > hi ? hi : r;
+}
+function textOrNone(o: Record<string, unknown>, keys: readonly string[]): void {
+  for (const k of keys) if (o[k] !== undefined && o[k] !== null && (typeof o[k] !== 'string' || (o[k] as string).length > 100_000)) o[k] = null;
+}
+function cleanMapMemory(v: unknown, freshFood: unknown): Record<string, unknown> | null {
+  if (!isObj(v) || !isObj(v.mapConfig) || !isObj(v.multiAreaConfig) || !Array.isArray(v.multiAreaConfig.areas)) return null;
+  const out: Record<string, unknown> = { ...v };
+  try {
+    out.mapConfig = checkFile({ version: '1.0.0', type: 'Map', name: 'Map', timestamp: 0, data: v.mapConfig }, 'The remembered map').data;
+    if (v.multiAreaConfig.areas.length > 0) out.multiAreaConfig = checkFile({ version: '1.0.0', type: 'MultiAreaMap', name: 'Map', timestamp: 0, data: v.multiAreaConfig }, 'The remembered areas').data;
+  } catch { return null; }
+  if (v.shapeSpawnConfig !== undefined) {
+    try { out.shapeSpawnConfig = structuredClone(conform(v.shapeSpawnConfig, freshFood, 'food')); clampShapeSpawnLimits(out.shapeSpawnConfig); } catch { delete out.shapeSpawnConfig; }
+  }
+  return out;
 }
 function modeLimits(m: Record<string, unknown>, fresh: Record<string, unknown>): void {
   limitNum(m, 'respawnLevelPercent', 0, 100, true);
@@ -485,7 +535,7 @@ export function readSections(records: Record<string, { version: number; data: un
         if (isObj(data.design)) kept.tank = extrasOf(data.design.tank, Object.keys(fresh.canvas.design!.tank));
         kept.pick = extrasOf(data.pick, Object.keys(fresh.canvas.pick));
       }
-      if (sid === 'editor' && isObj(data)) kept.mapEditor = extrasOf(data.mapEditor, Object.keys(fresh.editor.mapEditor));
+      if (sid === 'editor' && isObj(data)) kept.mapEditor = extrasOf(data.mapEditor, [...Object.keys(fresh.editor.mapEditor), 'wallPaint', 'rockPaint']);
       switch (sid) {
         case 'canvas': engine.canvas = readCanvas(data, fresh.canvas); break;
         case 'world': {
@@ -501,6 +551,7 @@ export function readSections(records: Record<string, { version: number; data: un
         case 'mode': {
           const m = readSparse(data, f.mode, 'mode');
           if (SMALL_FIX.GH328 !== 0) modeLimits(m, fresh.mode as unknown as Record<string, unknown>);
+          if (SMALL_FIX.C175 !== 0) m.sandboxMapMemory = cleanMapMemory(m.sandboxMapMemory, fresh.world.shapeSpawnConfig);
           engine.mode = m as unknown as EngineSnapshot['mode'];
           break;
         }

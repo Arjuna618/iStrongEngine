@@ -123,6 +123,7 @@ export class MirrorEncoder {
     for (const k of Object.keys(reg)) this.classKey.set(reg[k].prototype, k);
   }
   get size(): number { return this.objs.length - this.freeIds.length; }
+  idOf(o: any): number { const id = this.ids.get(o); return id === undefined ? -1 : id; }
   objOf(id: number): any { return this.objs[id]; }
 
   private gen(keys: string[]): (o: any, sh: any[], id: number, enc: MirrorEncoder) => void {

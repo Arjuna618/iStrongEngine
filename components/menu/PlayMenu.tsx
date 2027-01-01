@@ -11,7 +11,7 @@ import {
 import { cardMapKeyOf, PLAY_ALL, inAllCategory } from '../../game/gameModeRegistry';
 import { PLAY_ISTRONG_ALL, inIstrongAll, type PlayRole } from '../../game/gameModeRegistry';
 import { cmHex, CM_USE } from '../../utils/colorMap';
-import { topPickRanks, TOP_PICK_LEADS } from '../../game/topPicks';
+import { topPickRanks, TOP_PICK_LEADS, TOP_PICK_FIRST } from '../../game/topPicks';
 import { shownModeTitle } from '../../game/modeWorlds';
 import type { PlayCategoryId, PlayModeEntry } from '../../game/gameModeRegistry';
 import { useMenuScale, useModalMaxHeight, useModalMaxWidth } from '../../utils/useMenuScale';
@@ -32,8 +32,8 @@ import { AsciiFluidBackground } from './AsciiFluidBackground';
 import { menuScenes, menuScenesSupported, menuSceneStatus } from '../menuScene/sceneClient';
 import { PLAY_MENU_SCENE } from '../menuScene/menuSceneSwitch';
 
-const LAST_MODE_KEY = 'istrong-last-gamemode';
-const LAST_CATEGORY_KEY = 'istrong-play-category';
+const LAST_MODE_KEY = 'istrong-last-gamemode-2';
+const LAST_CATEGORY_KEY = 'istrong-play-category-2';
 const SETTINGS_KEY = 'istrong-play-settings';
 const TEAMS_SUFFIX = ':teams';
 const PLAYER_TEAM_SUFFIX = ':playerTeam';
@@ -187,13 +187,14 @@ export const PlayMenu: React.FC<Props> = ({
   const [nameDraft, setNameDraft] = useState(playerName);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(() => getStoredLastKey() ?? PLAY_MODE_ENTRIES.find(e => e.category === 'normal')?.key ?? null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() => getStoredLastKey() ?? getPlayEntry(TOP_PICK_FIRST)?.key ?? PLAY_MODE_ENTRIES.find(e => e.category === 'normal')?.key ?? null);
   const [category, setCategory] = useState<ModeCategory>(() => {
     try {
       const c = localStorage.getItem(LAST_CATEGORY_KEY);
       if (c && (SHELF_ORDER as readonly string[]).includes(c)) return c as ModeCategory;
     } catch { }
-    return ALL_ID;
+    const last = getPlayEntry(getStoredLastKey() ?? TOP_PICK_FIRST);
+    return ISTRONG_ORDER.length > 0 && last && inIstrongAll(last) ? ISTRONG_ALL_ID : ALL_ID;
   });
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortId>('top');

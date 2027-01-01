@@ -57,18 +57,20 @@ function restorePlayer(g: any, k: Keep, forge: boolean): void {
   const card = g._becomeCard();
   const tank = card !== '' ? card : forge && !isDreadV2(g, k.tank) ? V2_DREADNOUGHT : k.tank;
   const lib = g.getTankLibraryMap();
-  if (lib.has(tank)) g.evolveToTank(tank, false, false, true);
+  if (lib.has(tank)) g.evolveToTank(tank, false, false, true, SMALL_FIX.R1347 !== 0 && SMALL_FIX.R1264T !== 0 && tank === k.tank ? k.tiers : 0);
   if (SMALL_FIX.R1264T !== 0 && tank === k.tank) { g._tierTaken = k.tiers; if (k.bossFree && card === '') { g._plBossFree = true; g._bossTreeSync(); } }
   const lv0 = g.state.level;
   g.state.level = k.level;
-  g.state.currentXp = k.xp;
+  g.state.currentXp = k.xp; g.xpPlaced++;
   if (tank === k.tank) { g.state.upgrades = { ...k.upgrades }; g.state.skillPoints = k.skillPoints; }
+  if (SMALL_FIX.C741 !== 0) g.recomputePlayerResist();
   if (SMALL_FIX.R1028 !== 0 && typeof g.refreshPlayerEvolutionsForLevel === 'function') g.refreshPlayerEvolutionsForLevel(lv0);
   if (SMALL_FIX.R1331 !== 0 && card !== '' && tank === card && g.state.availableEvolutions.length > 0) g.state.skillPoints = 0;
   g.state.playerGrowthScale = k.growth;
   g.state.tankCurrentHealth = g.state.tankHP * g.getStatMultiplier('maxHealth');
   if (SMALL_FIX.G1065 !== 0) g.state.tankCurrentShield = g.state.tankDisplayShield = g.state.tankShieldCapacity * g.getStatMultiplier('shieldCapacity');
   if (typeof g._sizeSlideSync === 'function') g._sizeSlideSync();
+  if (SMALL_FIX.C780 !== 0) g._playerPlaced();
   if (SMALL_FIX.GH574 !== 0 && g.state.gracePeriodActive) { g.state._preGraceGodMode = k.god; g.updateState({ ghostMode: k.ghost }); }
   else g.updateState({ ghostMode: k.ghost, godMode: k.god });
 }
@@ -89,7 +91,7 @@ function becomeRemembered(g: any, e: any, b: { name: string; tank: string; xp: n
     if (b.xp > e.currentXp) g.addEnemyXp(e, b.xp - e.currentXp);
     if (isHomeBoss(b) || g._becomeTakes(e, b.tank)) { g._bossBotStart(e, boss); return; }
   }
-  if (b.tank && lib.has(b.tank) && b.tank !== e.currentTankName) { g.applyBotEvolution(e, b.tank, lib); e.evolutionComplete = true; }
+  if (b.tank && lib.has(b.tank) && b.tank !== e.currentTankName) { const was = e.currentTankName; g.applyBotEvolution(e, b.tank, lib); e.evolutionComplete = true; if (SMALL_FIX.C781 !== 0) g._botTankGiven(e, was); }
   if (b.tier !== undefined && b.way !== undefined) g._isClimbKept(e, b.tier, b.way);
   if (b.xp > e.currentXp) g.addEnemyXp(e, b.xp - e.currentXp);
   g._v2DreadJoin(e);

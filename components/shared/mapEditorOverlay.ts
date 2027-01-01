@@ -15,6 +15,7 @@ import { pumpkinTurn, rockTurn, type HalloweenLook } from '../../utils/halloween
 import { halloweenLook, hwDrawPumpkinGhost, hwDrawWallGhostEye, hwPumpkinBodyPath } from './halloweenLook';
 import { BASE_AREAS, zoneBaseTeam } from '../../game/baseAreas';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { onPicturesLost } from '../../utils/pictureLoss';
 const INK_DARK = '#fcfcfd';
 const INK_LIGHT = '#171718';
 const MUTED_DARK = '#a1a1a2';
@@ -400,6 +401,7 @@ function starPath(ctx: CanvasRenderingContext2D, r: number, sides: number): void
 }
 
 let _wgScr: HTMLCanvasElement | null = null, _wgCtx: CanvasRenderingContext2D | null = null;
+onPicturesLost(() => { _wgScr = null; _wgCtx = null; });
 function drawWallGhostWithEye(
   ctx: CanvasRenderingContext2D, logic: GameLogic, look: HalloweenLook,
   wx: number, wy: number, ww: number, wh: number, fill: string, stroke: string, strokeWidth: number,

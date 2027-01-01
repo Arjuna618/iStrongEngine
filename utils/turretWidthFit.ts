@@ -38,6 +38,25 @@ function _pxToStoredWidth(pxWidth: number, sizePx: number): number {
   return pxWidth * 50 / (sizePx * 0.96);
 }
 
+let _roundSrc: readonly Turret[] | null = null, _roundIs = false;
+const _roundDirs: number[] = [];
+export function setGoesRound(pieces: readonly Turret[]): boolean {
+  if (_roundSrc === pieces) return _roundIs;
+  _roundSrc = pieces; _roundIs = false; _roundDirs.length = 0;
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
+    if (p.turretType === 'auto') continue;
+    const c = Math.cos(p.angle), s = Math.sin(p.angle);
+    if (Math.abs(p.yOffset * c - p.xOffset * s) <= 0.6 && p.xOffset * c + p.yOffset * s >= -0.25) _roundDirs.push(Math.atan2(s, c));
+  }
+  if (_roundDirs.length < 2) return false;
+  _roundDirs.sort((a, b) => a - b);
+  let gap = _roundDirs[0] + 2 * Math.PI - _roundDirs[_roundDirs.length - 1];
+  for (let i = 1; i < _roundDirs.length; i++) gap = Math.max(gap, _roundDirs[i] - _roundDirs[i - 1]);
+  _roundIs = gap <= Math.PI + 0.01;
+  return _roundIs;
+}
+
 let _l1Src: readonly Turret[] | null = null;
 let _l1Corr = NaN;
 let _l1Out: readonly Turret[] = [];

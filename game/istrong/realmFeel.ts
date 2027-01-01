@@ -1,4 +1,5 @@
 import type { PackData, PackPiece } from './realmTypes';
+import { SMALL_FIX } from '../smallFixSwitch';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -96,6 +97,7 @@ export function turretsAlike(A: PackPiece, B: PackPiece, look = false): 0 | 1 | 
         const sq = num(isObj(q.projectileType) ? q.projectileType.size : 1, 1);
         if (!within(num(p.width) * sp, num(q.width) * sq, TURRET_WIDE_X - 1)) continue;
         if (look) { hit = j; continue; }
+        if (SMALL_FIX.R1410 !== 0 && num(isObj(p.projectileType) ? p.projectileType.maxAlive : 0) !== num(isObj(q.projectileType) ? q.projectileType.maxAlive : 0)) continue;
         if (!within(num(p.bps), num(q.bps), PLAY_TOL) || !within(num(p.bulletDamage), num(q.bulletDamage), PLAY_TOL) || !within(num(p.bulletPenetration), num(q.bulletPenetration), PLAY_TOL)) continue;
         if (!within(num(p.speed), num(q.speed), TURRET_SPEED) || !within(num(p.bulletLifetime), num(q.bulletLifetime), TURRET_LIFE)) continue;
       }
@@ -177,12 +179,12 @@ function bitsOf(d: PackData): { bits: Bit[]; body: number } {
   for (const b of bits) b.n = b.n.map((z) => z / wide);
   return { bits, body: 0.5 / wide };
 }
-export function picSame(a: PackData, b: PackData, A: RealmFeel = lookOf(a), B: RealmFeel = lookOf(b)): boolean {
+export function picSame(a: PackData, b: PackData, A: RealmFeel = lookOf(a), B: RealmFeel = lookOf(b), hair = HAIR): boolean {
   if (A.parts.length !== B.parts.length || !feelSame({ ...A, parts: [] }, { ...B, parts: [] })) return false;
   const p = bitsOf(a), q = bitsOf(b), used = new Uint8Array(q.bits.length);
-  if (p.bits.length !== q.bits.length || Math.abs(p.body - q.body) > HAIR) return false;
+  if (p.bits.length !== q.bits.length || Math.abs(p.body - q.body) > hair) return false;
   return p.bits.every((x) => {
-    const j = q.bits.findIndex((y, i) => used[i] === 0 && y.k === x.k && turnGap(y.a, x.a) <= TURN_TOL && y.n.every((z, m) => Math.abs(z - x.n[m]) <= HAIR));
+    const j = q.bits.findIndex((y, i) => used[i] === 0 && y.k === x.k && turnGap(y.a, x.a) <= TURN_TOL && y.n.every((z, m) => Math.abs(z - x.n[m]) <= hair));
     if (j >= 0) used[j] = 1;
     return j >= 0;
   });

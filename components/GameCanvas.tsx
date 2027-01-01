@@ -4,6 +4,14 @@ import { worldIdOf, worldHudName, odVariantOf } from '../game/modeWorlds';
 import { ALL_MODES } from '../game/allModesSwitch';
 import { getEffectiveDPR, getBrowserZoomFactor, getEffectiveViewportHeight } from '../utils/zoomCompensation';
 import { getEffectiveRenderScale, noteFrameInterval } from '../utils/renderQuality';
+import { loadingView, loadingDrawn, loadingMakes } from '../utils/loadingScreen';
+import { chatAbove } from '../game/chatRules';
+import { cameras3D, getEye3D, getMouse3D, getView3D, loadView3D, nextEye3D, setSigns3D, signLift, signs3D, type Signs } from '../utils/view3d';
+import { dropPictures, onPicturesLost, pictureLost } from '../utils/pictureLoss';
+import { lookAims, lookEscaped, lookHeld, lookKey, lookKeyMs, lookMove, lookPress, lookStick, lookTakeX, lookTakeY, lookTurns, lookWant } from '../utils/mouseLook';
+import type { Sink as D3Sink } from '../game/drawn3d/sink';
+import type { View3D } from '../game/drawn3d/index';
+import type { Walk as D3Walk, GameDraw as D3Draw } from '../game/drawn3d/walk';
 import { frameDue } from '../utils/frameRateLimit';
 import { fpsNoteFrame, fpsMeasured } from '../utils/fpsMeter';
 import { GRID_BOXES, gridBoxesOf } from '../utils/gridBoxes';
@@ -11,12 +19,13 @@ import { StepAccumulator, runFixedStepFrame, holdWhileGraphicsLost } from '../ga
 import { mcSession, mcAsked } from '../game/mc/mcHook';
 import { useHudScale, getHudScale } from '../utils/useGuiScale';
 import { GameLogic, GRID_SPACING, tankSizeFromSlider, AUTO_FOV_BASE_RANGE, WIFI_RANGE_MAX, snapAngleToGrid, snapAngleToFaceMidpoint, snapAngleToSides, XP_LEVEL_OFFSET, XP_CURVE_COEFF, XP_SCORE_BASE, hudLevelCapOf } from '../game/GameLogic';
-import { AT_ALL_TEAM_MINIMAP, DOT_R as ADMIN_DOT_R, type WallLook } from '../game/adminPanel';
+import { AT_ALL_TEAM_MINIMAP, DOT_R as ADMIN_DOT_R, type WallLook, type DyingWall } from '../game/adminPanel';
 import { WALL_TYPES_4S, WALL_TEAM, wallLookAlpha, WALL_RULES } from '../game/wallTypes';
 import { HudEaseRecord, HudXpView, hudXpAdvance, hudXpView, hudScoreOfXp, roundHalfAway } from '../utils/hudEase';
 import {
     hudColors, hudSlot, HUD_SLOT, HUD_REF_W, HUD_REF_H, HUD_FONT_FAMILY, HUD_STROKE_F, HUD_STROKE_F_BIG, HUD_RING,
     HUD_BAR_LEVEL, HUD_BAR_SCORE, HUD_BAR_KILL, HUD_BAR_SCORE_ALONE, HUD_BAR_OUTLINE, HUD_NAME_Y, HUD_NAME_FONT,
+    HUD_BAR_HEALTH, HUD_HEALTH_LIFT, hudHealthLift, hudHealthAlpha,
     hudBarShift, hudScoreFill, hudKillFill, hudScoreText, hudKillText, hudFitScale,
     HUD_SK_SEG, HUD_SK_CAP0, HUD_SK_TRACK_L, HUD_SK_OUTLINE_R, HUD_SK_TRACK_R, HUD_SK_RIM_R, HUD_SK_SEP_W, HUD_SK_KEY_END,
     HUD_SK_NAME_FONT, HUD_SK_KEY_FONT, HUD_SK_PLUS_FONT, HUD_SK_COUNT_FONT, HUD_SK_COUNT_ABOVE,
@@ -24,19 +33,21 @@ import {
     hudMinimapSize, hudMinimapDot, hudMmGlideT, hudMmBoxGlideT, HUD_MM_MARGIN, HUD_UP_ORIGIN, HUD_UP_PITCH,
     HUD_MM_DOT, HUD_MM_SAMPLE_SEC, HUD_MM_GLIDE_SEC, HUD_MM_BG_ALPHA,
     HUD_XI_WM_FONT, HUD_XI_FONT, HUD_XI_PITCH, HUD_XI_ABOVE_MM, HUD_XI_WM_GAP,
-    HUD_HP_TRACK_R, HUD_HP_FILL_R, HUD_HP_R_FACTOR, HUD_HP_BELOW, hudShieldAlpha, hudHpBarAlpha,
+    HUD_HP_TRACK_R, HUD_HP_FILL_R, HUD_HP_R_FACTOR, HUD_HP_BELOW, hudShieldAlpha, hudHpBarAlpha, hudMsgsGone,
 } from '../utils/hudArras';
 import type { HudBarGeom, HudMmSize } from '../utils/hudArras';
 import { hudSlideLayer } from '../utils/hudLayer';
 import { HudMsgView, HUD_MSG_CSS } from '../utils/hudMsgView';
 import { keepStyle } from '../utils/keptStyle';
+import { captureFrame, captureHidden, takePicture, videoKey } from '../utils/capture';
 import { mobileActive, subscribeMobile, subscribeMobY3, mobHud, mobTilesChanged, mobSticksChanged } from '../utils/mobileMode';
-import { MOB_MM_X, MOB_FIT_GAP, MOB_PLUS_GAP, MOB_BTN_H, MOB_PLUS_ROW_W, MOB_SK_BLOCK, mobFitAll, mobBoardTop, type MobFitIn, type MobFitOut } from '../utils/mobileArras';
+import { MOB_MM_X, MOB_FIT_GAP, MOB_PLUS_GAP, MOB_BTN_GAP, MOB_BTN_H, MOB_PLUS_ROW_W, MOB_SK_BLOCK, mobFitAll, mobBoardTop, type MobFitIn, type MobFitOut } from '../utils/mobileArras';
 import { TouchControls, drawTouchControls } from './mobile/touchControls';
 import { MobileHud } from './mobile/MobileHud';
 import { usePhoneMatch } from './mobile/phoneMatch';
 import { safeInsets } from '../utils/safeArea';
 const _touch = new TouchControls();
+_touch.point = (logic, x, y) => _d3Point(logic, x, y);
 const HUD_TEXT_CSS = `
 .arras-text {
     font-family: Ubuntu, 'Inter', sans-serif;
@@ -56,10 +67,10 @@ const HUD_TEXT_CSS = `
 ${HUD_MSG_CSS}`;
 import { GameState, FloatingPolygon, Bullet, UpgradeStat, EnemyTank, Turret, SubTurretConfig, MotionType, FacingType, ProjectileVisual, SNAP_COUNTS, BodyLayer, TileType, TEAM_COLORS, TEAM_COLORS_DARK, TEAM_COLORS_LIGHT, getStatLabel, isFfaStyleMode, isManhuntMode, teamColourMode, kindMode, AI_CONSTANTS, type PortalEntity } from '../types';
 import { SMALL_FIX } from '../game/smallFixSwitch';
-import { keyForAnotherWindow } from './shared/escapeStack';
+import { escapeIsOwned, keyForAnotherWindow, pressEscapeOwner } from './shared/escapeStack';
 import { layerColourOf, LAYER_BODY, LAYER_TEAM, anyForcedTeamLayer, TEAM_COLOUR } from '../game/teamColourSwitch';
 import { darkenColor, getRealSizeFactor, mixColorToWhite, computeSideCorr, syncDarkenTheme, intangibleDarkRGB } from '../utils/p5Utils';
-import { computeWidthFitAdjustment, readAdjustedWidth, readAdjustedYOffset, layer1FitScale } from '../utils/turretWidthFit';
+import { computeWidthFitAdjustment, readAdjustedWidth, readAdjustedYOffset, layer1FitScale, setGoesRound } from '../utils/turretWidthFit';
 import type { WidthFitInput } from '../utils/turretWidthFit';
 import { needsLayerInterleaveSlot, enemyQueueBudget, playerReservesMultiLayerSlot, playerReservesInvisibleSlot, fadesAsOneUnit, nestedShapeFadesAsOneUnit, roundDrawsAsOneUnit } from '../utils/renderQueueAdmission';
 import { presetPieceMirrored } from '../utils/presetGroupXform';
@@ -109,13 +120,13 @@ import { getEnemyStatMultiplier } from '../game/EnemyAI';
 import { arrasSkillCurve, ARRAS_PARITY } from '../game/arrasCombat';
 import { roundBodyTurnGL, roundPoly2DStart, roundTankBodyStart, roundEvenTurn } from '../utils/roundHeading';
 import { autoBaseDepth, autoBaseTurn } from '../utils/autoBaseShape';
-import { foodBirthOpacity, foodBirthGrowth, MOTION_ARRAS, blinkCombine, kickPull, tankDeathFadeMs, tankDeathAlpha, tankDeathScale, deathSpreadGain, deathC, deathScale } from '../utils/motionArras';
+import { foodBirthOpacity, foodBirthGrowth, MOTION_ARRAS, blinkCombine, kickPull, tankDeathFadeMs, tankDeathAlpha, tankDeathScale, deathSpreadGain, deathC, deathScale, viewOfSize } from '../utils/motionArras';
 import { SEE_THROUGH, shapePassExactAlpha, plainRoundAlpha } from '../utils/seeThrough';
 import TankEvolutionMenu, { upKeyWaits } from './TankEvolutionMenu';
 import ClassTreeView, { ClassTreeAhead } from './ClassTreeView';
 import type { WebGLBulletRenderer } from '../game/WebGLRenderer';
 import { POLY_BATCH_KEY, POLY_BATCH_MAX_SIDES, AURA_BATCH, GEOM_INSTANCE_STRIDE, STROKE_HALF_WIDTH, makeKeptGeom, type KeptGeom, FOG_BATCH } from '../game/WebGLRenderer';
-import { FogField, FOG_STRIDE } from '../utils/fogPuffs';
+import { FogField, FOG, FOG_STRIDE } from '../utils/fogPuffs';
 import { DarkLight, roundLightRadius, type DarkSource } from '../game/darkness';
 import { ovlLine, ovlDisc, ovlCapsule, ovlRing, ovlArc, ovlDashedLine,
          ovlStackTopWorld, ovlXpTextY, OVL_ROW_STEP_PER_FONT,
@@ -130,7 +141,7 @@ import { htNewFrame, htRound10, htSnapMid } from '../utils/hudTextGlyphs';
 import type { HtFrame } from '../utils/hudTextGlyphs';
 import { hudTextDraw } from './hudTextGL';
 import { photoHiding, PHOTO_MODE } from '../game/photoMode';
-import { drawHudCanvas, hudCanvasCursor, hudCanvasPointerMove, hudCanvasPointerDown, hudCanvasPointerUp, useHudCanvasOn, useHudNone, hudXpJoin, hudXpShown } from './hudCanvas';
+import { drawHudCanvas, hudCanvasCursor, hudCanvasPointerMove, hudCanvasPointerDown, hudCanvasPointerUp, hudCanvasPointerTaken, hudStandingNote, hudHealth, hudHealthStep, useHudCanvasOn, useHudNone, hudXpJoin, hudXpStands, hudXpShown } from './hudCanvas';
 import { toolStore } from './shell/toolStore';
 import { BROWSER_KEYS_OLD, browserActsOnKey } from '../utils/browserKeys';
 import { gameDark, gameThemeVersion, borderBlend } from '../utils/gameTheme';
@@ -344,6 +355,8 @@ function _nextGeoDepth(): number {
     return _BODY_DEPTH_END - _geoEntityIdx * _bodyRangePerEntity - (_geoSubSlot++) * _GEO_DEPTH_SPACING;
 }
 
+let _d3: D3Sink | null = null;
+
 function _geoEmit(
     webgl: import('../game/WebGLRenderer').WebGLBulletRenderer,
     batchKey: string,
@@ -356,6 +369,10 @@ function _geoEmit(
     alpha: number = 1.0
 ): void {
     if (scaleX < 0 && batchKey === 'barrel' && SMALL_FIX.G945 !== 0) { rotation += Math.PI; scaleX = -scaleX; }
+    if (_d3 !== null) {
+        if (_puDropAt < 0) _d3.pushGeomInstance(batchKey, worldX, worldY, rotation, scaleX, scaleY, r, g, b, dmgOverlay, 0, aspect, _puShare === 1 ? alpha : alpha * _puShare);
+        return;
+    }
     if (_geoUnitDepthOn === 3 && _geoUnitSub >= _mlLadderCap && !_puOpen && SMALL_FIX.G1417C !== 0) _mlPastCap(webgl, batchKey);
     const pe = _geoUseBulletDepth && _geoUnitDepthOn === 0 && SMALL_FIX.G1417F !== 0 && _bandPastEnd();
     const sp = _geoUnitDepthOn === 2 && _lookOneOn === 0 && !_puOpen && SMALL_FIX.G1417H !== 0 && _geoUnitSub >= _subLadderEnd();
@@ -720,6 +737,7 @@ function _pushLookParts(
     if (one) _lookOneBegin(webgl);
     if (own) { webgl.flushGeom(); webgl.beginGeomFrame(); }
     let prevKey = '';
+    if (_d3 !== null) _d3.look(items.length, unit);
     for (let i = 0; i < items.length; i++) {
         const it = items[i], p = it.part;
         const key = webgl.lookBatchKey(p, memo[i]);
@@ -737,6 +755,7 @@ function _pushLookParts(
     }
     if (own) { webgl.flushGeom(); webgl.beginGeomFrame(); }
     if (one) _lookOneEnd(webgl, look, cx, cy, facing, sizePx, dmgOverlay, alpha);
+    if (_d3 !== null) _d3.lookEnd();
 }
 function _lookOneBegin(webgl: import('../game/WebGLRenderer').WebGLBulletRenderer): void {
     _lookOneDepth[0] = _nextGeoDepth();
@@ -822,6 +841,7 @@ function _pushShapeLook(webgl: import('../game/WebGLRenderer').WebGLBulletRender
     const unit = poly.size * poly.growth / 2;
     const facing = poly.rotation, cF = Math.cos(facing), sF = Math.sin(facing);
     const px = poly.position.x, py = poly.position.y;
+    if (_d3 !== null) _d3.look(items.length, unit);
     for (let i = 0; i < items.length; i++) {
         const it = items[i], p = it.part;
         const key = webgl.lookBatchKey(p, memo[i]);
@@ -869,7 +889,7 @@ function _geoEmitBarrelOne(
     parentRotation?: number
 ): void {
     const isAuto = t.turretType === 'auto';
-
+    if (_d3 !== null) _d3.gun(t, t.aboveTankBody === true);
     const widthCorr = 1.0;
     const lengthCorr = 1.0;
 
@@ -890,7 +910,7 @@ function _geoEmitBarrelOne(
 
     let recoil = 0;
     if (t.animProgress > 0) recoil = -kickPull(t.animProgress, sizePx, _rd.kickSpeed, t.knockback) * lengthCorr;
-
+    if (_d3 !== null) _d3.pull = recoil;
     const worldTurretAngle = bodyAngle + turretRotation;
     const cosBody = Math.cos(bodyAngle);
     const sinBody = Math.sin(bodyAngle);
@@ -989,7 +1009,7 @@ function _geoEmitAutoTurretOne(
     const wy = entityY + mountLocalX * sinBody + mountLocalY * cosBody;
 
     const circleR = _mapVal(t.autoCircleSize ?? 25, 0, 50, 0, sizePx * 0.96) * 0.7;
-
+    if (_d3 !== null) { const n = t.autoCircleBaseSides ?? 0; _d3.autoBegin(t, wx, wy, circleR, n, t.aboveTankBody === true, worldAutoAngle + (n >= 3 ? autoBaseTurn(n, autoBaseDepth(n, t.autoCircleBaseDepth)) : 0), worldAutoAngle); }
     let _anyAboveBase = false;
     const subSizePx = circleR * 2;
     const subPosSz = subSizePx;
@@ -1074,6 +1094,7 @@ function _geoEmitAutoTurretOne(
                 subBy += subRecoil * Math.sin(worldSubAngle);
             }
 
+            if (_d3 !== null) { _d3.gun(sub, above); _d3.pull = subRecoil; }
             _geoHl = _edTankGL !== null && _edPicked(sub);
             const _sOp = sub.opacity !== undefined && sub.opacity < 1;
             const _sTok = _sOp ? _partBegin(webgl, sub.opacity, sub.look === undefined) : 1;
@@ -1093,6 +1114,7 @@ function _geoEmitAutoTurretOne(
     }
     if (_g1113 && !_ed1113Done) _ed1113Inject();
     _r1149OwnR = -1;
+    if (_d3 !== null) _d3.autoEnd();
 }
 
 let _nestN = 0;
@@ -1147,6 +1169,10 @@ function _addTankGeometry(
     _geoEmitBodyLayers(webgl, sizePx, sorted, false, entityX, entityY, bodyAngle, aimAngle, dmg, isTestMode, bodyR, bodyG, bodyB);
 
     const aimOffset = aimAngle - bodyAngle;
+    if (_d3 !== null) {
+        const n = Math.floor(_rd.sides);
+        _d3.host(entityX, entityY, sizePx / 2, n, 1, bodyAngle + (n >= 4 && n % 2 === 0 ? -Math.PI / n : 0) + (_rd.sides % 1) * Math.PI * 2 + (_rd.baseBodyAngle || 0));
+    }
     for (let i = 0; i < sorted.length; i++) {
         if (!sorted[i].aboveTankBody && !_turretOnLayerFlags[i]) {
             const t = sorted[i];
@@ -1241,6 +1267,7 @@ function _geoEmitBodyLayers(
         const layerWorldAngle = bodyAngle + effectiveAngle;
         let lcx = entityX, lcy = entityY;
         if (layerIsPlaced(layer)) { layerPlaceInto(_lpOut, layer, sizePx / 2, Math.cos(bodyAngle), Math.sin(bodyAngle)); lcx += _lpOut[0]; lcy += _lpOut[1]; }
+        if (_d3 !== null) _d3.host(lcx, lcy, layerSizePx / 2, layer.sides, aboveBody ? 2 : 0, layerWorldAngle + (layer.initialAngle || 0));
         const layerSideCorr = computeSideCorr(layer.sides, _rd.sides);
         const barrelEffSizePx = layerSizePx;
         for (let ti = 0; ti < turrets.length; ti++) {
@@ -3969,6 +3996,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
   const activeToolRef = useRef<string | undefined>(undefined);
   const suspendedRef = useRef(false);
   const [logicReady, setLogicReady] = useState(false);
+  const [canvasNo, setCanvasNo] = useState(0);
 
   activeToolRef.current = activeTool ?? toolStore.get();
   useEffect(() => (activeTool === undefined ? toolStore.subscribe(() => { activeToolRef.current = toolStore.get(); }) : undefined), [activeTool]);
@@ -3980,8 +4008,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
     if (!canvas || !container) return;
 
     const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
-
+    if (!ctx) { if (canvasNo === 0) return; const again = setTimeout(() => setCanvasNo((n) => n + 1), 1000); return () => clearTimeout(again); }
     let logic = logicRef.current;
     if (!logic) {
       logic = new GameLogic(gameState);
@@ -3990,7 +4017,22 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
       setLogicReady(true);
     }
 
-    logic.initWebGL();
+    if (canvasNo === 0) logic.initWebGL();
+    const onBack = (): void => { if (SMALL_FIX.R1387 !== 0) dropPictures(); };
+    canvas.addEventListener('contextrestored', onBack);
+    if (canvasNo > 0) dropPictures();
+    let goneAt = 0, glGoneAt = 0;
+    const pictureGone = (lg: GameLogic, now: number): boolean => {
+      if (SMALL_FIX.R1387 === 0) return false;
+      const r = lg.webglRenderer;
+      if (r === null || !r.contextLost) glGoneAt = 0;
+      else if (glGoneAt === 0) glGoneAt = now;
+      else if (now - glGoneAt > GL_WAIT_MS) { glGoneAt = now; r.renew(); }
+      if (!pictureLost(ctx)) { goneAt = 0; return false; }
+      if (goneAt === 0) goneAt = now;
+      else if (now - goneAt > PICTURE_WAIT_MS) { goneAt = now; setCanvasNo((n) => n + 1); }
+      return true;
+    };
     if (SMALL_FIX.R1049 !== 0 && logic.webglRenderer) logic.webglRenderer.onLost = () => {
       const lg = logicRef.current;
       if (lg && lg.state.isTestMode && !lg.state.paused && !lg.state.playerDead) { lg.setPaused(true); previousTimeRef.current = null; }
@@ -4057,15 +4099,23 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
       }
       if (e.code === 'Tab' && currentLogic.state.isTestMode && !(SMALL_FIX.R1165G !== 0 && keyForAnotherWindow(e.target, null))) e.preventDefault();
       if (upKeyWaits(e.code) && !_typedInField(e.target) && !currentLogic.admin.keyTaken(e.code, e.repeat, false)) return;
+      if (e.code === 'Escape' && lookEscaped()) return;
+      if (e.code === 'KeyQ' && !_typedInField(e.target)) lookKey(true); else if (!e.repeat) lookPress();
+      if (e.code === 'KeyB' && !e.repeat && !(e.ctrlKey || e.metaKey || e.altKey) && currentLogic.state.isTestMode && cameras3D() && !_typedInField(e.target)
+          && !keyForAnotherWindow(e.target, null) && !currentLogic.admin.keyTaken(e.code, e.repeat, false)) nextEye3D();
+      if ((e.code === 'KeyX' || e.code === 'KeyZ') && !e.repeat && !(e.ctrlKey || e.metaKey || e.altKey) && currentLogic.state.isTestMode && !_typedInField(e.target)
+          && !keyForAnotherWindow(e.target, null) && !currentLogic.admin.keyTaken(e.code, e.repeat, false)) { if (e.code === 'KeyX') takePicture(currentLogic, canvas); else videoKey(currentLogic, canvas); }
       if (currentLogic.handleInput('keydown', e.code, e.repeat, _typedInField(e.target))) e.preventDefault();
       else if (!BROWSER_KEYS_OLD && currentLogic.state.isTestMode && browserActsOnKey(e.code, e.ctrlKey || e.metaKey) && !_typedInField(e.target)) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (!BROWSER_KEYS_OLD && currentLogic.state.isTestMode && (e.code === 'AltLeft' || e.code === 'AltRight') && !_typedInField(e.target)) e.preventDefault();
+      if (e.code === 'KeyQ') lookKey(false);
       currentLogic.handleInput('keyup', e.code);
     };
     const onMouseMove = (e: MouseEvent) => {
         if (currentLogic.state.isTestMode && mobileActive()) return;
+        if (lookHeld() || lookTurns()) { lookMove(e.movementX, e.movementY); return; }
         if (e.target !== canvas && !currentLogic.state.isTestMode
             && !currentLogic.mapEditor.dragArmed && !currentLogic.mapEditor.zoneDragActive && currentLogic.mapEditor.vtxDrag === -1
             && !currentLogic.mapEditor.placeStrokeActive && !currentLogic.mapEditor.eraseStrokeActive
@@ -4085,7 +4135,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
         }
         currentLogic.ceShift = e.shiftKey; currentLogic.ceAlt = e.altKey; currentLogic.ceCtrl = e.ctrlKey || e.metaKey;
         if (_cePan) { currentLogic.editorPanBy(mx - _cePanX, my - _cePanY); _cePanX = mx; _cePanY = my; }
-        currentLogic.handleMouseMove(mx, my);
+        _d3Point(currentLogic, mx, my);
         if (currentLogic.isMapDesignerActive && !currentLogic.state.isTestMode) {
             const worldX = (mx - canvas.width / 2) / currentLogic.mapDesignerZoom + currentLogic.mapDesignerCamX;
             const worldY = (my - canvas.height / 2) / currentLogic.mapDesignerZoom + currentLogic.mapDesignerCamY;
@@ -4140,10 +4190,12 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
             _mdCamStartY = currentLogic.mapDesignerCamY;
             return;
         }
-        if (currentLogic.state.isTestMode) {
+        if (currentLogic.state.isTestMode && lookTurns()) lookPress();
+        else if (currentLogic.state.isTestMode && !lookHeld()) {
             const rect = canvas.getBoundingClientRect();
             const dpr = getEffectiveDPR();
             if (hudCanvasPointerDown(currentLogic, (e.clientX - rect.left) * dpr, (e.clientY - rect.top) * dpr)) return;
+            lookPress();
         }
         currentLogic.ceShift = e.shiftKey; currentLogic.ceAlt = e.altKey; currentLogic.ceCtrl = e.ctrlKey || e.metaKey;
         _mHeld1066 |= 1;
@@ -4182,7 +4234,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
             mapEditorPointerUp(currentLogic, worldX, worldY);
         }
         if (_mdDragging) { _mdDragging = false; return; }
-        if (currentLogic.state.isTestMode) {
+        if (currentLogic.state.isTestMode && !lookHeld() && !lookTurns()) {
             const rect = canvas.getBoundingClientRect();
             const dpr = getEffectiveDPR();
             hudCanvasPointerUp(currentLogic, (e.clientX - rect.left) * dpr, (e.clientY - rect.top) * dpr);
@@ -4218,6 +4270,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
     };
     const onWindowBlur = () => {
         _mdDragging = false;
+        lookKey(false);
         _cePan = false;
         if (logicRef.current) {
             if (logicRef.current.endMapEditStroke() && SMALL_FIX.GH589 !== 0 && logicRef.current.onStateChange) logicRef.current.onStateChange(logicRef.current.state);
@@ -4248,6 +4301,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
     const onVisibilityChange = () => {
       if (document.hidden) _mdDragging = false;
       if (!document.hidden || !logicRef.current) return;
+      captureHidden();
       if (logicRef.current.endMapEditStroke() && SMALL_FIX.GH589 !== 0 && logicRef.current.onStateChange) logicRef.current.onStateChange(logicRef.current.state);
       cancelMapEditInteraction(logicRef.current.mapEditor);
       if (SMALL_FIX.MC1116 !== 0) logicRef.current.releaseHeldKeys();
@@ -4274,8 +4328,11 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
         return;
       }
 
+      captureFrame(logicRef.current, canvas, time);
       if (suspendedRef.current && !logicRef.current.state.isTestMode) {
         if (SMALL_FIX.R1050 !== 0 && logicRef.current.webglRenderer) logicRef.current.webglRenderer.releaseBuffer();
+        _d3Rest();
+        lookWant(null, false, _d3Escape);
         previousTimeRef.current = time;
         requestRef.current = requestAnimationFrame(animate);
         return;
@@ -4283,6 +4340,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
       if (_pendingSize !== null) { const ps = _pendingSize; _pendingSize = null; applyCanvasSize(ps.width, ps.height); }
       if (logicRef.current.crashGuardOn) {
         _crashGuardHold(ctx, canvas);
+        lookWant(null, false, _d3Escape);
         previousTimeRef.current = time;
         requestRef.current = requestAnimationFrame(animate);
         return;
@@ -4315,19 +4373,23 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
           const _lg = logicRef.current;
           const _mcS = mcSession();
           const _mcOn = _mcS !== null && _mcS.phase !== 'off' && _mcS.holds(_lg);
-          if (_lg.webglRenderer !== null) holdWhileGraphicsLost(_lg, _lg.webglRenderer.contextLost);
+          const _gone = pictureGone(_lg, time);
+          if (_lg.webglRenderer !== null) holdWhileGraphicsLost(_lg, _lg.webglRenderer.contextLost || _gone);
           const _fsOn = _mcOn ? _mcS!.frame(clampedDt) : (_lg.tripBuilding() ? _lg.tripFrame(clampedDt) : runFixedStepFrame(_lg, _fsAcc, clampedDt));
           _lastUpdateMs = performance.now() - _ft0;
           if (_fsOn) {
-            _lg.setInterpTankReach(_tankCullR);
+            _lg.setInterpTankReach(_tankCullR, _d3Slant > 0 && _d3View !== null ? _d3View.reachX() : 0, _d3Slant > 0 && _d3View !== null ? _d3View.reachY() : 0);
+            _d3Look(_lg, clampedDt);
             _lg.interpBegin(_mcOn ? _mcS!.frac() : _fsAcc.frac());
             try {
               render(ctx, _lg, clampedDt, activeToolRef.current);
+              ownHealthFrame(_lg, time);
             } finally {
               _lg.interpEnd();
             }
           } else {
             render(ctx, _lg, clampedDt, activeToolRef.current);
+            ownHealthFrame(_lg, time);
           }
           if (_lg.state.isTestMode && !photoHiding()) drawHudCanvas(ctx, _lg, time);
           const _ft2 = performance.now();
@@ -4377,6 +4439,7 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
       currentLogic.onRecycleAllEnemies = null;
       currentLogic.onEnemyRecycled = null;
       resizeObserver.disconnect();
+      canvas.removeEventListener('contextrestored', onBack);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove, true);
@@ -4399,11 +4462,11 @@ export const GameCanvas: React.FC<Props> = React.memo(({ gameState, onInit, acti
         requestRef.current = null;
       }
     };
-  }, []);
+  }, [canvasNo]);
 
   return (
     <div ref={containerRef} className="absolute inset-0 w-full h-full overflow-hidden bg-[#e5e5e5]">
-        <canvas ref={canvasRef} className="block w-full h-full outline-none" />
+        <canvas key={canvasNo} ref={canvasRef} className="block w-full h-full outline-none" />
 
         {logicReady && logicRef.current && <InGameHUD logic={logicRef.current} />}
         {logicReady && logicRef.current && <ChatInput logic={logicRef.current} />}
@@ -4527,6 +4590,45 @@ function useHudDark(): boolean {
     return useGameDark();
 }
 
+const OwnHealthBar: React.FC<{ scale: number; col: ReturnType<typeof hudColors>; lift: React.RefObject<HTMLDivElement | null> }> = ({ scale, col, lift }) => {
+    const box = useRef<HTMLDivElement | null>(null), hp = useRef<HTMLDivElement | null>(null), sh = useRef<HTMLDivElement | null>(null);
+    useLayoutEffect(() => {
+        let k = NaN, h = NaN, s = NaN;
+        const write = (): void => {
+            const H = hudHealth, b = box.current, u = lift.current;
+            if (b === null || u === null || hp.current === null || sh.current === null) return;
+            if (H.k !== k) {
+                k = H.k;
+                const up = hudHealthLift(k) * HUD_HEALTH_LIFT * scale, a = hudHealthAlpha(k);
+                u.style.transform = up > 0 ? `translateY(${-up}px)` : '';
+                b.style.visibility = a > 0 ? 'visible' : 'hidden'; b.style.opacity = String(a);
+            }
+            if (!(k > 0)) return;
+            if (H.hp !== h) { h = H.hp; hp.current.style.transform = `translateX(${(h > 0 ? hudBarShift(HUD_BAR_HEALTH, h) : -1) * 100}%)`; }
+            const t = H.shield ? H.sh : 0;
+            if (t !== s) { s = t; sh.current.style.transform = `translateX(${(s > 0 ? hudBarShift(HUD_BAR_HEALTH, s) : -1) * 100}%)`; sh.current.style.opacity = String(hudShieldAlpha(s)); }
+        };
+        hudHealth.page = write; write();
+        return () => { if (hudHealth.page === write) hudHealth.page = null; };
+    }, [scale, lift]);
+    const g = HUD_BAR_HEALTH, r = g.h / 2, ro = r + HUD_BAR_OUTLINE, L = g.x1 - g.x0;
+    const fill: React.CSSProperties = { position: 'absolute', inset: 0, borderRadius: r * scale };
+    return (
+        <div ref={box} style={{
+            position: 'absolute', left: `calc(50% + ${(g.x0 - HUD_REF_W / 2 - ro) * scale}px)`, bottom: (HUD_REF_H - g.y - ro) * scale,
+            width: (L + 2 * ro) * scale, height: 2 * ro * scale, borderRadius: ro * scale, backgroundColor: col.ink, contain: 'layout',
+        }}>
+            <div style={{
+                position: 'absolute', left: HUD_BAR_OUTLINE * scale, top: HUD_BAR_OUTLINE * scale, width: (L + g.h) * scale, height: g.h * scale,
+                borderRadius: r * scale, backgroundColor: col.track, overflow: 'hidden',
+            }}>
+                <div ref={hp} style={{ ...fill, backgroundColor: col.health }} />
+                <div ref={sh} style={{ ...fill, backgroundColor: col.shield }} />
+            </div>
+        </div>
+    );
+};
+
 const InGameHUD: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     keepStyle('k-hud-text', HUD_TEXT_CSS);
     usePhoneMatch(logic.state.isTestMode);
@@ -4563,6 +4665,7 @@ const InGameHUD: React.FC<{ logic: GameLogic }> = ({ logic }) => {
     const scoreTextRef = useRef<HTMLDivElement | null>(null);
     const killFillRef = useRef<HTMLDivElement | null>(null);
     const killTextRef = useRef<HTMLDivElement | null>(null);
+    const liftRef = useRef<HTMLDivElement | null>(null);
     const xpAnimRef = useRef<XpBarAnim | null>(null);
     if (xpAnimRef.current === null) {
         const S0 = hudScoreOfXp(_hudXpOf(logic), XP_SCORE_BASE);
@@ -4587,7 +4690,9 @@ const InGameHUD: React.FC<{ logic: GameLogic }> = ({ logic }) => {
         xpAnim.raf = 0;
         const st = logic.state;
         const vamp = st.gameModeConfig.vampirism === true && st.isTestMode;
-        xpAnim.v = hudXpAdvance(xpAnim.rec, hudScoreOfXp(_hudXpOf(logic), XP_SCORE_BASE), Math.floor(now * 1000), vamp && !logic.tankDying);
+        const _xpT = hudScoreOfXp(_hudXpOf(logic), XP_SCORE_BASE);
+        if (xpAnim.subj === '') hudXpStands(logic.xpPlaced, xpAnim.rec, _xpT);
+        xpAnim.v = hudXpAdvance(xpAnim.rec, _xpT, Math.floor(now * 1000), vamp && !logic.tankDying);
         hudXpShown(xpAnim.v);
         paintHudBars(xpAnim, st, logic);
         if ((xpAnim.rec.x !== xpAnim.rec.T && xpAnim.rec.x === xpAnim.rec.x) || vamp) xpAnim.raf = requestAnimationFrame(xpTick);
@@ -4624,6 +4729,8 @@ const InGameHUD: React.FC<{ logic: GameLogic }> = ({ logic }) => {
             { } { }
             {pageHud && <HudMessages logic={logic} scale={hs} hidden={s.paused} />}
 
+            {pageHud && <OwnHealthBar scale={hs} col={col} lift={liftRef} />}
+            <div ref={liftRef} className="absolute inset-0">
             {pageHud && playerName !== '' && (
                 <div style={{
                     position: 'absolute', left: '50%', bottom: (HUD_REF_H - HUD_NAME_Y) * hs,
@@ -4642,6 +4749,7 @@ const InGameHUD: React.FC<{ logic: GameLogic }> = ({ logic }) => {
             )} { }
             {pageHud && <HudBar g={HUD_BAR_LEVEL} scale={hs} fillColor={col.levelFill} ink={col.ink} track={col.track}
                 textColor={col.text} refs={xpAnim.level} />}
+            </div>
 
             {mobileActive() ? <MobileHud logic={logic} scale={hs} dark={dark} tc={_touch} /> : pageHud ? <UpgradeMenu logic={logic} scale={hs} dark={dark} /> : null}
 
@@ -5430,7 +5538,8 @@ function _emitBulletHPText(
         const b = bulletsArr[i];
         if (b.opacity <= 0) continue;
 
-        const textDepth = i < _bulletDepthMap.length ? _bulletDepthMap[i] : 0;
+        const _s3 = signs3D();
+        const textDepth = _s3 !== null ? (b.active && !b.inExitPhase ? 0.5 : 0) : i < _bulletDepthMap.length ? _bulletDepthMap[i] : 0;
         if (textDepth <= 0) continue;
 
         const sz = b.size * b.growth;
@@ -5439,7 +5548,8 @@ function _emitBulletHPText(
         const totalAdvance = _dbgNumberAdvance(b.health, 1);
         if (totalAdvance <= 0) continue;
 
-        const projScreen = sz * zoom;
+        _sgAt(b.position.x, b.position.y, sz * 0.5 + 3);
+        const projScreen = sz * zoom * _sgK;
         const isTrap = (b.trapDepth ?? 0) > 0.05;
         let cellScreen = projScreen * (isTrap ? 0.42 : 0.6);
         const cellForWidth = (projScreen * (isTrap ? 0.6 : 0.9)) * _DBG_GLYPH_CELL / totalAdvance;
@@ -5455,8 +5565,12 @@ function _emitBulletHPText(
             _hpA = b.opacity / b._fadeO0;
             if (webgl.alphaIsSpread()) _hpA = Math.sqrt(_hpA);
         }
+        if (_sgS < 1) {
+            if (!(_sgS > 0.004)) continue;
+            _hpA *= webgl.alphaIsSpread() ? Math.sqrt(_sgS) : _sgS;
+        }
         _dbgEmitNumber(webgl, keys, b.health, 1,
-            b.position.x - totalAdvance * scaleToWorld * 0.5, b.position.y,
+            _sgX - totalAdvance * scaleToWorld * 0.5, _sgY,
             cellScreen / _DBG_CELL_PER_FONT, invZoom, _hpA, textDepth);
     }
 }
@@ -5503,6 +5617,8 @@ export const __dbgTestHooks = {
     drawTankAndTurrets: (c: CanvasRenderingContext2D) => drawTankAndTurrets(c),
     drawPreviewTurret: (c: CanvasRenderingContext2D, logic: GameLogic, pass: 'below' | 'above' = 'below', tankLocal = false) => drawPreviewTurret(c, logic, pass, tankLocal),
     drawPresetPreview: (c: CanvasRenderingContext2D, logic: GameLogic, pass: 'below' | 'above' = 'below') => drawPresetPreview(c, logic, pass),
+    mmArrow: _mmArrow,
+    adminPlayerFill: _adminPlayerFill,
     previewPassRL: (logic: GameLogic, pass: 'below' | 'above') => _getPreviewRenderLayerForPass(logic, pass),
     drawTankAndTurretsEd: (c: CanvasRenderingContext2D, logic: GameLogic) => {
         _previewInjectLayerId = (!logic.state.isTestMode && logic.state.activeBodyLayerId !== null) ? logic.state.activeBodyLayerId : null;
@@ -5838,8 +5954,9 @@ function _drawWorldDebugLabels(
         if (_rowN >= _DBG_ROWS_MAX) return;
         _dbgRowKey[_rowN] = wordKey; _dbgRowCh[_rowN] = ch; _dbgRowVal[_rowN] = value; _rowN++;
     };
-    const flushRows = (anchorX: number, anchorY: number, baseRowScreen: number, fontPx: number): number => {
+    const flushRows = (anchorX: number, anchorY: number, baseRowScreen: number, fontPx: number, alpha: number): number => {
         if (_rowN === 0) return Infinity;
+        if (!(alpha > 0.004)) { _rowN = 0; return Infinity; }
         const symCell = fontPx * _DBG_CELL_PER_FONT;
         const symInk = symCell * _DBG_SYM_INK_FRAC;
         const gap = fontPx * 0.30;
@@ -5856,6 +5973,7 @@ function _drawWorldDebugLabels(
         const symCentreScreen = leftScreen + symInk * 0.5;
         const numLeftScreen = leftScreen + symInk + gap;
         if (!useGL) {
+            ctx.globalAlpha = alpha;
             ctx.fillStyle = ink;
             ctx.setTransform(1, 0, 0, 1, anchorX * zoom + camTx, anchorY * zoom + camTy);
         }
@@ -5866,10 +5984,10 @@ function _drawWorldDebugLabels(
                 if (_dbgRowKey[i] !== '') {
                     _dbgEmitWord(gl!, _dbgRowKey[i],
                         anchorX + (symCentreScreen - symCell * 0.5) * invZoom,
-                        cy, fontPx, invZoom, 1, _DBG_LABEL_DEPTH);
+                        cy, fontPx, invZoom, alpha, _DBG_LABEL_DEPTH);
                 }
                 _dbgEmitNumber(gl!, keys!, _dbgRowVal[i], 0, anchorX + numLeftScreen * invZoom,
-                    cy, fontPx, invZoom, 1, _DBG_LABEL_DEPTH);
+                    cy, fontPx, invZoom, alpha, _DBG_LABEL_DEPTH);
             } else {
                 ctx.textAlign = 'center';
                 ctx.strokeText(_dbgRowCh[i], symCentreScreen, rs);
@@ -5880,7 +5998,7 @@ function _drawWorldDebugLabels(
                 ctx.fillText(s, numLeftScreen, rs);
             }
         }
-        if (!useGL) ctx.textAlign = 'center';
+        if (!useGL) { ctx.textAlign = 'center'; ctx.globalAlpha = 1; }
         _dbgOverlayQuads += _rowN;
         const topWorld = ovlStackTopWorld(anchorY, baseRowScreen, _rowN, fontPx, invZoom);
         _rowN = 0;
@@ -5897,11 +6015,12 @@ function _drawWorldDebugLabels(
 
     if (showShape) {
         const playerSizePx = playerRenderSizePx(logic);
-        const pAnchorY = logic.tankPos.y - playerSizePx / 2 - 30;
+        _sgAt(logic.tankPos.x, logic.tankPos.y, 0);
+        const pAnchorX = _sgX, pAnchorY = _sgY - playerSizePx * (_sgK === 1 ? 1 : _sgK * 1.25) / 2 - 30;
         pushRow(wHealth, _DBG_SYM_HP, logic.state.tankCurrentHealth);
         const maxShield = logic.state.tankShieldCapacity * logic.getStatMultiplier('shieldCapacity');
         if (maxShield > 0) pushRow(wShield, _DBG_SYM_SHIELD, logic.state.tankCurrentShield);
-        const pTop = flushRows(logic.tankPos.x, pAnchorY, 0, 20);
+        const pTop = flushRows(pAnchorX, pAnchorY, 0, 20, _sgS);
         if (recordTop && pTop !== Infinity) recordTop(logic.state.playerId, pTop);
 
         for (let i = 0; i < logic.floatingPolygons.length; i++) {
@@ -5909,10 +6028,11 @@ function _drawWorldDebugLabels(
             if (!poly.active || poly.fadingOut) continue;
             const sz = poly.size * poly.growth;
             if (!isInViewport(poly.position.x, poly.position.y, sz, viewportBounds)) continue;
-            const topY = poly.position.y - (sz / 2) * (poly.isPolyhedron ? polyhedronExtent(poly.polyhedronType) : getRealSizeFactor(poly.baseSides)) - 15;
+            _sgAt(poly.position.x, poly.position.y, 0);
+            const topY = _sgY - (sz / 2) * _sgK * (poly.isPolyhedron ? polyhedronExtent(poly.polyhedronType) : getRealSizeFactor(poly.baseSides)) - 15;
             pushRow(wHealth, _DBG_SYM_HP, poly.hp);
             pushRow(wShield, _DBG_SYM_SHIELD, poly.shield);
-            flushRows(poly.position.x, topY, 0, 12);
+            flushRows(_sgX, topY, 0, 12, _sgS);
         }
     }
 
@@ -5926,10 +6046,14 @@ function _drawWorldDebugLabels(
             if (!enemy.active || enemy.isDying || enemy.isSpawning) continue;
             if (!isInViewport(enemy.position.x, enemy.position.y, enemy.size * 2, viewportBounds)) continue;
 
-            let anchorY = enemy.position.y - enemy.size / 2 - 30;
+            _sgAt(enemy.position.x, enemy.position.y, enemy.size * 0.3);
+            const seen = _sgS;
+            if (!(seen > 0.004)) continue;
+            const anchorX = _sgX, _bodyY = _sgY - signLift(_sgK, enemy.size / 2);
+            let anchorY = _bodyY - enemy.size / 2 - 30;
             if (_tagRoom) {
                 const reach = tagReachWorld(enemy, _tagNames, _tagScores, logic.shownScoreStartOf(enemy));
-                if (reach > 0 && enemy.position.y - reach - 4 * invZoom < anchorY) anchorY = enemy.position.y - reach - 4 * invZoom;
+                if (reach > 0 && _bodyY - reach - 4 * invZoom < anchorY) anchorY = _bodyY - reach - 4 * invZoom;
             }
             const _peace = logic.isAskingPeace(enemy);
             const _doing = showStateLabel && !_peace ? logic.botDebugWord(enemy) : '';
@@ -5945,16 +6069,18 @@ function _drawWorldDebugLabels(
                 const lk = _dbgWord(gl!, label, labelColor);
                 if (lk !== '') {
                     const wWorld = _dbgWordScreenW(lk, 20) * invZoom;
-                    _dbgEmitWord(gl!, lk, enemy.position.x - wWorld * 0.5,
+                    _dbgEmitWord(gl!, lk, anchorX - wWorld * 0.5,
                         anchorY + (0 - 20 * _DBG_BASELINE_LIFT) * invZoom,
-                        20, invZoom, 1, _DBG_LABEL_DEPTH);
+                        20, invZoom, seen, _DBG_LABEL_DEPTH);
                 }
             } else {
                 c2dBegin(20);
                 ctx.fillStyle = labelColor;
-                ctx.setTransform(1, 0, 0, 1, enemy.position.x * zoom + camTx, anchorY * zoom + camTy);
+                ctx.setTransform(1, 0, 0, 1, anchorX * zoom + camTx, anchorY * zoom + camTy);
+                ctx.globalAlpha = seen;
                 ctx.strokeText(label, 0, 0);
                 ctx.fillText(label, 0, 0);
+                ctx.globalAlpha = 1;
             }
 
             if (showStateLabel) {
@@ -5971,7 +6097,7 @@ function _drawWorldDebugLabels(
                     if (!useGL || rk !== '') pushRow(rk, rt, enemy.roleHunterPowerSum);
                 }
             }
-            const eTop = flushRows(enemy.position.x, anchorY, -22, 20);
+            const eTop = flushRows(anchorX, anchorY, -22, 20, seen);
             if (recordTop) {
                 if (showStateLabel) recordTop(enemy.id, anchorY - 20 * invZoom);
                 if (eTop !== Infinity) recordTop(enemy.id, eTop);
@@ -5999,20 +6125,23 @@ function _drawWorldDebugLabels(
 
             const radius = logic.getEntityRenderRadius(xpText.ownerId);
             const floatOffset = (progress * 26) * invZoom;
-            const cy = ovlXpTextY(_dbgStackTop.get(xpText.ownerId), entityPos.y, radius,
+            _sgAt(entityPos.x, entityPos.y, 0);
+            opacity *= _sgS;
+            if (!(opacity > 0.004)) continue;
+            const cy = ovlXpTextY(_dbgStackTop.get(xpText.ownerId), _sgY, radius * _sgK,
                     _XP_CLEARANCE_PX, 16, invZoom)
                 + xpText.offsetY * (SMALL_FIX.G1195 !== 0 ? invZoom : 1) - floatOffset;
 
             const decimals = xpText.amount % 1 === 0 ? 0 : 2;
             if (xpGL) {
                 _dbgEmitLabelValue(gl!, wXp, xpKeys!, xpText.amount, decimals, false,
-                    entityPos.x, cy, 20, invZoom, opacity, _DBG_LABEL_DEPTH, true);
+                    _sgX, cy, 20, invZoom, opacity, _DBG_LABEL_DEPTH, true);
             } else {
                 c2dBegin(20);
                 ctx.textBaseline = 'middle';
                 ctx.globalAlpha = opacity;
                 ctx.fillStyle = xpInk;
-                ctx.setTransform(1, 0, 0, 1, entityPos.x * zoom + camTx, cy * zoom + camTy);
+                ctx.setTransform(1, 0, 0, 1, _sgX * zoom + camTx, cy * zoom + camTy);
                 const s = decimals === 0
                     ? `+${Math.round(xpText.amount)} XP`
                     : `+${xpText.amount.toFixed(2)} XP`;
@@ -6622,12 +6751,11 @@ function _drawPanelWalls(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl:
         const k = deathScale(c);
         webgl.setDepthTestEnabled(d.look !== null);
         webgl.beginFrame();
-        let eo = -1;
+        let eo = -1, share = 1;
         if (d.look) _pushWallLook(webgl, d.look, d.x, d.y, (Math.min(d.halfW, d.halfH) - 1.5) * k, _LOOK_DEPTH_START, d.slot);
         else {
-            if (d.slot >= 0) _hexToRGB(wallFill(d.slot), _gColor, 0);
-            webgl.pushGeomInstance('rect', d.x, d.y, 0, (d.halfW - 1.5) * 2 * k, (d.halfH - 1.5) * 2 * k,
-                d.slot >= 0 ? _gColor[0] : wr, d.slot >= 0 ? _gColor[1] : wg, d.slot >= 0 ? _gColor[2] : wb, 0, 0.0, 1.0, 1.0);
+            share = _dyingWallRgb(logic, d, _gColor);
+            webgl.pushGeomInstance('rect', d.x, d.y, 0, (d.halfW - 1.5) * 2 * k, (d.halfH - 1.5) * 2 * k, _gColor[0], _gColor[1], _gColor[2], 0, 0.0, 1.0, 1.0);
             if (eyes !== null && eyes.look === hw && d.wi >= 0 && d.wi < eyes.n) {
                 const o = d.wi * EYE_STRIDE, t = eyes.t;
                 if (t[o + E_UNIT] > 0) {
@@ -6642,7 +6770,7 @@ function _drawPanelWalls(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl:
         if (eo >= 0 && eyeAlpha() < 1) {
             const t = eyes!.t, body = hw!.eyeList!.items[0], R = body.part.radius * t[eo + E_UNIT] * k;
             let _wc: ArrayLike<number> = hwWallRgb(hw!);
-            if (SMALL_FIX.G1162 !== 0 && d.slot >= 0) { _hexToRGB(wallFill(d.slot), _tColor, 0); _wc = _tColor; }
+            if (SMALL_FIX.G1162 !== 0) { _dyingWallRgb(logic, d, _tColor); _wc = _tColor; }
             webgl.setSampleAlphaToCoverage(false);
             webgl.beginGeomFrame();
             webgl.pushGeomInstance(HW_VEIL, d.x + (t[eo + E_X] - d.x) * k, d.y + (t[eo + E_Y] - d.y) * k, t[eo + E_TURN] + body.rot, R, R,
@@ -6651,7 +6779,7 @@ function _drawPanelWalls(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl:
             webgl.setSampleAlphaToCoverage(true);
         }
         webgl.setDepthTestEnabled(false);
-        if (has) _pastePanelFrame(ctx, logic, webgl, width, height, d.look !== null && WALL_TYPES_4S.ON ? c * wallLookAlpha(d.look.type, Infinity) : c);
+        if (has) _pastePanelFrame(ctx, logic, webgl, width, height, d.look !== null && WALL_TYPES_4S.ON ? c * wallLookAlpha(d.look.type, Infinity) : c * share);
     }
     const rocks = ad.dyingRocks;
     const pk = hw !== null ? hw.pumpkinList : null;
@@ -7046,7 +7174,8 @@ function _renderBulletBatch(
 type GeomSink = GeomPusher & Pick<WebGLBulletRenderer, 'getOrCreateStarBatch'>;
 
 let _wallFxLive = false;
-function _wallShownHex(w: NonNullable<typeof GameLogic.prototype.mapState>['walls'][number], slot: number | undefined, mine: boolean, mineHex: string): string {
+type WallColoured = Pick<NonNullable<typeof GameLogic.prototype.mapState>['walls'][number], 'type' | 'door' | 'paintFx' | 'paintSlot' | 'paintHex' | 'kind' | 'wslot'>;
+function _wallShownHex(w: WallColoured, slot: number | undefined, mine: boolean, mineHex: string): string {
     return mine ? mineHex
         : slot !== undefined ? wallFill(slot) : w.door !== undefined ? _doorHex(false)
         : _wallFxLive && w.paintFx !== undefined ? getWorldAnimatedColor(colorFxWord(w.paintFx), false)
@@ -7056,6 +7185,15 @@ function _wallShownHex(w: NonNullable<typeof GameLogic.prototype.mapState>['wall
         : (w.type >= TileType.BASE_BLUE && w.type <= TileType.BASE_PURPLE)
             ? _teamColor(w.type - TileType.BASE_BLUE)
             : (WALL_COLORS[w.type] || wallDefault());
+}
+function _dyingWallRgb(logic: GameLogic, d: DyingWall, out: Float64Array): number {
+    const team = WALL_TYPES_4S.ON ? logic.admin.myTeam() : 0, hex = team === WALL_TEAM ? _adminPlayerFill(logic) : '';
+    const mine = hex !== '' && (d.wteam !== undefined ? d.wteam : WALL_TEAM) === team;
+    _wallFxLive = SMALL_FIX.R1179C !== 0;
+    if (_wallFxLive) _worldColorsOfFrame(logic, _shapeCacheFrame);
+    _hexToRGB(_wallShownHex(d, d.slot >= 0 ? d.slot : undefined, mine, hex), out, 0);
+    _wallFxLive = false;
+    return !mine && d.slot < 0 && d.paintAlpha !== undefined ? d.paintAlpha : 1;
 }
 let _veilWalls: NonNullable<typeof GameLogic.prototype.mapState>['walls'] | null = null;
 let _veilSlots: WeakMap<object, number> | null = null, _veilTeam = 0, _veilMineHex = '';
@@ -7157,6 +7295,7 @@ function _glPushRocks(
 
         const sides = Math.abs(rock.shape);
         if (sides < 3) continue;
+        if (_d3 !== null) _d3.rock(rock.x, rock.y, rock.size, ri);
         if (hw !== null && _hwPk !== null && _hwPkRgb !== null && _pkHere) {
             const _pt = rockTurn(rock);
             pushOtherList(webgl, _hwPk, hw.pumpkinKeys, _hwPkRgb, rock.x, rock.y, rock.size, _pt, _pt, 1.0);
@@ -8230,6 +8369,7 @@ class KeptLayer {
         ctx.drawImage(pic, dx, dy, pic.width * s, pic.height * s);
         ctx.restore();
     }
+    drop(): void { this.canvas = null; this.lc = null; this.ok = false; }
     release(): void {
         if (!this.ok) return;
         if (this.canvas !== null) { this.canvas.width = 1; this.canvas.height = 1; }
@@ -8307,8 +8447,57 @@ function _keptAreaMarksDraw(lc: CanvasRenderingContext2D, logic: GameLogic, _lw:
         }
     }
 }
+const _A3_STEP = 100;
+function _areaLine3D(ctx: CanvasRenderingContext2D, s3: Signs, b: ViewportBounds, x0: number, y0: number, x1: number, y1: number): void {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / _A3_STEP));
+    let px = 0, py = 0, ps = 0;
+    for (let i = 0; i <= n; i++) {
+        const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+        let s = 0, sx = 0, sy = 0;
+        if (x > b.minX && x < b.maxX && y > b.minY && y < b.maxY) { s3.at(x, y, 0); if (s3.k > 0) { s = s3.s; sx = s3.x; sy = s3.y; } }
+        const a = Math.min(s, ps);
+        if (i > 0 && a > 0.004) { ctx.globalAlpha = a; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(sx, sy); ctx.stroke(); }
+        px = sx; py = sy; ps = s;
+    }
+}
+function _areaMarks3D(ctx: CanvasRenderingContext2D, logic: GameLogic, s3: Signs, width: number, height: number, b: ViewportBounds): void {
+    const z = logic.zoom, px = (logic.dpr * logic.chromeScale) / z;
+    const box = (x: number, y: number, w: number, h: number): void => { _areaLine3D(ctx, s3, b, x, y, x + w, y); _areaLine3D(ctx, s3, b, x + w, y, x + w, y + h); _areaLine3D(ctx, s3, b, x + w, y + h, x, y + h); _areaLine3D(ctx, s3, b, x, y + h, x, y); };
+    const name = (t: string, x: number, y: number, dx: number, dy: number): void => {
+        if (!(x > b.minX && x < b.maxX && y > b.minY && y < b.maxY)) return;
+        s3.at(x, y, 0);
+        if (!(s3.k > 0) || !(s3.s > 0.004)) return;
+        ctx.globalAlpha = s3.s; ctx.lineWidth = 3 * px;
+        ctx.strokeText(t, s3.x + dx, s3.y + dy); ctx.fillText(t, s3.x + dx, s3.y + dy);
+    };
+    ctx.save();
+    ctx.setTransform(z, 0, 0, z, width / 2 - logic.cameraX * z, height / 2 - logic.cameraY * z);
+    ctx.font = `bold ${14 * px}px Ubuntu, Inter, sans-serif`;
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#ffffff';
+    for (const w of logic.mapEventsWorlds()) {
+        const cs = w.cell;
+        for (const a of w.zones) {
+            if (BASE_AREAS.ON === 0 && (!a.kind || a.kind === 'base')) continue;
+            ctx.lineWidth = px; ctx.strokeStyle = mapEditorMuted(_isDarkMode); ctx.textAlign = 'left';
+            const ash = zoneShapeOf(a);
+            if (ash !== null) { const p = shapeCellPoints(ash), n = p.length >> 1; for (let i = 0, j = n - 1; i < n; j = i++) _areaLine3D(ctx, s3, b, w.originX + p[j * 2] * cs, w.originY + p[j * 2 + 1] * cs, w.originX + p[i * 2] * cs, w.originY + p[i * 2 + 1] * cs); }
+            else {
+                box(w.originX + a.gx * cs, w.originY + a.gy * cs, a.cw * cs, a.ch * cs);
+                if (a.more) for (const m of a.more) box(w.originX + m.gx * cs, w.originY + m.gy * cs, m.cw * cs, m.ch * cs);
+            }
+            ctx.strokeStyle = '#000000';
+            name(a.name ?? 'Custom Area', w.originX + a.gx * cs, w.originY + a.gy * cs, 5 * px, 4 * px);
+        }
+        const placed = w.doc?.placed;
+        if (!placed) continue;
+        ctx.textAlign = 'center'; ctx.strokeStyle = '#000000';
+        for (const e of placed) { const at = entityShownCell(w.doc, e); name(e.name, w.originX + at.cx * cs, w.originY + at.cy * cs + logic.mapEntityRadius(e.id, w.areaId), 0, 5 * px); }
+    }
+    ctx.restore();
+}
 function _mcHolds(logic: GameLogic): boolean { const s = mcSession(); return s !== null && s.phase !== 'off' && s.holds(logic); }
-function _drawEditorAreaMarks(ctx: CanvasRenderingContext2D, logic: GameLogic, width: number, height: number, dt: number, dragHide: ReturnType<typeof dragHideInfo>): void {
+function _drawEditorAreaMarks(ctx: CanvasRenderingContext2D, logic: GameLogic, width: number, height: number, dt: number, dragHide: ReturnType<typeof dragHideInfo>, bounds: ViewportBounds): void {
     const ms = logic.mapState, cfg = logic.state.mapConfig, areas = logic.state.multiAreaConfig.enableMultiArea ? logic.state.multiAreaConfig.areas : null;
     const hide = dragHide !== null && dragHide.kind === 'zone' ? dragHide.uid : -1;
     const hideArea = dragHide !== null && dragHide.kind === 'zone' ? dragHide.areaId : '';
@@ -8318,7 +8507,8 @@ function _drawEditorAreaMarks(ctx: CanvasRenderingContext2D, logic: GameLogic, w
         _kamAny = logic.mapEventsWorlds().some(w => w.zones.some(a => BASE_AREAS.ON !== 0 || (a.kind && a.kind !== 'base')) || (w.doc?.placed?.length ?? 0) > 0);
         if (!_kamAny) _keptAreaMarks.release();
     }
-    const _inMatch = logic.state.isTestMode;
+    const _inMatch = logic.state.isTestMode, s3 = _inMatch ? signs3D() : null;
+    if (s3 !== null) { _keptAreaMarks.release(); if (_kamAny) _areaMarks3D(ctx, logic, s3, width, height, bounds); return; }
     if (_kamAny) _keptAreaMarks.paste(ctx, logic, width, height, _inMatch ? logic.zoom : logic.mapDesignerZoom, _inMatch ? logic.cameraX : logic.mapDesignerCamX, _inMatch ? logic.cameraY : logic.mapDesignerCamY, dt, stale, _keptAreaMarksDraw);
 }
 
@@ -8429,6 +8619,603 @@ function _drawGround2D(ctx: CanvasRenderingContext2D, logic: GameLogic, inDesign
     }
 }
 
+let _d3View: View3D | null = null, _d3Walk: D3Walk | null = null, _d3NewWalk: ((v: View3D) => D3Walk) | null = null, _d3Asked = false;
+let _d3Hw: ReturnType<typeof halloweenLook> = null;
+const _d3Rgb = [new Float64Array(3), new Float64Array(3), new Float64Array(3)];
+const _d3Box = new Float64Array(4 * 32);
+const _d3BoxFar = (x: number, y: number, x0: number, y0: number, x1: number, y1: number): number => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+const _d3Eye = new Float64Array(3); let _d3EyeSink: D3Sink | null = null;
+function _d3EyeOn(row: number): void { _veilRgbOfRow(row, _d3Eye); _d3EyeSink!.eyeOn(_d3Eye[0], _d3Eye[1], _d3Eye[2], _veilAlphaOfRow(row)); }
+let _d3AskAt = 0;
+const _D3_ASK_MS = 20000;
+function _d3Fetch(): void {
+    if (_d3Asked || (_d3Lost && performance.now() < _d3AskAt)) return;
+    _d3Asked = true;
+    const parts = loadView3D();
+    if (parts !== null) parts.then(([a, b]) => { _d3NewWalk = (v) => new b.Walk(v, _d3Hands); _d3Walk = _d3NewWalk(_d3View = new a.View3D()); _d3Lost = false; }).catch(e => { _d3Making = _d3Asked = false; _d3Lost = true; _d3AskAt = performance.now() + _D3_ASK_MS; console.error('3D view', e); });
+}
+let _d3Making = false, _d3Lost = false;
+loadingMakes(() => _d3Making);
+export function warmView3D(webgl: WebGLBulletRenderer | null): void {
+    if (!getView3D()) return;
+    _d3Fetch();
+    if (webgl === null || _d3View === null) return;
+    const gl = webgl.lend();
+    if (gl !== null) { _d3View.ready(gl, webgl.lendGen()); webgl.lendDone(); }
+}
+let _d3Slant = 0, _d3FlatFrames = 0, _d3At = 0;
+let _d3PtX = 0, _d3PtY = 0, _d3PtOn = false, _d3ToldX = 0, _d3ToldY = 0;
+const _D3_LEAN_S = 0.55;
+let _d3Turned = 0, _d3Note = false;
+const _D3_NOTE = 'Hold Q to see your cursor. Hold Q for 2 seconds to dismiss this message.', _D3_NOTE_MS = 2000;
+const _D3_TIP = 'Tip: Did you know that you can play in first person? Press B to change the camera.', _D3_TIP_S = 10, _D3_QUIET_S = 1;
+const _D3_TIP_PHONE = 'Tip: Did you know that you can play in first person? Tap the camera button to change the camera.';
+let _d3Next = 0, _d3NoteS = 0, _d3QuietS = 0, _d3NoteMatch = -1;
+let _d3NoteG = NaN;
+function _d3Notes(logic: GameLogic, holds: boolean, dt: number): void {
+    const st = logic.state;
+    if (logic.matchSerial !== _d3NoteMatch) { _d3NoteMatch = logic.matchSerial; _d3Next = 0; _d3QuietS = 0; _d3NoteG = NaN; if (_d3Note) { _d3Note = false; hudStandingNote(''); } }
+    if (_d3Next > 1 || st.paused) return;
+    if (holds && lookKeyMs() >= _D3_NOTE_MS && _d3Next === 1) { _d3Next = 2; _d3Note = false; hudStandingNote(''); return; }
+    const phone = mobileActive(), may = !st.playerDead && loadingView() === null && (_d3Next === 0 || (holds && !phone));
+    if (_d3Note) {
+        _d3NoteS += dt;
+        if (_d3Next === 0 ? _d3NoteS >= _D3_TIP_S : !may) { _d3Note = false; _d3QuietS = 0; _d3NoteG = NaN; hudStandingNote(''); if (_d3Next === 0) _d3Next = 1; }
+        return;
+    }
+    let quiet = may;
+    if (may) { const g = logic.gameNow(); if (Number.isNaN(_d3NoteG)) _d3NoteG = g; quiet = hudMsgsGone(st.messages, g, _d3NoteG); } else _d3NoteG = NaN;
+    _d3QuietS = quiet ? _d3QuietS + dt : 0;
+    if (_d3QuietS < _D3_QUIET_S) return;
+    if (phone) { _d3Next = 1; _d3QuietS = 0; logic.pushMessage(_D3_TIP_PHONE, undefined, _D3_TIP_S * 1000); return; }
+    _d3Note = true; _d3NoteS = 0; hudStandingNote(_d3Next === 0 ? _D3_TIP : _D3_NOTE);
+}
+function _d3Mid(): boolean { return lookStick.on || lookAims(); }
+function _d3Turn(logic: GameLogic, turn: number): void { if (turn !== _d3Turned) { _d3Turned = turn; logic.setMoveTurn(turn); } }
+let _d3SentOn = false, _d3SentX = 0, _d3SentY = 0;
+function _d3Send(logic: GameLogic, on: boolean, x: number, y: number): void {
+    if (on ? _d3SentOn && Math.abs(x - _d3SentX) < 0.5 && Math.abs(y - _d3SentY) < 0.5 : !_d3SentOn) return;
+    _d3SentOn = on; _d3SentX = x; _d3SentY = y; logic.setSteer(on, x, y);
+}
+let _d3FarK = 1, _d3FarW = 0, _d3FarT = 0;
+function _d3Far(logic: GameLogic, k: number, wide: number, top = 0): void {
+    if (Math.abs(k - _d3FarK) < 0.04 && Math.abs(wide - _d3FarW) < 0.04 && Math.abs(top - _d3FarT) < 0.04 && (k === 1) === (_d3FarK === 1) && (top === 0) === (_d3FarT === 0)) return;
+    _d3FarK = k; _d3FarW = wide; _d3FarT = top; logic.setFarSight(k, wide, top);
+}
+const _d3Grd = new Float64Array(8); let _d3GrdOn = false, _d3GrdAt = 0, _d3GrdTo: GameLogic | null = null;
+function _d3Seen(logic: GameLogic, on: boolean): void {
+    if (logic !== _d3GrdTo) { _d3GrdTo = logic; _d3GrdOn = false; }
+    if (!on) { if (_d3GrdOn) { _d3GrdOn = false; logic.noteSeenGround(false, 0, 1, 0, 1, 0, 0, 0, 0, false); } return; }
+    const now = performance.now(), g = _d3Grd;
+    if (_d3GrdOn && Math.abs(now - _d3GrdAt) < 120) return;
+    _d3GrdOn = true; _d3GrdAt = now;
+    const turned = _d3View!.ground(g, chatAbove(25));
+    logic.noteSeenGround(true, g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], turned);
+}
+let _d3FovK = 1;
+function _d3Fov(logic: GameLogic, k: number): void {
+    if (k === _d3FovK || (k !== 0 && k !== 1 && Math.abs(k - _d3FovK) < 0.01)) return;
+    _d3FovK = k; logic.setFovShare(k);
+}
+function _d3Loose(logic: GameLogic): void { _d3Send(logic, false, 0, 0); _d3Far(logic, 1, 0); _d3Fov(logic, 1); if (_d3Note) { _d3Note = false; hudStandingNote(''); } lookStick.on = false; lookStick.cross = true; lookWant(null, false, _d3Escape); _d3Took = false; _d3Turn(logic, 0); }
+let _d3Took = false;
+let _d3EscLogic: GameLogic | null = null;
+function _d3Escape(): void {
+    const lg = _d3EscLogic;
+    if (lg === null || !lg.state.isTestMode || lg.state.paused || pressEscapeOwner()) return;
+    lg.handleInput('keydown', 'Escape'); lg.handleInput('keyup', 'Escape');
+}
+let _d3Old: OffscreenCanvas | null = null, _d3OldAt = -1e9, _d3CamX = NaN, _d3CamY = NaN, _d3Who = '', _d3FlyTo = -1e9, _d3Cut = false, _d3Pan = 0;
+const _D3_DISSOLVE_MS = 450, _D3_JUMP = 350;
+function _d3KeepOld(canvas: HTMLCanvasElement, now: number): void {
+    if (_d3Old === null) _d3Old = new OffscreenCanvas(canvas.width, canvas.height);
+    else if (_d3Old.width !== canvas.width || _d3Old.height !== canvas.height) { _d3Old.width = canvas.width; _d3Old.height = canvas.height; }
+    const c = _d3Old.getContext('2d');
+    if (c === null) return;
+    c.globalCompositeOperation = 'copy'; c.drawImage(canvas, 0, 0);
+    _d3OldAt = now;
+}
+function _d3SeeCut(logic: GameLogic, canvas: HTMLCanvasElement): void {
+    _d3Cut = false;
+    if (_d3View === null || !(_d3Slant > 0) || !logic.state.isTestMode || logic.matchSerial !== _d3Match) return;
+    const now = performance.now(), seen = logic.spectatedTank(), who = seen !== null ? seen.id : '', cx = logic.cameraX, cy = logic.cameraY, known = _d3CamX === _d3CamX;
+    const slide = logic['_takeoverPanActive'] ? Math.hypot(logic['_takeoverPanX'], logic['_takeoverPanY']) : 0, off = slide > _d3Pan + 40; _d3Pan = slide;
+    if (who !== _d3Who || off) { if (known && _d3View.cam.chase > 0) { _d3FlyTo = now + 2500; _d3Cut = true; } _d3Who = who; }
+    else if (known && now >= _d3FlyTo && (Math.abs(cx - _d3CamX) > _D3_JUMP || Math.abs(cy - _d3CamY) > _D3_JUMP)) _d3Cut = true;
+    _d3CamX = cx; _d3CamY = cy;
+    if (_d3Cut) _d3KeepOld(canvas, now);
+}
+function _d3Dissolve(ctx: CanvasRenderingContext2D): void {
+    if (_d3Old === null || _d3Old.width <= 1) return;
+    const a = 1 - (performance.now() - _d3OldAt) / _D3_DISSOLVE_MS;
+    if (!(a > 0)) { _d3Old.width = _d3Old.height = 1; return; }
+    ctx.globalAlpha = a * a * (3 - 2 * a); ctx.drawImage(_d3Old, 0, 0); ctx.globalAlpha = 1;
+}
+export function ownHealthFrame(logic: GameLogic, now: number): void {
+    const st = logic.state, w = logic.spectatedTank() ?? logic['_ctlBody'], H = hudHealth;
+    H.want = st.isTestMode && getView3D() && getEye3D() === 2 && _d3Slant > 0 && _d3View !== null && !_d3View.failed && st.showHPBars
+        && (w !== null ? w.showHealthBar : st.showHealthBar && !st.playerDead && !logic.tankDying);
+    if (H.want || H.k > 0) {
+        if (w !== null) {
+            const m = w.maxHealth * getEnemyStatMultiplier(w, 'maxHealth'), s = w.maxShield * getEnemyStatMultiplier(w, 'shieldCapacity');
+            H.hp = w.displayHp / m; H.sh = s > 0 ? w.displayShield / s : 0; H.shield = s > 0;
+        } else {
+            const m = st.tankHP * logic.getStatMultiplier('maxHealth'), s = st.tankShieldCapacity * logic.getStatMultiplier('shieldCapacity');
+            H.hp = st.playerDead || logic.tankDying ? 0 : st.tankDisplayHealth / m; H.sh = s > 0 ? st.tankDisplayShield / s : 0; H.shield = s > 0;
+        }
+        H.hp = H.hp > 0 ? (H.hp < 1 ? H.hp : 1) : 0; H.sh = H.sh > 0 ? (H.sh < 1 ? H.sh : 1) : 0;
+    }
+    hudHealthStep(now, !st.isTestMode);
+}
+const _D3_LEADS = 1, _D3_GUNS = 2, _D3_HEALS = 4, _D3_THROWS = 8, _D3_AHEAD = Math.PI / 6;
+function _d3Arms(l: readonly Turret[]): number {
+    let a = 0, ahead = false;
+    for (let i = 0; i < l.length; i++) {
+        const t = l[i], b = t.projectileBehaviors, sub = t.autoSubTurrets; let leads = false, alone = false;
+        if (b) for (let q = 0; q < b.length; q++) if (b[q].enabled) { const k = b[q].type; if (k === 'followMouse' || k === 'minionControl') leads = true; else if (k === 'independentProjectile' || k === 'goToTarget') alone = true; }
+        if (leads && !alone) a |= t.healer ? _D3_LEADS | _D3_HEALS : _D3_LEADS; else if (t.turretType === 'regular' || t.manualControl) a |= _D3_GUNS;
+        if (b && !leads && (t.turretType === 'regular' || t.manualControl)) for (let q = 0; q < b.length; q++) if (b[q].enabled && (b[q].type === 'goToTarget' || b[q].type === 'returnToOwner')) a |= _D3_THROWS;
+        if (!leads && t.turretType === 'regular' && t.bps > 0 && t.pushOnly !== true && Math.cos(t.angle) > Math.cos(_D3_AHEAD)) ahead = true;
+        if (sub) for (let j = 0; j < sub.length; j++) {
+            const c = sub[j].projectileBehaviors; leads = alone = false;
+            if (c) for (let q = 0; q < c.length; q++) if (c[q].enabled) { const k = c[q].type; if (k === 'followMouse' || k === 'minionControl') leads = true; else if (k === 'independentProjectile' || k === 'goToTarget') alone = true; }
+            if (leads && !alone) a |= _D3_LEADS;
+        }
+    }
+    return (a & _D3_LEADS) !== 0 && !ahead ? a & ~_D3_GUNS : a;
+}
+let _d3Has = 0, _d3First = false;
+function _d3Lead(logic: GameLogic, dt: number): void {
+    const v = _d3View!, s = v.steer, q = v.ring, ch = v.chase, c = v.cam, st = logic.state, mid = _d3Mid();
+    const phone = mobileActive(), first = getEye3D() === 2, leads = (_d3Has & _D3_LEADS) !== 0, throws = !leads && first && (_d3Has & _D3_THROWS) !== 0;
+    const on = (leads || throws) && _d3Slant >= 1 && !st.playerDead && !logic.tankDying && !logic.controlling && logic.spectatedTank() === null;
+    s.most = throws ? c.S * Math.max(1, c.aspect) : 0;
+    let k = 0;
+    if (on && mid) {
+        const R = playerRenderSizePx(logic) / 2, hud = getHudScale(), walk = _d3Walk!.aims(logic, (_d3Has & _D3_HEALS) !== 0);
+        s.cx = logic.cameraX; s.cy = logic.cameraY;
+        s.flip = st.reverseTank === true; s.ox = logic.tankPos.x - s.cx; s.oy = logic.tankPos.y - s.cy;
+        const had = throws ? _d3Far0 : s.on ? s.far : 0;
+        if (first && !_d3First && had > 0) ch.put(s.shareOf(c, R, had), true);
+        const a = s.aheadOf(c, R, ch.tips), b = s.inFirst(c, R, ch.out), hand = a * Math.pow(b / a, ch.inside);
+        const to = s.ahead(dt, c, ch.yaw, hand, R, R * 0.6, first, logic.mousePressed || st.autoFire || logic.altHeld === true, hud, walk);
+        if (first && ch.inside >= 1 && to !== hand) ch.put(s.shareOf(c, R, to));
+        k = ch.k * ch.k;
+        q.hid = Math.max(0, 1 - v.past(logic.cameraX + s.rx, logic.cameraY + s.ry, 10)); q.px = 1.7 * hud;
+        _hexToRGB(_d3OwnFill(logic), q.f, 0); for (let i = 0; i < 3; i++) q.e[i] = q.f[i] * 0.35;
+        if (throws) _d3Send(logic, false, 0, 0); else _d3Send(logic, true, s.x, s.y);
+    } else if (leads && on && (phone ? _touch.aimSet : _d3PtOn)) {
+        if (ch.k > 0) {
+            const end = s.sees(c), l = Math.hypot(_d3GX, _d3GY), m = l > end ? end / l : 1;
+            s.off(); _d3Send(logic, true, _d3GX * m, _d3GY * m);
+        } else {
+            _d3Pt(logic); s.cx = logic.cameraX; s.cy = logic.cameraY;
+            s.under(c, _ptX, _ptY, _d3AimZ(logic), _d3Walk!.aims(logic, (_d3Has & _D3_HEALS) !== 0));
+            _d3Send(logic, true, s.x, s.y);
+        }
+    } else { s.off(); _d3Send(logic, false, 0, 0); }
+    q.k = k; _d3First = first;
+}
+function _d3OwnFill(logic: GameLogic): string {
+    if (logic.admin.colorsOn && logic.admin.playerSlot() >= 0) return bodyFill('', logic.admin.playerSlot());
+    if (logic.mevPlayerColour >= 0) return bodyFill('', logic.mevPlayerColour);
+    const i = logic.playerBodyColorTeamIndex();
+    return i >= 0 ? _teamColor(i) : bodyFill(logic.state.tankColor, logic.state.tankColorMap);
+}
+function _d3Chase(logic: GameLogic, canvas: HTMLCanvasElement, on: boolean, atOnce: boolean, dt: number): void {
+    const v = _d3View!, ch = v.chase, st = logic.state, phone = mobileActive();
+    v.cam.dim = v.darkOn ? Math.min(1, v.cam.dim + dt) : Math.max(0, v.cam.dim - dt);
+    const seen = logic.spectatedTank(), drives = logic['_ctlBody'], free = st.playerDead || seen !== null, x = logic.cameraX, y = logic.cameraY;
+    _d3EscLogic = logic;
+    lookStick.on = on && phone;
+    ch.pace = getMouse3D() / 100;
+    lookWant(canvas, on && !phone && !st.paused && !st.playerDead && !st.classTreeOpen && !escapeIsOwned() && document.hasFocus(), _d3Escape, on && !phone && !st.playerDead);
+    const took = lookTurns(); if (took && !_d3Took) hudCanvasPointerTaken(); _d3Took = took;
+    if (took) {
+        const mx = lookTakeX(), my = lookTakeY();
+        if (mx !== 0 || my !== 0) ch.turn(mx, my);
+    } else if (lookStick.on && !st.playerDead) ch.stick(lookStick.x, lookStick.y, dt);
+    if (getView3D()) _d3Notes(logic, on, dt);
+    let away = 0;
+    if (_d3At < _d3FlyTo) { const p = seen !== null ? seen.position : logic.tankPos; away = Math.hypot(p.x - logic.cameraX, p.y - logic.cameraY); if (away < 40) { _d3FlyTo = _d3At; away = 0; } }
+    const R = seen !== null ? seen.size : drives !== null ? drives.size : playerRenderSizePx(logic);
+    ch.fov = seen !== null ? seen.fovMultiplier : st.fovMultiplier;
+    { const p = viewOfSize(R / 2); ch.view = p > 0 && logic.zoom > 0 ? Math.max(logic.width / p, logic.height / p * 16 / 9) / logic.zoom : 1; }
+    _d3Has = _d3Arms(drives !== null ? drives.turrets : st.turrets); if (drives !== null) _d3Has = (_d3Has & (_D3_LEADS | _D3_GUNS)) !== 0 ? _D3_GUNS : 0;
+    ch.scope = st.cameraZoomEnabled && logic.altHeld && seen === null && drives === null && !st.playerDead && !logic.tankDying ? st.cameraZoomDistance : 0;
+    lookStick.cross = !lookStick.on || (getEye3D() !== 2 && (_d3Has & _D3_GUNS) !== 0);
+    ch.steer = seen === null && !logic.controlling && (_d3Has & (_D3_LEADS | _D3_THROWS)) !== 0;
+    const ms = logic.mapState;
+    ch.step(dt, on, Math.atan2(logic.getMouseWorldY() - (free ? y : logic.tankPos.y), logic.getMouseWorldX() - (free ? x : logic.tankPos.x)),
+        atOnce, ms ? v.stones.take(ms.walls, ms.cellSize, logic) : null, x, y, R * 0.35, R / 2, v.wallTop(), v.far(canvas.height, logic.zoom), away, _d3Cut, getEye3D() === 2 && (seen !== null || !st.playerDead), v.tall, v.brow, v.lifted);
+    _d3Turn(logic, ch.k > 0 ? ch.shown : 0);
+    if (on) _d3Far(logic, v.cam.clear, getEye3D() === 2 ? 1 - v.cam.dim : 0); else _d3Far(logic, 1, 0, getView3D() && _d3Slant >= 1 ? v.cam.clear * 9 / 16 : 0);
+    _d3Fov(logic, ch.k > 0 ? 1 - ch.inside : 1);
+}
+function _d3Look(logic: GameLogic, dt: number): void {
+    if (_d3View === null || !lookTurns() || !logic.state.isTestMode || !(_d3View.cam.chase >= 1)) return;
+    const mx = lookTakeX(), my = lookTakeY();
+    const c = _d3View.cam, ch = _d3View.chase, from = ch.yaw;
+    ch.pace = getMouse3D() / 100;
+    if (mx !== 0 || my !== 0) ch.turn(mx, my);
+    ch.glide(dt);
+    const a = ch.yaw - from;
+    if (a === 0) return;
+    const cs = Math.cos(a), sn = Math.sin(a), x = _d3ToldX - c.W / 2, y = _d3ToldY - c.H / 2;
+    _d3ToldX = c.W / 2 + x * cs - y * sn; _d3ToldY = c.H / 2 + x * sn + y * cs;
+    logic.handleMouseMove(_d3ToldX, _d3ToldY);
+}
+function _d3Cross(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+    const ch = _d3View!.chase, k = ch.k * (1 - ch.inside);
+    if (!(k > 0) || (_d3Has & _D3_GUNS) === 0) return;
+    const s = getHudScale(), x = Math.round(W / 2), y = Math.round(H / 2), a = 4 * s, b = 11 * s;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.lineCap = 'round'; ctx.beginPath();
+    ctx.moveTo(x - b, y); ctx.lineTo(x - a, y); ctx.moveTo(x + a, y); ctx.lineTo(x + b, y); ctx.moveTo(x, y - b); ctx.lineTo(x, y - a); ctx.moveTo(x, y + a); ctx.lineTo(x, y + b);
+    const in1 = k * k;
+    ctx.globalAlpha = 0.55 * in1; ctx.strokeStyle = '#1b1a20'; ctx.lineWidth = 4 * s; ctx.stroke();
+    ctx.globalAlpha = 0.95 * in1; ctx.strokeStyle = '#f4f2ec'; ctx.lineWidth = 1.8 * s; ctx.stroke();
+    ctx.restore();
+}
+function _d3AimZ(logic: GameLogic): number { return Math.min(playerRenderSizePx(logic) * 0.3, 15); }
+let _ptX = 0, _ptY = 0;
+function _d3Pt(logic: GameLogic): boolean {
+    _ptX = _d3PtX; _ptY = _d3PtY;
+    if (!mobileActive() || logic.spawnerHolding()) return _d3PtOn;
+    _ptX = _d3View!.cam.W / 2 + _touch.aimPX; _ptY = _d3View!.cam.H / 2 + _touch.aimPY;
+    return _touch.aimSet && (_touch.aimPX !== 0 || _touch.aimPY !== 0);
+}
+function _d3Point(logic: GameLogic, x: number, y: number): void {
+    _d3PtX = x; _d3PtY = y; _d3PtOn = true;
+    if (_d3Slant > 0 && logic.state.isTestMode) _d3Aim(logic, true);
+    else logic.handleMouseMove(x, y);
+}
+let _d3GX = 0, _d3GY = 0, _d3Far0 = 0;
+function _d3Aim(logic: GameLogic, moved: boolean): void {
+    const c = _d3View!.cam, mid = _d3Mid();
+    _d3Pt(logic);
+    c.ground(mid ? c.W / 2 : _ptX, mid ? c.H / 2 : _ptY, _d3AimZ(logic) * _d3Slant);
+    if (mid) { const a = _d3View!.chase.yaw, s = _d3View!.steer, f = s.on && getEye3D() === 2 ? s.far : Math.max(c.gx * c.yawS - c.gy * c.yawC, playerRenderSizePx(logic));
+        c.gx = f * Math.sin(a); c.gy = -f * Math.cos(a); }
+    else if (_d3View!.chase.k > 0 && getEye3D() === 0) {
+        const m = Math.max(0, (_d3View!.chase.k - 0.35) / 0.65), w = m * m * (3 - 2 * m), f = Math.hypot(c.gx, c.gy), a = Math.atan2(c.gx, -c.gy), d = _d3View!.chase.yaw - a, b = a + w * (d - 2 * Math.PI * Math.round(d / (2 * Math.PI)));
+        c.gx = f * Math.sin(b); c.gy = -f * Math.cos(b);
+    }
+    _d3GX = c.gx; _d3GY = c.gy; _d3Far0 = Math.hypot(c.gx, c.gy);
+    const k = Math.max(1, Math.abs(c.gx) / (c.S * c.aspect), Math.abs(c.gy) / c.S);
+    const x = c.W / 2 + c.gx / k * c.zoom, y = c.H / 2 + c.gy / k * c.zoom;
+    if (!moved && Math.abs(x - _d3ToldX) < 0.25 && Math.abs(y - _d3ToldY) < 0.25) return;
+    _d3ToldX = x; _d3ToldY = y;
+    logic.handleMouseMove(x, y);
+}
+const _d3PortalUp: number[] = [];
+function _d3PortalName(portal: PortalEntity, was: number): void {
+    if (_portalLabelText.length > was) { _portalLabelY[was] = portal.y; _d3PortalUp[was] = portal.eventHorizon * 0.85 * 3.2; }
+}
+const _d3Black = new Float64Array(3), _d3Gleam = new Float64Array(3), _d3Fill = new Float64Array(3), _d3Edge = new Float64Array(3);
+function _d3Portal(logic: GameLogic, p: PortalEntity, opacity: number, carry: number): void {
+    const s = _d3View!.sink, dark = isGameDark(), scale = p._scale, R = p.eventHorizon * 0.85 * scale, k = Math.min(scale, 1);
+    const theme = _portalThemeFill(p, logic), line = FIXED_STROKE_WIDTH * 0.5;
+    _hexToRGB(theme || '#ffffff', _d3Fill, 0); _hexToRGB(theme ? _portalThemeStroke(theme) : darkenColor('#ffffff', 0.598), _d3Edge, 0);
+    const g = dark ? 0.36 : 0.30;
+    for (let i = 0; i < 3; i++) { _d3Black[i] = 0; _d3Gleam[i] = g * (0.72 + 0.28 * _d3Fill[i]); }
+    const gone = p._particlesDraining, z = p.eventHorizon * 0.85 * Math.max(k, 0.3) * 1.2;
+    if (!gone) {
+        s.halo(p.x, p.y, R * 1.2, R * (1.3 + 0.62 * Math.max(p._auraPos[0], p._auraPos[1], p._auraPos[2])), opacity * 0.5, _d3Fill, _d3Edge, line);
+        s.hole(p.x, p.y, R, opacity, _d3Black, _d3Gleam, line);
+    }
+    const rv = portalRandomised(p);
+    const T = rv ? p._vT : p._particleT, A = rv ? p._vAngle : p._particleAngle, S = rv ? p._vSpawnR : p._particleSpawnR;
+    const Z = rv ? p._vSize : p._particleSize, O = rv ? p._vOpac : p._particleOpacity, n = rv ? p._vN : T.length;
+    const all = p._dying || gone ? (SMALL_FIX.G1224 !== 0 && p.invisible && carry > 0 ? carry : 1) : opacity;
+    const reach = p.eventHorizon * 0.85 * k;
+    for (let r = 0; r < n; r++) {
+        const t = T[r];
+        if (t < 0) continue;
+        const rad = (S[r] + (0.2 - S[r]) * t) * reach, o = O[r];
+        const h = S[r] * 7.13 + A[r] * 3.71, up = -0.12 + 0.72 * (h - Math.floor(h)), a = A[r] + 1.2 * t * t, c = Math.sqrt(1 - up * up) * rad;
+        s.mote(p.x + Math.cos(a) * c, p.y + Math.sin(a) * c, z + up * rad, Z[r] * k, all * 1.6 * (t < 0.1 ? t / 0.1 * o : t > 0.9 ? (1 - t) / 0.1 * o : o), _d3Fill, r + 1);
+    }
+}
+
+let _d3Match = -1, _d3Rested = true, _d3Keep = false;
+function _d3End(logic: GameLogic): void {
+    setSigns3D(null); _d3Loose(logic); _d3CamX = _d3CamY = NaN; _d3OldGone();
+    if (_d3Slant > 0) { _d3Slant = 0; if (_d3View !== null && _d3Pt(logic) && logic.state.isTestMode) logic.handleMouseMove(_ptX, _ptY); }
+    if (_d3View !== null && !getView3D() && !_d3Keep) _d3View.free();
+}
+function _d3OldGone(): void { _d3OldAt = -1e9; if (_d3Old !== null && _d3Old.width > 1) _d3Old.width = _d3Old.height = 1; }
+function _d3Rest(): void {
+    if (_d3Rested) return;
+    _d3Rested = true; _d3OldGone();
+    if (_d3View !== null && _d3NewWalk !== null) { _d3View.rest(); _d3Walk = _d3NewWalk(_d3View); }
+}
+function _d3Begin(logic: GameLogic, webgl: WebGLBulletRenderer | null, canvas: HTMLCanvasElement, width: number, height: number): boolean {
+    const want = getView3D();
+    if (!want) _d3AskAt = 0;
+    if (webgl === null || !logic.state.isTestMode || (!want && _d3Slant <= 0)) {
+        if (_d3Slant > 0 || (_d3View !== null && !want)) _d3End(logic);
+        if (!logic.state.isTestMode) _d3Rest();
+        _d3FlatFrames = logic.state.isTestMode ? _d3FlatFrames + 1 : 0; _d3Making = false;
+        return false;
+    }
+    _d3Fetch();
+    setSigns3D(null);
+    const gl = webgl.lend();
+    const flat = SMALL_FIX.R1387 !== 0 && _d3Slant > 0;
+    if (_d3View === null || gl === null) { if (flat) _d3End(logic); _d3FlatFrames++; _d3Making = gl !== null && !_d3Lost; return false; }
+    const there = _d3View.ready(gl, webgl.lendGen());
+    webgl.lendDone();
+    _d3Making = !there && !_d3View.failed;
+    if (!there) { if (flat) _d3End(logic); _d3FlatFrames++; return false; }
+    _d3Rested = false;
+    if (_d3View.still !== null) {
+        _d3View.slant = _d3Slant = 1; _d3View.cam.dim = logic.dark.live ? 1 : 0;
+        webgl.resize(width, height);
+        webgl.setRenderScale(getEffectiveRenderScale());
+        _d3View.begin(logic.cameraX, logic.cameraY, logic.zoom, width, height, webgl.getViewW(), webgl.getViewH());
+        setSigns3D(_d3View);
+        return true;
+    }
+    const now = performance.now(), dt = Math.min(now - _d3At, 50) / 1000, step = dt / _D3_LEAN_S;
+    _d3At = now;
+    const cold = _d3Slant <= 0;
+    if (cold || logic.matchSerial !== _d3Match || loadingDrawn()) { _d3View.cam.dim = (_d3View.darkOn = _fogWanted(logic)) ? 1 : 0; _d3Fresh = true; }
+    if (cold || logic.matchSerial !== _d3Match) { _d3Match = logic.matchSerial; _d3CamX = _d3CamY = NaN; _d3Who = ''; _d3Pan = 0; _d3FlyTo = _d3OldAt = -1e9; _d3FarK = _d3FovK = _d3Turned = NaN; }
+    if (!want) { _d3Slant -= step; if (_d3Slant <= 0) { _d3Slant = 1e-3; _d3End(logic); return false; } }
+    else if (_d3Slant <= 0 && (_d3FlatFrames < 20 || loadingDrawn())) _d3Slant = 1;
+    else _d3Slant = Math.min(1, _d3Slant + step);
+    _d3FlatFrames = 0;
+    _d3View.slant = _d3Slant * _d3Slant * (3 - 2 * _d3Slant);
+    _d3Chase(logic, canvas, want && getEye3D() > 0, cold && _d3Slant >= 1, dt);
+    webgl.resize(width, height);
+    webgl.setRenderScale(getEffectiveRenderScale());
+    _d3View.begin(logic.cameraX, logic.cameraY, logic.zoom, width, height, webgl.getViewW(), webgl.getViewH());
+    setSigns3D(_d3View);
+    if (_d3Mid()) { _d3Lead(logic, dt); _d3Aim(logic, false); }
+    else { if (_d3Pt(logic)) _d3Aim(logic, false); _d3Lead(logic, dt); }
+    return true;
+}
+function _d3World(ctx: CanvasRenderingContext2D, logic: GameLogic, webgl: WebGLBulletRenderer, width: number, height: number, dt: number): void {
+    const v = _d3View!;
+    _d3 = v.sink;
+    try { _d3Walk!.run(logic, logic.cameraX, logic.cameraY, _bulletSortIdx, _bulletSortLen, dt); } finally { _d3 = null; _nestOff(); }
+    _hexToRGB(gridBg(), _d3Rgb[0], 0); _hexToRGB(canvasBg(), _d3Rgb[1], 0); _hexToRGB(gridStroke(), _d3Rgb[2], 0);
+    v.pumpkinMoon = pumpkinRocksOf(logic.state.gameModeConfig);
+    _fog.grid = v.dark;
+    v.darkOn = _d3FogOn = _fogNow(logic, width, height, dt, true);
+    v.dkStep = _fog.step;
+    if (_d3FogOn) _d3Gloom(logic, dt); else v.gloom = 0;
+    if (!logic.state.paused) v.blow(dt);
+    v.colours(_isDarkMode, _d3Rgb[0], _d3Rgb[1], _d3Rgb[2]);
+    let n = 0;
+    const ab = logic.areaBounds;
+    if (ab.length === 0) { const mx = logic.getMapLimit(), my = logic.getMapLimitY(); _d3Box[0] = -mx; _d3Box[1] = -my; _d3Box[2] = mx; _d3Box[3] = my; n = 1; }
+    else for (let i = 0; i < ab.length; i++) {
+        const b = ab[i];
+        if (b.maxX < logic.cameraX - v.reachX() || b.minX > logic.cameraX + v.reachX() || b.maxY < logic.cameraY - v.reachY() || b.minY > logic.cameraY + v.reachY()) continue;
+        let at = n * 4;
+        if (at < _d3Box.length) n++;
+        else {
+            let most = _d3BoxFar(logic.cameraX, logic.cameraY, b.minX, b.minY, b.maxX, b.maxY); at = -1;
+            for (let q = 0; q < _d3Box.length; q += 4) { const f = _d3BoxFar(logic.cameraX, logic.cameraY, _d3Box[q], _d3Box[q + 1], _d3Box[q + 2], _d3Box[q + 3]); if (f > most) { most = f; at = q; } }
+            if (at < 0) continue;
+        }
+        _d3Box[at] = b.minX; _d3Box[at + 1] = b.minY; _d3Box[at + 2] = b.maxX; _d3Box[at + 3] = b.maxY;
+    }
+    const sb = logic.shrinkBox();
+    if (sb !== null) {
+        const s = v.sink, X = v.reachX() + Math.abs(logic.cameraX) + sb.hx, Y = v.reachY() + Math.abs(logic.cameraY) + sb.hy, a = _isDarkMode ? 0.45 : 0.28;
+        s.mark(0, 0, -(sb.hy + Y) / 2, X, (Y - sb.hy) / 2, 0, 0, 0, 0, a, 0, 0); s.mark(0, 0, (sb.hy + Y) / 2, X, (Y - sb.hy) / 2, 0, 0, 0, 0, a, 0, 0);
+        s.mark(0, -(sb.hx + X) / 2, 0, (X - sb.hx) / 2, sb.hy, 0, 0, 0, 0, a, 0, 0); s.mark(0, (sb.hx + X) / 2, 0, (X - sb.hx) / 2, sb.hy, 0, 0, 0, 0, a, 0, 0);
+    }
+    v.draw(_d3Box, n, webgl.getCanvasH());
+    webgl.lendDone();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (webgl.getRenderScale() >= 1) ctx.drawImage(webgl.getCanvas(), 0, 0, width, height, 0, 0, width, height);
+    else {
+        ctx.imageSmoothingEnabled = WORLD_STRETCH_SMOOTH;
+        ctx.drawImage(webgl.getCanvas(), 0, 0, webgl.getViewW() - WORLD_STRETCH_INSET, webgl.getViewH() - WORLD_STRETCH_INSET, 0, 0, width, height);
+    }
+    _d3Dissolve(ctx);
+    ctx.restore();
+    webgl.beginFrame();
+    if (logic.state.debugMode && logic.state.debugShowProjectileHP) {
+        _emitBulletHPText(webgl, logic.bullets, logic.zoom, _viewportBounds);
+        const has = webgl.hasContent();
+        webgl.flush();
+        if (has) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); _compositeWorld(ctx, webgl); ctx.restore(); }
+        webgl.beginFrame();
+    }
+}
+let _d3FogOn = false;
+function _fogWanted(logic: GameLogic): boolean { return logic.dark.live && !(logic.state.debugMode && logic.state.dbgDarkNoFog) && !logic.dkPlayerSeesAll; }
+function _fogNow(logic: GameLogic, width: number, height: number, dt: number, on3: boolean): boolean {
+    if (SMALL_FIX.G723 !== 0 && logic.matchSerial !== _fogMatch) { _fogMatch = logic.matchSerial; _fog.reset(); }
+    if (!(logic.state.isTestMode && (logic.dark.live || _fog.any) && !(logic.state.debugMode && logic.state.dbgDarkNoFog) && !logic.dkPlayerSeesAll)) return false;
+    const _fhw = on3 ? _d3View!.reachX() : (width / 2) / logic.zoom, _fhh = on3 ? _d3View!.reachY() : (height / 2) / logic.zoom;
+    _fog.update(logic.dark, logic.fogLight(), logic.darkLos, logic.cameraX - _fhw, logic.cameraY - _fhh, logic.cameraX + _fhw, logic.cameraY + (on3 ? _d3View!.reachDown() : _fhh),
+        dt > 0 && dt < 0.25 ? dt : 1 / 60, logic.gameNow() / 1000, logic.fogWalls());
+    return true;
+}
+let _d3Fresh = false;
+function _d3Gloom(logic: GameLogic, dt: number): void {
+    const v = _d3View!, o = _fog.out, c = v.cam, farX = c.farFrom * c.S * c.aspect, farY = c.farFrom * c.S, turned = c.chase > 0.5;
+    let far = 0;
+    for (let i = 0, p = 0; i < _fog.n; i++, p += FOG_STRIDE) {
+        const dx = o[p] - logic.cameraX, dy = o[p + 1] - logic.cameraY;
+        if (turned ? c.away(dx, dy) > c.farFrom : dx > farX || dx < -farX || dy < -farY) far += o[p + 3];
+    }
+    const area = turned ? Math.PI * (v.reachX() * v.reachX() - farX * farX) : 2 * v.reachX() * (v.reachY() + v.reachDown()) - 2 * farX * (farY + v.reachDown());
+    const g = Math.min(1, far * FOG.LATTICE * FOG.LATTICE / Math.max(1, area));
+    v.gloom = _d3Fresh ? g : v.gloom + (g - v.gloom) * Math.min(1, Math.max(dt, 0) * 5); _d3Fresh = false;
+}
+function _d3Fog(logic: GameLogic): void {
+    const v = _d3View!, o = _fog.out, c = v.cam, w = logic.fogWalls(), roof = v.wallTop(), zoom = c.zoom;
+    const free = 1 - c.chase;
+    if (free <= 0.01) { _fog.n = 0; return; }
+    let n = 0;
+    for (let i = 0; i < _fog.n; i++) {
+        const p = i * FOG_STRIDE, x = o[p], y = o[p + 1], r = o[p + 2];
+        const dx = x - logic.cameraX, dy = y - logic.cameraY;
+        const hz = c.haze(dx, dy), thin = hz <= 0.25 ? 1 : 1 - (hz - 0.25) * 2;
+        if (thin <= 0.01) continue;
+        let z = 0;
+        if (w !== null) { const i0 = Math.floor((x - w.ox) / w.cs), j0 = Math.floor((y - w.oy) / w.cs); if (i0 >= 0 && j0 >= 0 && i0 < w.w && j0 < w.h && w.tg[i0 * w.h + j0] === w.wall) z = roof; }
+        v.at(x, y, z);
+        if (!(v.k > 0)) continue;
+        const sf = o[p + 5], s1 = Math.max(sf, 0.7);
+        const R = r * v.k * (1 + FOG.SOFT_GROW * s1) / (1 + FOG.SOFT_GROW * sf), sx = (v.x - logic.cameraX) * zoom, sy = (v.y - logic.cameraY) * zoom, rs = R * zoom;
+        if (sx + rs < -c.W / 2 || sx - rs > c.W / 2 || sy + rs < -c.H / 2 || sy - rs > c.H / 2) continue;
+        const q = n++ * FOG_STRIDE;
+        o[q] = v.x; o[q + 1] = v.y; o[q + 2] = R; o[q + 3] = o[p + 3] * thin * free; o[q + 4] = o[p + 4]; o[q + 5] = s1;
+    }
+    _fog.n = n;
+}
+let _sgX = 0, _sgY = 0, _sgK = 1, _sgS = 1;
+function _sgAt(x: number, y: number, z: number): void {
+    const s = signs3D();
+    if (s === null) { _sgX = x; _sgY = y; _sgK = 1; _sgS = 1; return; }
+    s.at(x, y, z); _sgX = s.x; _sgY = s.y; _sgK = s.k; _sgS = s.s > 0 ? s.s * s.veil(x, y, s.x, s.y, 20) : 0;
+}
+function _d3Extras(s: D3Sink, logic: GameLogic): void {
+    const g = s as unknown as WebGLBulletRenderer, ad = logic.admin, walls = ad.lookWalls;
+    let mineHex = '';
+    const builtX = walls.length > 0 ? _d3View!.builtX() : 0, builtY = walls.length > 0 ? _d3View!.builtY() : 0;
+    for (let i = 0; i < walls.length; i++) {
+        const w = walls[i];
+        if (!w.active || !w.look) continue;
+        const a = w.kind !== undefined && w.kind !== 0 ? logic.wallDrawAlpha(w) : 1;
+        if (!(a > 0)) continue;
+        const ts = logic.wallTintSlot(w);
+        if (ts === -2 && mineHex === '') mineHex = _adminPlayerFill(logic);
+        const bk = SMALL_FIX.R1179B !== 0 && w.block !== undefined && w.block > 0 ? w.block : 0;
+        const nx = bk > 0 ? Math.max(1, Math.round(w.halfW * 2 / bk)) : 1, ny = bk > 0 ? Math.max(1, Math.round(w.halfH * 2 / bk)) : 1;
+        const half = bk > 0 ? bk / 2 - 1.5 : Math.min(w.halfW, w.halfH) - 1.5;
+        for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) {
+            const px = bk > 0 ? w.x - w.halfW + (x + 0.5) * bk : w.x, py = bk > 0 ? w.y - w.halfH + (y + 0.5) * bk : w.y;
+            const seen = _d3View!.sees(px, py, half * 1.5);
+            if (!seen && !(a > 0.999 && Math.abs(px - logic.cameraX) < builtX + half && Math.abs(py - logic.cameraY) < builtY + half)) continue;
+            s.panel(px, py, half, _d3View!.wallTop(), i * 7 + x + y, a, !seen);
+            _pushWallLook(g, w.look, px, py, half, 0, ts, mineHex);
+        }
+    }
+    const now = logic.gameNow(), hw = _d3Hw, pk = hw !== null ? hw.pumpkinList : null;
+    _hexToRGB(wallDefault(), _tColor, 0);
+    const wr = _tColor[0], wg = _tColor[1], wb = _tColor[2];
+    for (let i = 0; i < ad.dying.length; i++) {
+        const d = ad.dying[i], c = deathC((now - d.at) / 1000);
+        if (c <= 0) continue;
+        const k = deathScale(c);
+        const all = d.look !== null ? (WALL_TYPES_4S.ON ? c * wallLookAlpha(d.look.type, Infinity) : c) : c * _dyingWallRgb(logic, d, _gColor);
+        s.loose(d.x, d.y, Math.min(d.halfW, d.halfH), _d3View!.wallTop(), i, all);
+        if (d.look) { _pushWallLook(g, d.look, d.x, d.y, (Math.min(d.halfW, d.halfH) - 1.5) * k, 0, d.slot); continue; }
+        s.pushGeomInstance('rect', d.x, d.y, 0, (d.halfW - 1.5) * 2 * k, (d.halfH - 1.5) * 2 * k, _gColor[0], _gColor[1], _gColor[2], 0, 0, 1, 1);
+        const eyes = hw !== null && hw.eyeList !== null ? hwEyeTable() : null, o = d.wi * EYE_STRIDE;
+        if (eyes === null || eyes.look !== hw || d.wi < 0 || d.wi >= eyes.n || !(eyes.t[o + E_UNIT] > 0)) continue;
+        const t = eyes.t;
+        s.eyes(eyeAlpha(), _gColor[0], _gColor[1], _gColor[2], hw!.eyeList!.items.length); s.fade(all, 1);
+        pushOtherList(g, hw!.eyeList!, hw!.eyeKeys, hwEyeRgb(hw!), d.x + (t[o + E_X] - d.x) * k, d.y + (t[o + E_Y] - d.y) * k, t[o + E_UNIT] * k, t[o + E_TURN], eyeAimOf(eyes, o), 1.0);
+    }
+    const pkAll = pumpkinRocksOf(logic.state.gameModeConfig);
+    for (let i = 0; i < ad.dyingRocks.length; i++) {
+        const r = ad.dyingRocks[i], c = deathC((now - r.at) / 1000);
+        if (c <= 0) continue;
+        const k = deathScale(c), sides = Math.abs(r.shape);
+        s.rock(r.x, r.y, r.size, i); s.fade(c, 1);
+        if (pk !== null && (r.pumpkin === true || (pkAll && rockWearsPumpkin(r.shape)))) { const pt = rockTurn(r); pushOtherList(g, pk, hw!.pumpkinKeys, hwPumpkinRgb(hw!), r.x, r.y, r.size * k, pt, pt, 1.0); continue; }
+        if (r.slot >= 0) _hexToRGB(wallFill(r.slot), _gColor, 0);
+        if (sides >= 3) s.pushGeomInstance(s.getOrCreateStarBatch(sides, 6 / (sides * sides), false), r.x, r.y, r.rotation, r.size * k, r.size * k, r.slot >= 0 ? _gColor[0] : wr, r.slot >= 0 ? _gColor[1] : wg, r.slot >= 0 ? _gColor[2] : wb, 0, 0, 1.0, 1);
+    }
+    const sg = logic.spawnerGhost;
+    if (sg.on) {
+        if (sg.rock) {
+            s.rock(sg.x, sg.y, sg.half, 1); s.fade(SPAWN_GHOST_ALPHA, 1);
+            if (pk !== null) pushOtherList(g, pk, hw!.pumpkinKeys, hwPumpkinRgb(hw!), sg.x, sg.y, sg.half, sg.angle, sg.angle, 1.0);
+            else s.pushGeomInstance(s.getOrCreateStarBatch(9, 6 / 81, false), sg.x, sg.y, sg.angle, sg.half, sg.half, wr, wg, wb, 0, 0, 1.0, 1);
+        } else {
+            const lk = sg.type > 0 ? ad.wallLookOf(sg.type) : null;
+            s.loose(sg.x, sg.y, sg.half, _d3View!.wallTop(), 2, SPAWN_GHOST_ALPHA);
+            if (lk !== null) _pushWallLook(g, lk, sg.x, sg.y, sg.half - 1.5, 0, -1);
+            else s.pushGeomInstance('rect', sg.x, sg.y, 0, (sg.half - 1.5) * 2, (sg.half - 1.5) * 2, wr, wg, wb, 0, 0, 1, 1);
+        }
+    }
+    for (let i = 0; i < 2; i++) {
+        const c = ad.dotUntil[i] >= 0 ? ad.dotC(i, now) : 0;
+        if (c <= 0) continue;
+        const R = ADMIN_DOT_R * (c < 1 ? deathScale(c) : 1);
+        s.mark(1, ad.dotX[i], ad.dotY[i], R, R, 0, 1, 1, 1, ADMIN_DOT_ALPHA * c, 0, 0);
+    }
+}
+const _d3Hands: D3Draw = {
+    rd: _rd,
+    fillEnemy: fillEnemyRenderData,
+    fillPlayer: fillPlayerRenderData,
+    tank(s) { _nestOff(); _addTankGeometry(s as unknown as WebGLBulletRenderer, 0); },
+    builtRound(s, b, alpha) { _emitTurrettedBulletGeometry(s as unknown as WebGLBulletRenderer, b, alpha); },
+    plainRound(s, b) { _emitPlainRoundUnit(s as unknown as WebGLBulletRenderer, b, 0, false); },
+    roundColours: _applyBulletTeamColors,
+    ghostly: _bulletIsGhostly,
+    playerShown: _playerShownAlpha,
+    hisReach: _tankCullR, roundReach: _roundCullR,
+    shapeColour(logic, p, out) {
+        const a = logic.admin;
+        let c = a.shapeTeamOn && (SMALL_FIX.G656 !== 0 ? a.shapeWearsMine(p) : a.shapeOnMyTeam(p)) ? _adminPlayerFill(logic) : shapeFill(p.color, p.colorMap, p.isCrasher);
+        if (p.isAnimatedColor) { _worldColorsOfFrame(logic, _shapeCacheFrame); c = getWorldAnimatedColor(p.animationType, _isDarkMode); }
+        _hexToRGB(c, _gColor, 0);
+        out[0] = _gColor[0]; out[1] = _gColor[1]; out[2] = _gColor[2];
+    },
+    shapeLook(s, p, logic) { _worldColorsOfFrame(logic, _shapeCacheFrame); _pushShapeLook(s as unknown as WebGLBulletRenderer, p, 0, _wornFillOf(p, logic)); },
+    shapeShare(logic, p) {
+        if (!(p.baseOpacity < 1)) return 1;
+        const near = logic.shadowShapeNearness(p);
+        const fl = (p as CarryMarked)._carryKey !== undefined ? carryFloor(p as CarryMarked, p.id, logic.gameNow()) : 0;
+        return Math.max(near > 0 ? near : 0, fl > 0 ? fl * 255 / p.opacity : 0);
+    },
+    nestShrink: labyDownscale,
+    polyKey(sides) { return sides >= 3 && sides <= 16 ? POLY_BATCH_KEY[sides] : 'circle'; },
+    rocks(s, logic, l, r, t, b) {
+        const look = halloweenLook(logic), g = s as unknown as WebGLBulletRenderer;
+        _d3Hw = look !== null && s.ensureHalloweenBatches(look.meshes) ? look : null;
+        const rocks = logic.mapState!.rocks;
+        if (rocks.length === 0) return;
+        _pkAllOfFrame = pumpkinRocksOf(logic.state.gameModeConfig);
+        _glPushRocks(g, rocks, _d3Hw, l, r, t, b, null, logic.admin.wallSlotsOn ? logic.admin.wallSlots : null);
+    },
+    walls(s, logic) {
+        const walls = logic.mapState!.walls;
+        if (walls.length === 0) return;
+        const mine = WALL_TYPES_4S.ON ? logic.admin.myTeam() : 0;
+        _wallFxLive = SMALL_FIX.R1179C !== 0;
+        if (_wallFxLive) {
+            _worldColorsOfFrame(logic, _shapeCacheFrame);
+            _hexToRGB(getWorldAnimatedColor('rainbow', false), _gColor, 0); _hexToRGB(getWorldAnimatedColor('trans', false), _tColor, 0); s.cycling(_gColor, _tColor);
+        }
+        _glPushWalls(s as unknown as GeomSink, walls, null, logic.admin.wallSlotsOn ? logic.admin.wallSlots : null, mine, mine === WALL_TEAM ? _adminPlayerFill(logic) : '');
+        s.cycling(null, null);
+        _wallFxLive = false; _seeThruPushed = false;
+    },
+    eyes(s, logic, l, r, t, b) {
+        const hw = _d3Hw, walls = logic.mapState!.walls;
+        if (hw === null || hw.eyeList === null || walls.length === 0) return;
+        const eyes = hwBeginEyes(logic, hw), wc = hwWallRgb(hw);
+        if (eyes === null) return;
+        s.eyes(eyeAlpha(), wc[0], wc[1], wc[2], hw.eyeList.items.length);
+        const mine = WALL_TYPES_4S.ON ? logic.admin.myTeam() : 0;
+        _veilWalls = walls; _veilSlots = logic.admin.wallSlotsOn ? logic.admin.wallSlots : null; _veilTeam = mine; _veilMineHex = mine === WALL_TEAM ? _adminPlayerFill(logic) : '';
+        _d3EyeSink = s; _wallFxLive = SMALL_FIX.R1179C !== 0;
+        pushEyes(s as unknown as GeomSink, eyes, walls, TileType.WALL, hwEyeRgb(hw), l, r, t, b, hwEyeTargets(), 0, null, _d3EyeOn);
+        _wallFxLive = false; _d3EyeSink = null;
+    },
+    extras: _d3Extras,
+    auras(s, logic) { _pushAuraRings(s as unknown as WebGLBulletRenderer, logic, _viewportBounds); },
+    cleanUp: cleanupDeathCanvas,
+    photo: PHOTO_MODE,
+    born: SPAWN_FADE_IN,
+};
+
 function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, activeTool?: string) {
     const _photoHide = photoHiding();
     _lcFrameStamp++;
@@ -8517,6 +9304,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     }
 
     ctx.fillStyle = canvasBg();
+    _d3SeeCut(logic, ctx.canvas);
     ctx.fillRect(0, 0, width, height);
 
     ctx.save();
@@ -8554,6 +9342,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     const useWebGL = webgl !== null && webgl.isEnabled();
     if (SMALL_FIX.G1320 !== 0 && useWebGL) webgl!.outlineFrameBegin();
     if (SMALL_FIX.R1049 !== 0 && logic.state.isTestMode && !useWebGL && webgl !== null && webgl.contextLost) {
+        if (SMALL_FIX.R1387 !== 0 && _d3Slant > 0) _d3End(logic);
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
@@ -8587,7 +9376,9 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     }
 
     const inDesigner = logic.isMapDesignerActive && !logic.state.isTestMode;
-
+    const _d3On = _d3Begin(logic, useWebGL ? webgl : null, ctx.canvas, width, height), _ctxFlat = ctx;
+    if (_d3On) _d3View!.widen(viewportBounds);
+    if (logic.state.isTestMode) _d3Seen(logic, _d3On);
     const _edGL = !logic.state.isTestMode && _editorOnGpu(webgl, useWebGL);
 
     const _edZoom = logic.isMapDesignerActive ? logic.mapDesignerZoom : logic.zoom;
@@ -8605,15 +9396,16 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
       _keptGround.paste(ctx, logic, width, height, _edZoom, _camOffX, _camOffY, dt, _gStale, _keptGroundDraw);
     } else {
       if (logic.state.isTestMode) _keptGround.release();
-      _drawGround2D(ctx, logic, inDesigner, viewportBounds.minX, viewportBounds.maxX, viewportBounds.minY, viewportBounds.maxY);
+      if (!_d3On) _drawGround2D(ctx, logic, inDesigner, viewportBounds.minX, viewportBounds.maxX, viewportBounds.minY, viewportBounds.maxY);
     }
 
     const showMapFeatures = logic.isMapDesignerActive || logic.state.isTestMode;
+    if (_d3On) ctx = _d3View!.pen as unknown as CanvasRenderingContext2D;
     const _dragHide = dragHideInfo(logic);
     if (logic.mapState && showMapFeatures) {
       const ovZoom = logic.isMapDesignerActive && !logic.state.isTestMode ? logic.mapDesignerZoom : logic.zoom;
-      const ovHalfW = (width / 2) / ovZoom;
-      const ovHalfH = (height / 2) / ovZoom;
+      const ovHalfW = _d3On ? _d3View!.reachX() : (width / 2) / ovZoom;
+      const ovHalfH = _d3On ? _d3View!.reachY() : (height / 2) / ovZoom;
       const ovCx = logic.isMapDesignerActive && !logic.state.isTestMode ? logic.mapDesignerCamX : logic.cameraX;
       const ovCy = logic.isMapDesignerActive && !logic.state.isTestMode ? logic.mapDesignerCamY : logic.cameraY;
       const ovLeft = ovCx - ovHalfW;
@@ -8720,8 +9512,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
       const _pZoom = _portalsInEditor ? logic.mapDesignerZoom : logic.zoom;
       const camX = _portalsInEditor ? logic.mapDesignerCamX : logic.cameraX;
       const camY = _portalsInEditor ? logic.mapDesignerCamY : logic.cameraY;
-      const viewHalf = (Math.max(width, height) / _pZoom) * 0.6;
-
+      const viewHalf = _d3On ? _d3View!.reachX() : (Math.max(width, height) / _pZoom) * 0.6, viewHalfY = _d3On ? _d3View!.reachY() : viewHalf;
       const _particleFill = '#ffffff';
       const _particleStroke = darkenColor(_particleFill, 0.598);
 
@@ -8736,14 +9527,14 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         if (portal.invisible && logic.state.isTestMode) {
           _pCarry = (portal as CarryMarked)._carryKey !== undefined ? carryFloor(portal as CarryMarked, portal, logic.gameNow()) : 0;
           if (_pCarry <= 0) {
-            if (_allNames) _collectPortalLabel(portal, logic, _pZoom, portal.eventHorizon * 0.85 * portal._scale, portal._opacity, false);
+            if (_allNames) { const _was = _portalLabelText.length; _collectPortalLabel(portal, logic, _pZoom, portal.eventHorizon * 0.85 * portal._scale, portal._opacity, false); if (_d3On) _d3PortalName(portal, _was); }
             continue;
           }
         }
 
         const dxCam = portal.x - camX;
         const dyCam = portal.y - camY;
-        if (Math.abs(dxCam) > viewHalf + portal.tileSize || Math.abs(dyCam) > viewHalf + portal.tileSize) continue;
+        if (Math.abs(dxCam) > viewHalf + portal.tileSize || Math.abs(dyCam) > viewHalfY + portal.tileSize) continue;
 
         const bodyR = portal.eventHorizon * 0.85;
         const scale = portal._scale;
@@ -8751,6 +9542,15 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         const pScale = Math.min(scale, 1.0);
         const scaledR = bodyR * scale;
         const pScaledR = bodyR * pScale;
+
+        if (_d3On) {
+          _d3Portal(logic, portal, opacity, _pCarry);
+          const _was = _portalLabelText.length;
+          if (_allNames && portal.invisible) _collectPortalLabel(portal, logic, _pZoom, scaledR, portal._opacity, false);
+          else _collectPortalLabel(portal, logic, _pZoom, scaledR, opacity, true);
+          _d3PortalName(portal, _was);
+          continue;
+        }
 
         ctx.save();
         ctx.translate(portal.x, portal.y);
@@ -8919,6 +9719,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         if (_bpGhostTank !== null) { fillEnemyRenderData(_bpGhostTank, logic); _drawEditorProtectorGL(ctx, logic, webgl!, width, height, logic.mapEditor.ghostValid ? GHOST_ALPHA : GHOST_ALPHA * 0.5); }
     }
 
+    ctx = _ctxFlat;
     const bulletStrokeWidth = Math.max(MIN_STROKE_SCREEN_PX / logic.zoom, FIXED_STROKE_WIDTH);
 
     const _bulletsArr = logic.bullets;
@@ -8981,7 +9782,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
 
     if (SMALL_FIX.R498 === 0 || _enemyIdToSlot.size > 4 * _enemySlotCount + 64) _enemyIdToSlot.clear();
     _enemySlotCount = 0;
-    if (logic.state.isTestMode) {
+    if (logic.state.isTestMode && !_d3On) {
         const _enemies = logic.state.enemyTanks;
         for (let _ei = 0; _ei < _enemies.length; _ei++) {
             if (!_enemies[_ei].active) continue;
@@ -8998,7 +9799,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         }
     }
 
-    if (_bulletSortLen > 0) {
+    if (_bulletSortLen > 0 && !_d3On) {
         const _playerId = logic.state.playerId;
 
         if (_playerMainBelowIdx.length < _bulletSortLen) {
@@ -9094,7 +9895,11 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     _layerBulletRender.bulletsArr = _bulletsArr;
     _layerBulletRender.enabled = false;
 
-    if (webgl && useWebGL && logic.state.isTestMode) {
+    if (_d3On) {
+        webgl!.setCamera(_camOffX, _camOffY, logic.zoom, width, height);
+        _d3World(ctx, logic, webgl!, width, height, dt);
+    }
+    if (!_d3On && webgl && useWebGL && logic.state.isTestMode) {
         webgl.resize(width, height);
         webgl.setRenderScale(getEffectiveRenderScale());
         webgl.setCamera(_camOffX, _camOffY, logic.zoom, width, height);
@@ -9170,7 +9975,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     _partUnitsReset();
     _peN = 0; _peOpen = _wglUnifiedPassActive; _peUnitN = 0;
     _lookOneDrew = false;
-    if (logic.state.isTestMode && logic.mapState && logic.mapState.portals.length > 0) {
+    if (!_d3On && logic.state.isTestMode && logic.mapState && logic.mapState.portals.length > 0) {
       const _rsPortals = logic.mapState.portals;
       const _rsCamX = logic.cameraX;
       const _rsCamY = logic.cameraY;
@@ -9195,21 +10000,21 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     }
 
     const isMapDesigner = logic.isMapDesignerActive && !logic.state.isTestMode;
-    if (!isMapDesigner && _orphanEnemyBulletLen > 0) {
+    if (!_d3On && !isMapDesigner && _orphanEnemyBulletLen > 0) {
         _renderBulletBatch(ctx, logic, webgl, useWebGL,
             _orphanEnemyBulletIdx, _orphanEnemyBulletLen, _bulletsArr,
             viewportBounds, bulletStrokeWidth,
             width, height, _camOffX, _camOffY);
     }
 
-    if (!isMapDesigner && _fadingBulletLen > 0) {
+    if (!_d3On && !isMapDesigner && _fadingBulletLen > 0) {
         _renderBulletBatch(ctx, logic, webgl, useWebGL,
             _fadingBulletIdx, _fadingBulletLen, _bulletsArr,
             viewportBounds, bulletStrokeWidth,
             width, height, _camOffX, _camOffY);
     }
 
-    if (logic.state.isTestMode) {
+    if (!_d3On && logic.state.isTestMode) {
         const _pLayerCount = logic.state.bodyLayers.length;
         const _pTurretCount = logic.state.turrets.length;
         const _pSeeThroughRes = SEE_THROUGH_ROUTE.ON !== 0 && designHasSeeThroughPart(logic.state.tankOpacity, logic.state.bodyLayers, logic.state.turrets);
@@ -9405,7 +10210,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         }
     }
 
-    if (!isMapDesigner && !PHOTO_MODE && !logic.controlling) {
+    if (!_d3On && !isMapDesigner && !PHOTO_MODE && !logic.controlling) {
         const invisAlpha = _playerShownAlpha(logic);
         const _specFading = logic.playerSpectateShown() < 1;
         const ghostModeAlpha = (logic.playerGhostLook ? 0.3 : 1.0) * invisAlpha;
@@ -9998,7 +10803,13 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                 const poly = i < _nPolys ? _polys[i] : i < _nPuffEnd ? _puffs[i - _nPolys] : _props[i - _nPuffEnd];
                 if (!poly.isPolyhedron || !poly.active || poly.opacity <= 0) continue;
                 if (!isInViewport(poly.position.x, poly.position.y, _solidCullRadius(poly), viewportBounds)) continue;
-                const pAlpha = poly.opacity / 255;
+                let pAlpha = poly.opacity / 255;
+                if (poly.baseOpacity < 1.0) {
+                    const _shNear = logic.shadowShapeNearness(poly);
+                    const _shFl = (poly as CarryMarked)._carryKey !== undefined ? carryFloor(poly as CarryMarked, poly.id, logic.gameNow()) : 0;
+                    if (_shNear <= 0 && _shFl <= 0) continue;
+                    pAlpha = Math.max(pAlpha * _shNear, _shFl);
+                }
                 drawPolygonWithScratch(ctx, logic, poly, pAlpha);
             }
         }
@@ -10091,7 +10902,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
 
     const polyStrokeWidth = Math.max(MIN_STROKE_SCREEN_PX / logic.zoom, FIXED_STROKE_WIDTH);
 
-    if (!_wglWasActive) {
+    if (!_wglWasActive && !_d3On) {
         const pswBkt = Math.round(polyStrokeWidth * 100) / 100;
         let polyTransformDirty = false;
 
@@ -10119,7 +10930,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
 
             const sz = poly.size * poly.growth;
 
-            const useScratch = finalAlpha < 0.99 || poly.isAnimatedColor || poly.damageOverlay > 0 || poly.isPolyhedron || poly.look !== null;
+            const useScratch = finalAlpha < 0.99 || poly.isAnimatedColor || poly.damageOverlay > 0 || poly.isPolyhedron || poly.look !== null || (logic.admin.shapeTeamOn && logic.admin.shapeWearsMine(poly));
 
             if (useScratch) {
                 if (polyTransformDirty) { _restoreCameraTransform(ctx, logic, width, height); polyTransformDirty = false; }
@@ -10157,11 +10968,11 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     }
 
     if (!inDesigner || _edGL) { _keptMap.release(); if (SMALL_FIX.G961 !== 0) { _kmMap = null; _kmLook = null; } }
-    if ((inDesigner && !_edGL) || (logic.state.isTestMode && logic.state.debugMode && logic.state.dbgShowAreaMarks && !(SMALL_FIX.MC1117 !== 0 && _mcHolds(logic)))) _drawEditorAreaMarks(ctx, logic, width, height, dt, _dragHide);
+    if ((inDesigner && !_edGL) || (logic.state.isTestMode && logic.state.debugMode && logic.state.dbgShowAreaMarks && !(SMALL_FIX.MC1117 !== 0 && _mcHolds(logic)))) _drawEditorAreaMarks(ctx, logic, width, height, dt, _dragHide, viewportBounds);
     else { _keptAreaMarks.release(); if (SMALL_FIX.CH074 !== 0) { _kamMap = null; _kamCfg = null; _kamAreas = null; } }
     if (inDesigner && _edGL && webgl !== null) _drawEditorAreasGL(ctx, logic, webgl, width, height, _dragHide);
     if (!inDesigner || !_edGL) _releaseEditorMapGL(webgl);
-    if (!_wglWasActive && showMapFeatures && logic.mapState) {
+    if (!_wglWasActive && !_d3On && showMapFeatures && logic.mapState) {
       if (inDesigner && _edGL && webgl !== null) {
         _kmMap = null;
         _drawEditorMapGL(ctx, logic, webgl, width, height, _dragHide);
@@ -10209,7 +11020,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         }
     }
 
-    if (_wallIgnoreBulletLen > 0 || _wallIgnoreCount > 0) {
+    if (!_d3On && (_wallIgnoreBulletLen > 0 || _wallIgnoreCount > 0)) {
         if (_wallIgnoreBulletLen > 0) {
             if (useWebGL && webgl) {
                 webgl.beginFrame();
@@ -10249,19 +11060,20 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
       for (let _li = 0; _li < _portalLabelText.length; _li++) {
         const _lInvZ = 1 / _portalLabelZoom[_li];
         ctx.globalAlpha = _portalLabelAlpha[_li];
-        let _lY = _portalLabelY[_li];
+        let _lY = _portalLabelY[_li], _lX = _portalLabelX[_li];
+        if (_d3On) { _d3View!.at(_lX, _lY, _d3PortalUp[_li]); _lX = _d3View!.x; _lY = _d3View!.y; ctx.globalAlpha *= _d3View!.s; }
         const _lSub = _portalLabelSub[_li];
         if (_lSub) {
           ctx.font = `bold ${22 * _lInvZ}px "Ubuntu", "Inter", sans-serif`;
           ctx.lineWidth = 4 * _lInvZ;
-          ctx.strokeText(_lSub, _portalLabelX[_li], _lY);
-          ctx.fillText(_lSub, _portalLabelX[_li], _lY);
+          ctx.strokeText(_lSub, _lX, _lY);
+          ctx.fillText(_lSub, _lX, _lY);
           _lY -= 26 * _lInvZ;
         }
         ctx.font = `bold ${42 * _lInvZ}px "Ubuntu", "Inter", sans-serif`;
         ctx.lineWidth = 6 * _lInvZ;
-        ctx.strokeText(_portalLabelText[_li], _portalLabelX[_li], _lY);
-        ctx.fillText(_portalLabelText[_li], _portalLabelX[_li], _lY);
+        ctx.strokeText(_portalLabelText[_li], _lX, _lY);
+        ctx.fillText(_portalLabelText[_li], _lX, _lY);
       }
       ctx.restore();
     }
@@ -10270,6 +11082,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     if (logic.state.showHPBars && logic.state.isTestMode && !_photoHide) {
         _barCamX = logic.cameraX;
         _barHalfView = tagHalfView(width, height, logic.zoom);
+        _barThin = width / (850 * logic.zoom);
         if (logic.state.showHealthBar && logic.state.tankHpBarOpacity > 0.01 && !logic.tankDying && !PHOTO_MODE && !logic.controlling) {
             const entityRadius = playerRenderSizePx(logic) / 2;
             const visualRadius = playerBodyRadiusPx(logic);
@@ -10277,7 +11090,7 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
             const pct = Math.max(0, logic.state.tankDisplayHealth / maxHp);
             const maxShield = logic.state.tankShieldCapacity * logic.getStatMultiplier('shieldCapacity');
             const shieldPct = maxShield > 0 ? Math.max(0, logic.state.tankDisplayShield / maxShield) : 0;
-            const _pHpAlpha = logic.state.tankHpBarOpacity * tagBarAlphaAt(
+            const _pHpAlpha = (1 - hudHealthAlpha(hudHealth.k)) * logic.state.tankHpBarOpacity * tagBarAlphaAt(
                 _barEdge(logic.tankPos.x, entityRadius),
                 SMALL_FIX.R1168 !== 0 ? logic.playerSpectateShown() : _playerShownAlpha(logic));
             drawHealthBar(ctx, logic.tankPos.x, logic.tankPos.y,
@@ -10348,11 +11161,8 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         chatDone(webgl, _camOffX, _camOffY, logic.zoom, width, height);
     }
 
-    if (SMALL_FIX.G723 !== 0 && logic.matchSerial !== _fogMatch) { _fogMatch = logic.matchSerial; _fog.reset(); }
-    if (logic.state.isTestMode && (logic.dark.live || _fog.any) && !(logic.state.debugMode && logic.state.dbgDarkNoFog) && !logic.dkPlayerSeesAll) {
-        const _fhw = (width / 2) / logic.zoom, _fhh = (height / 2) / logic.zoom;
-        _fog.update(logic.dark, logic.fogLight(), logic.darkLos, logic.cameraX - _fhw, logic.cameraY - _fhh, logic.cameraX + _fhw, logic.cameraY + _fhh,
-            dt > 0 && dt < 0.25 ? dt : 1 / 60, logic.gameNow() / 1000, logic.fogWalls());
+    if (_d3On ? _d3FogOn : _fogNow(logic, width, height, dt, false)) {
+        if (_d3On) _d3Fog(logic);
         const _fn = _fog.n, _fo = _fog.out;
         if (_fn > 0) {
             const _fgl = webgl !== null && useWebGL ? webgl : null;
@@ -10444,14 +11254,15 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                         ctx.lineWidth = 3 * _ndInv;
                         ctx.setLineDash(_AI_DASH_FOLLOW);
                         ctx.beginPath();
-                        ctx.moveTo(enemy.position.x, enemy.position.y);
+                        _sgAt(enemy.position.x, enemy.position.y, 0);
+                        ctx.moveTo(_sgX, _sgY);
                         for (let _ndI = 0; _ndI < _ndLen; _ndI++) {
-                            ctx.lineTo(enemy.navDbgPath[_ndI * 2], enemy.navDbgPath[_ndI * 2 + 1]);
+                            _sgAt(enemy.navDbgPath[_ndI * 2], enemy.navDbgPath[_ndI * 2 + 1], 0);
+                            ctx.lineTo(_sgX, _sgY);
                         }
                         ctx.stroke();
                         ctx.setLineDash(_AI_DASH_NONE);
-                        const _ndEx = enemy.navDbgPath[(_ndLen - 1) * 2];
-                        const _ndEy = enemy.navDbgPath[(_ndLen - 1) * 2 + 1];
+                        const _ndEx = _sgX, _ndEy = _sgY;
                         if (enemy.navDbgPathStalled) {
                             ctx.strokeStyle = 'rgba(255, 23, 68, 0.95)';
                             ctx.lineWidth = 4 * _ndInv;
@@ -10471,7 +11282,8 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                     if (enemy.aiState === 'following' && (_ndD0 < 0 || _ndD0 >= 65535)) {
                         ctx.fillStyle = 'rgba(255, 23, 68, 0.95)';
                         ctx.beginPath();
-                        ctx.arc(enemy.position.x, enemy.position.y - enemy.size / 2 - 14 * _ndInv, 7 * _ndInv, 0, Math.PI * 2);
+                        _sgAt(enemy.position.x, enemy.position.y, 0);
+                        ctx.arc(_sgX, _sgY - enemy.size * _sgK / 2 - 14 * _ndInv, 7 * _ndInv, 0, Math.PI * 2);
                         ctx.fill();
                     }
                     const _ndSk = enemy.navDbgSteerKind ?? 0;
@@ -10481,11 +11293,13 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                         ctx.strokeStyle = _ndSc;
                         ctx.lineWidth = 2 * _ndInv;
                         ctx.beginPath();
-                        ctx.moveTo(enemy.position.x, enemy.position.y);
-                        ctx.lineTo(enemy.navDbgSteerX ?? 0, enemy.navDbgSteerY ?? 0);
+                        _sgAt(enemy.position.x, enemy.position.y, 0);
+                        ctx.moveTo(_sgX, _sgY);
+                        _sgAt(enemy.navDbgSteerX ?? 0, enemy.navDbgSteerY ?? 0, 0);
+                        ctx.lineTo(_sgX, _sgY);
                         ctx.stroke();
                         ctx.beginPath();
-                        ctx.arc(enemy.navDbgSteerX ?? 0, enemy.navDbgSteerY ?? 0, 7 * _ndInv, 0, Math.PI * 2);
+                        ctx.arc(_sgX, _sgY, 7 * _ndInv, 0, Math.PI * 2);
                         ctx.stroke();
                     }
                     const _ndRing = _ndB === 1 ? '#ffffff' : _ndB === 2 ? '#00e676'
@@ -10500,7 +11314,8 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                         ctx.globalAlpha = enemy.navDbgCoast ? 0.35 : 0.9;
                         ctx.lineWidth = 3.5 * _ndInv;
                         ctx.beginPath();
-                        ctx.arc(enemy.position.x, enemy.position.y, enemy.size / 2 + 14 * _ndInv, 0, Math.PI * 2);
+                        _sgAt(enemy.position.x, enemy.position.y, 0);
+                        ctx.arc(_sgX, _sgY, enemy.size * _sgK / 2 + 14 * _ndInv, 0, Math.PI * 2);
                         ctx.stroke();
                         ctx.globalAlpha = 1;
                     }
@@ -10511,9 +11326,12 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                     ctx.lineWidth = 3 * _ndInv;
                     const _ndVeto = enemy.navDbgVetoShown ?? 0;
                     const _ndTxt = `B${_ndB} d${_ndD0 >= 65535 ? 'X' : _ndD0} f${enemy.navDbgFailsShown ?? 0}${_ndVeto > 0 ? ` v${_ndVeto}` : ''}`;
-                    const _ndTy = enemy.position.y + enemy.size / 2 + 24 * _ndInv;
-                    ctx.strokeText(_ndTxt, enemy.position.x, _ndTy);
-                    ctx.fillText(_ndTxt, enemy.position.x, _ndTy);
+                    _sgAt(enemy.position.x, enemy.position.y, 0);
+                    const _ndTy = _sgY + enemy.size * _sgK / 2 + 24 * _ndInv;
+                    ctx.globalAlpha = _sgS;
+                    ctx.strokeText(_ndTxt, _sgX, _ndTy);
+                    ctx.fillText(_ndTxt, _sgX, _ndTy);
+                    ctx.globalAlpha = 1;
                     ctx.textAlign = 'left';
                 }
                 if (_ndGiveUpOn) {
@@ -10528,9 +11346,12 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
                     const _ndGuKind = enemy.navDbgGiveUpKind ?? 0;
                     const _ndGuTxt = _ndGuKind === 1 ? 'GAVE UP: NO ROUTE'
                         : _ndGuKind === 3 ? 'GAVE UP: TOO FAR' : 'GAVE UP: STARVED';
-                    const _ndGuY = enemy.position.y + enemy.size / 2 + 42 * _ndInv2;
-                    ctx.strokeText(_ndGuTxt, enemy.position.x, _ndGuY);
-                    ctx.fillText(_ndGuTxt, enemy.position.x, _ndGuY);
+                    _sgAt(enemy.position.x, enemy.position.y, 0);
+                    const _ndGuY = _sgY + enemy.size * _sgK / 2 + 42 * _ndInv2;
+                    ctx.globalAlpha = _sgS;
+                    ctx.strokeText(_ndGuTxt, _sgX, _ndGuY);
+                    ctx.fillText(_ndGuTxt, _sgX, _ndGuY);
+                    ctx.globalAlpha = 1;
                     ctx.textAlign = 'left';
                 }
                 ctx.restore();
@@ -10567,12 +11388,12 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
         if (ctx.canvas.style.cursor !== _want) ctx.canvas.style.cursor = _want;
     } else {
         const _cw = canvasGestureCursor(logic);
-        const _cwHud = _cw || (logic.state.isTestMode ? hudCanvasCursor() : '');
+        const _cwHud = logic.state.isTestMode && lookTurns() ? 'none' : _cw || (logic.state.isTestMode ? hudCanvasCursor() : '');
         if (ctx.canvas.style.cursor !== _cwHud) ctx.canvas.style.cursor = _cwHud;
     }
 
     if (logic.state.isTestMode) {
-        const _sb = logic.shrinkBox();
+        const _sb = signs3D() !== null ? null : logic.shrinkBox();
         if (_sb !== null) {
             const z = logic.zoom, cx = logic.cameraX, cy = logic.cameraY;
             const x0 = width / 2 + (-_sb.hx - cx) * z, x1 = width / 2 + (_sb.hx - cx) * z;
@@ -10630,13 +11451,16 @@ function render(ctx: CanvasRenderingContext2D, logic: GameLogic, dt: number, act
     if (logic.state.isTestMode && !logic.state.paused && _mmLastW > 0 && !_photoHide && !(SMALL_FIX.G699 !== 0 && _tripDarkNow >= 1)) {
         _drawAboveMinimapHUD(ctx, logic, dt * 1000);
     }
+    if (_d3Slant > 0 && logic.state.isTestMode && !_photoHide && !mobileActive() && !logic.state.paused && (_d3Mid() || (getEye3D() === 0 && _d3View!.chase.k > 0))) _d3Cross(ctx, ctx.canvas.width, ctx.canvas.height);
     if (logic.state.isTestMode && !_photoHide && mobileActive() && logic.state.playerDead !== true) {
         const _live = !logic.state.playerDead && !logic.tankDying && logic.spectatedTank() === null;
         const _cw = ctx.canvas.width, _ch = ctx.canvas.height, _z = logic.zoom;
         _touch.checkTank(logic);
+        _touch.checkLook(logic);
+        _sgAt(logic.tankPos.x, logic.tankPos.y, 0);
         drawTouchControls(ctx, _touch, _cw, _ch, isGameDark(),
-            _live ? _cw / 2 + (logic.tankPos.x - logic.cameraX) * _z : NaN,
-            _live ? _ch / 2 + (logic.tankPos.y - logic.cameraY) * _z : NaN,
+            _live ? _cw / 2 + (_sgX - logic.cameraX) * _z : NaN,
+            _live ? _ch / 2 + (_sgY - logic.cameraY) * _z : NaN,
             _live ? playerBodyRadiusPx(logic) * _z : 0);
     }
 
@@ -11154,7 +11978,7 @@ let _hudFitInfoL10 = 0;
 let _hudFitWm10 = 0;
 let _hudFitWmL10 = 0;
 
-const _HUD_WATERMARK = 'iStrongEngine';
+const _HUD_WATERMARK = 'istrong.pages.dev';
 const _HUD_WM_C0 = '#6554ff';
 const _HUD_WM_C1 = '#a78bfa';
 
@@ -11253,6 +12077,15 @@ let _mmCachedMagic = -1;
 let _mmMoveCanvas: OffscreenCanvas | null = null;
 let _mmMoveCtx: OffscreenCanvasRenderingContext2D | null = null;
 let _mmMoveVerDrawn = -1;
+const PICTURE_WAIT_MS = 2500, GL_WAIT_MS = 4000;
+onPicturesLost(() => {
+    scratchCanvas = null; scratchCtx = null; _presetCompCanvas = null; _presetCompCtx = null; _lookUnitCanvas = null; _lookUnitCtx = null;
+    if (_nestMake === null) { _nestCtx = null; _nestUsed = false; }
+    _shapeCache.clear(); _lastShapeKey = ''; _lastShapeEntry = null; clearEnemyDeathCanvasCache();
+    _keptMap.drop(); _keptAreaMarks.drop(); _keptGround.drop();
+    _mmStaticCanvas = null; _mmStaticCtx = null; _mmCachedMapRef = null; _mmMoveCanvas = null; _mmMoveCtx = null; _mmMoveVerDrawn = -1;
+    _d3Old = null; _d3OldAt = -1e9;
+});
 let _mmCachedPanel = -1;
 function _mmStaticCanvasOf(pixW: number, pixH: number): OffscreenCanvasRenderingContext2D {
     const w = Math.round(pixW);
@@ -11401,11 +12234,30 @@ function _mobFit(target: boolean, W: number, H: number, mmW: number, mmH: number
     const ySkill = target ? HUD_UP_ORIGIN + mobHud.tileRowsTarget * HUD_UP_PITCH : mobHud.ySkill;
     const skillP = target ? mobHud.skillTarget : mobHud.skillShown;
     f.mmY = ySkill + skillP * MOB_SK_BLOCK;
+    f.plusW = cameras3D() ? MOB_PLUS_ROW_W + MOB_BTN_GAP + MOB_BTN_H : MOB_PLUS_ROW_W;
     f.boardRows = mobHud.boardRows;
     f.boardTop = mobBoardTop(tileP, mobHud.tileColY, skillP, mobHud.skillReach, ySkill);
     return mobFitAll(f, target ? _mfTarget : _mfNow);
 }
 
+function _mmArrow(ctx: CanvasRenderingContext2D, logic: GameLogic, watched: { angle: number } | null, x: number, y: number, r: number): void {
+    const ch = _d3View!.chase;
+    let a = ch.yaw - Math.PI / 2;
+    if (ch.k < 1) {
+        const m = Math.max(0, (ch.k - 0.35) / 0.65), w = m * m * (3 - 2 * m), to = a;
+        if (watched !== null) { const d = to - watched.angle; a = watched.angle + w * (d - 2 * Math.PI * Math.round(d / (2 * Math.PI))); }
+        else {
+            if (ch.k <= 0 || getEye3D() === 0) a = Math.atan2(logic.getMouseWorldY() - logic.tankPos.y, logic.getMouseWorldX() - logic.tankPos.x);
+            if (logic.state.reverseTank) a += Math.PI * (1 - w);
+        }
+    }
+    const c = Math.cos(a) * r, s = Math.sin(a) * r;
+    ctx.moveTo(x + 1.85 * c, y + 1.85 * s);
+    ctx.lineTo(x - 1.25 * c - 1.25 * s, y - 1.25 * s + 1.25 * c);
+    ctx.lineTo(x - 0.65 * c, y - 0.65 * s);
+    ctx.lineTo(x - 1.25 * c + 1.25 * s, y - 1.25 * s - 1.25 * c);
+    ctx.closePath();
+}
 function drawMinimap(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: number, logic: GameLogic) {
     let ms = logic.mapState;
     if (!ms) return;
@@ -11495,7 +12347,7 @@ function drawMinimap(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: nu
     }
     const _mmHw = halloweenLook(logic);
     const _mmPumpkinDot = (_mmHw !== null && _mmHw.pumpkin !== null) ? hudMinimapDot(bodyFill(_mmHw.pumpkin.body.color, _mmHw.pumpkin.body.colorMap), _isDarkMode) : '';
-    const _mmMoves = portalMoveCount();
+    const _mmMoves = portalMoveCount() + logic.portalMovesNow;
     const _mmRef: object = _mmAll ? logic.areaStates[0] : ms;
     if (_mmRef !== _mmCachedMapRef || _mmAll !== _mmCachedAll || picW !== _mmCachedW || picH !== _mmCachedH || activePortalCount !== _mmCachedActivePortals || logic.admin.mapVer !== _mmCachedPanel || logic.mevAreaVer !== _mmCachedAreaVer || logic.mmMapVer !== _mmCachedMagic || _mmPumpkinDot !== _mmCachedPumpkinDot || _mmMoves !== _mmCachedPortalMoves) {
         _mmCachedActivePortals = activePortalCount;
@@ -11583,7 +12435,7 @@ function drawMinimap(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: nu
     const _mmTeamActive = SMALL_FIX.G836 !== 0 ? logic.mmTeamRule() : teamColourMode(kindMode(_mmGm)) && logic.state.isTestMode;
     const _mmPg = logic.playerGroupId;
     const _mmPlayerTeam = _mmTeamActive ? logic.getPlayerTeam() : null;
-    const _mmPDread = logic.mmPlayerIsDread();
+    const _mmPDread = logic.mmPlayerIsDread() && !(SMALL_FIX.R1462 !== 0 && _mmTeamActive && _mmPlayerTeam !== dreadTeamId());
     const _mmManhunt = isManhuntMode(kindMode(_mmGm)) && logic.state.isTestMode;
     const _mmLeaderId = _mmManhunt ? logic.state.manhuntLeaderId : null;
 
@@ -11674,7 +12526,8 @@ function drawMinimap(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: nu
     pfx = pfx < 0 ? 0 : pfx > 1 ? 1 : pfx;
     pfy = pfy < 0 ? 0 : pfy > 1 ? 1 : pfy;
     ctx.beginPath();
-    if (SMALL_FIX.G1002 !== 0) ctx.arc(_mmPX + pfx * _mmPW, _mmPY + pfy * _mmPH, dotR, 0, Math.PI * 2);
+    if (_d3Slant >= 0.5 && _d3View !== null) _mmArrow(ctx, logic, _mmW, _mmPX + pfx * _mmPW, _mmPY + pfy * _mmPH, dotR);
+    else if (SMALL_FIX.G1002 !== 0) ctx.arc(_mmPX + pfx * _mmPW, _mmPY + pfy * _mmPH, dotR, 0, Math.PI * 2);
     else ctx.arc(mmX + pfx * mmW, mmY + pfy * mmH, dotR, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
@@ -11697,7 +12550,9 @@ function _barCentreY(y: number, visualRadius: number, growthScale: number): numb
 
 let _barCamX = 0;
 let _barHalfView = Infinity;
+let _barThin = 0;
 function _barEdge(x: number, entityRadius: number): number {
+    if (signs3D() !== null) return 1;
     return tagEdge(x - _barCamX, entityRadius, _barHalfView);
 }
 
@@ -11724,6 +12579,16 @@ function _hpBlend(variant: number, q: number): string {
     return c;
 }
 
+let _bX = 0, _bY = 0, _bE = 0, _bV = 0, _bG = 1, _bA = 0;
+function _barShown(s3: Signs, wx: number, wy: number, entityR: number, wr: number, growth: number, alpha: number): void {
+    s3.at(wx, wy, wr * 0.35);
+    _bX = s3.x; _bY = s3.y; _bE = entityR * s3.k; _bV = wr * s3.k; _bG = growth * Math.max(0.75, s3.k); _bA = 0;
+    const thick = 2 * HUD_HP_TRACK_R * _bG; if (thick < _barThin) alpha *= Math.max(0, thick / _barThin * 3 - 2);
+    _bY += s3.foot(wx, wy, wr, _bY + HUD_HP_R_FACTOR * _bV); alpha *= s3.s;
+    if (!(alpha > 0.004)) return;
+    _bA = alpha * s3.veil(wx, wy, _bX, _barCentreY(_bY, _bV, _bG), _bE);
+}
+
 function drawHealthBar(
     ctx: CanvasRenderingContext2D,
     x: number, y: number,
@@ -11736,6 +12601,12 @@ function drawHealthBar(
     growthScale: number = 1
 ): void {
     if (!(alpha > 0)) return;
+    const s3 = signs3D();
+    if (s3 !== null) {
+        _barShown(s3, x, y, entityRadius, visualRadius, growthScale, alpha);
+        if (!(_bA > 0.004)) return;
+        x = _bX; y = _bY; entityRadius = _bE; visualRadius = _bV; growthScale = _bG; alpha = _bA;
+    }
     const barY = _barCentreY(y, visualRadius, growthScale);
     const rT = HUD_HP_TRACK_R * growthScale;
     const rF = HUD_HP_FILL_R * growthScale;
@@ -12356,7 +13227,7 @@ function drawPolygonShape(ctx: CanvasRenderingContext2D, logic: GameLogic, poly:
     const halfSz = sz / 2;
     const sides = poly.baseSides;
 
-    let baseCol = shapeFill(poly.color, poly.colorMap, poly.isCrasher);
+    let baseCol = logic.admin.shapeTeamOn && (SMALL_FIX.G656 !== 0 ? logic.admin.shapeWearsMine(poly) : logic.admin.shapeOnMyTeam(poly)) ? _adminPlayerFill(logic) : shapeFill(poly.color, poly.colorMap, poly.isCrasher);
     if (poly.isAnimatedColor) {
         baseCol = getWorldAnimatedColor(poly.animationType, _isDarkMode);
     }
@@ -13509,9 +14380,11 @@ function drawEnemyHPBar(ctx: CanvasRenderingContext2D, logic: GameLogic, enemy: 
 
     if (logic.state.debugShowAILogic && logic.state.dbgAiFearMeter && enemy.fearHeat > 1) {
         const _fhPct = (enemy.fearHeat > 100 ? 100 : enemy.fearHeat) / 100;
-        _pushFleeHeatBar(enemy.position.x, enemy.position.y,
-            entityRadius, visualRadius, _fhPct,
-            enemy.hpBarOpacity, enemy.growthScale);
+        const s3 = signs3D();
+        if (s3 !== null) {
+            _barShown(s3, enemy.position.x, enemy.position.y, entityRadius, visualRadius, enemy.growthScale, enemy.hpBarOpacity);
+            if (_bA > 0.004) _pushFleeHeatBar(_bX, _bY, _bE, _bV, _fhPct, _bA, _bG);
+        } else _pushFleeHeatBar(enemy.position.x, enemy.position.y, entityRadius, visualRadius, _fhPct, enemy.hpBarOpacity, enemy.growthScale);
     }
 }
 
@@ -13728,7 +14601,9 @@ function drawPreviewTurret(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
     if (!gpu) sCtx.restore();
 
     const _gA = SMALL_FIX.G1001 !== 0 ? 0.6 * partOpacityOf(t.opacity) : 0.6;
-    const drawOneAtOffset = (relAngle: number, xOff: number, yOff: number) => {
+    const _side1358 = SMALL_FIX.R1358 !== 0 ? (logic.state.placeSideOffset ?? 0) * _ratioSideCorr : 0;
+    const drawOneAtOffset = (relAngle: number, xOff: number, yOff: number, mir = 1) => {
+        if (_side1358 !== 0) { xOff -= Math.sin(relAngle) * _side1358 * mir; yOff += Math.cos(relAngle) * _side1358 * mir; }
         if (gpu) {
             const lx = xOff * posSizePx / 2, ly = yOff * posSizePx / 2;
             if (!isAuto) {
@@ -13821,7 +14696,7 @@ function drawPreviewTurret(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
       const _w18L1SideCorr = computeSideCorr(_w18Layer1.sides, logic.state.tankSides);
       const _w18L1SizePx = _w18BaseSizePx * _w18Layer1.sizeRatio;
       const _w18L1ApothemFrac = getRealSizeFactor(_w18Layer1.sides) * Math.cos(Math.PI / _w18Layer1.sides);
-      const _w18L1XOffBakedW15 = refXOff * _w18L1SideCorr + (_w18L1ApothemFrac - _w18L1SideCorr * _w18ApothemFracMain);
+      const _w18L1XOffBakedW15 = refXOff * _w18L1SideCorr + (SMALL_FIX.C621 !== 0 && logic.state.tankSides < 3 ? 0 : _w18L1ApothemFrac - _w18L1SideCorr * _w18ApothemFracMain);
       const _w18L1ScaledLen = refLength * _w18L1SideCorr + (1 - _w18L1SideCorr) * 0.9056;
       const _w18L1TLenBaked = (_w18L1ScaledLen - 1) * (_w18L1SizePx / 2 + _w18L1SizePx * 10 - _w18L1SizePx * 0.01) / 99 + _w18L1SizePx * 0.01;
       const _w18TargetVisible = (_w18L1XOffBakedW15 - _w18L1ApothemFrac) * _w18L1SizePx / 2 + _w18L1TLenBaked;
@@ -13838,7 +14713,7 @@ function drawPreviewTurret(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
 
     if (_csOn) {
         const n = logic.customSnapPlan(), P = logic.csPlan;
-        for (let i = 0; i < n; i++) drawOneAtOffset(P.a[i], P.x[i], P.y[i]);
+        for (let i = 0; i < n; i++) drawOneAtOffset(P.a[i], P.x[i], P.y[i], i > 0 && !logic.state.autoPlacement ? -1 : 1);
         return;
     }
     if (logic.state.autoPlacement) {
@@ -13879,7 +14754,7 @@ function drawPreviewTurret(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
         drawOneAtOffset(relativeAngle, _plsOut.xOff, _plsOut.yOff);
         if (logic.state.mirrorMode) {
             _previewLayerShift(prevEffX, -prevEffY, -relativeAngle, layerShift);
-            drawOneAtOffset(-relativeAngle, _plsOut.xOff, _plsOut.yOff);
+            drawOneAtOffset(-relativeAngle, _plsOut.xOff, _plsOut.yOff, -1);
         }
     }
 }
@@ -13980,7 +14855,8 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
 
     const snapPresetShift = 0;
 
-    const _w15SideCorr = (logic.state.snapPlacement && activeSides >= 3 && logic.state.tankSides >= 3)
+    const _round1356 = SMALL_FIX.R1356 !== 0 && setGoesRound(previewTurrets), _fit1356 = logic.state.snapPlacement && !_round1356;
+    const _w15SideCorr = (_fit1356 && activeSides >= 3 && logic.state.tankSides >= 3)
         ? computeSideCorr(activeSides, logic.state.tankSides)
         : 1.0;
     let _scaledTurrets: Turret[];
@@ -14003,10 +14879,10 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
 
     _presetFitIn.pieces = _scaledTurrets;
     _presetFitIn.activeSides = activeSides;
-    _presetFitIn.snapEnabled = logic.state.snapPlacement;
+    _presetFitIn.snapEnabled = _fit1356;
     _presetFitIn.barrelSizePx = layerSizePx;
     const _l1L1037 = logic.state.bodyLayers[0];
-    const _l1Scale1037 = SMALL_FIX.G1037 !== 0 && _l1L1037 !== undefined && logic.state.snapPlacement && _l1L1037.sides >= 3 && previewTurrets.length > 0
+    const _l1Scale1037 = SMALL_FIX.G1037 !== 0 && _l1L1037 !== undefined && _fit1356 && _l1L1037.sides >= 3 && previewTurrets.length > 0
       ? layer1FitScale(previewTurrets, _l1L1037.sides, computeSideCorr(_l1L1037.sides, logic.state.tankSides), tankSizeFromSlider(logic.state.tankSize) * _l1L1037.sizeRatio)
       : NaN;
     const presetWidthFitAdj = computeWidthFitAdjustment(_presetFitIn);
@@ -14024,11 +14900,12 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
                         && logic.state.activeBodyLayerId !== null
                         && logic.state.activeBodyLayerId !== _w18Layer1.id
                         && activeSides >= 3
-                        && logic.state.snapPlacement
+                        && _fit1356
                         && (SMALL_FIX.G982 !== 0 && _w18Layer1.solidId !== undefined && layerSolidOf(_w18Layer1) !== null ? 0 : _w18Layer1.sides) >= 3
                         && previewTurrets.length > 0);
     let _w15XShift: number;
-    if (_w18UseW18) {
+    if (_round1356) _w15XShift = 0;
+    else if (_w18UseW18) {
       const _w18BaseSizePx = tankSizeFromSlider(logic.state.tankSize);
       let _w18RefPiece = previewTurrets[0];
       for (let i = 0; i < previewTurrets.length; i++) {
@@ -14040,7 +14917,7 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
       const _w18L1SizePx = _w18BaseSizePx * _w18Layer1.sizeRatio;
       const _w18L1ApothemFrac = getRealSizeFactor(_w18Layer1.sides) * Math.cos(Math.PI / _w18Layer1.sides);
       const _w18L1Scale = Number.isNaN(_l1Scale1037) ? _w18L1SideCorr : _l1Scale1037;
-      const _w18L1XOffBakedW15 = refXOff * _w18L1Scale + (_w18L1ApothemFrac - _w18L1Scale * _w15ApothemFracMain);
+      const _w18L1XOffBakedW15 = refXOff * _w18L1Scale + (SMALL_FIX.C621 !== 0 && logic.state.tankSides < 3 ? 0 : _w18L1ApothemFrac - _w18L1Scale * _w15ApothemFracMain);
       const _w18L1ScaledLen = refLength * _w18L1Scale + (1 - _w18L1Scale) * 0.9056;
       const _w18L1TLenBaked = (_w18L1ScaledLen - 1) * (_w18L1SizePx / 2 + _w18L1SizePx * 10 - _w18L1SizePx * 0.01) / 99 + _w18L1SizePx * 0.01;
       const _w18TargetVisible = (_w18L1XOffBakedW15 - _w18L1ApothemFrac) * _w18L1SizePx / 2 + _w18L1TLenBaked;
@@ -14049,6 +14926,8 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
       const _w18ActiveTLenBaked = (_w18ActiveScaledLen - 1) * (_w18ActiveSizePx / 2 + _w18ActiveSizePx * 10 - _w18ActiveSizePx * 0.01) / 99 + _w18ActiveSizePx * 0.01;
       const _w18RefXOffBaked = _w15ApothemFracLayer + 2 * (_w18TargetVisible - _w18ActiveTLenBaked) / _w18ActiveSizePx;
       _w15XShift = _w18RefXOffBaked - refXOff * _w15CombinedScale;
+    } else if (SMALL_FIX.C621 !== 0 && (activeSides < 3 || logic.state.tankSides < 3)) {
+      _w15XShift = 0;
     } else {
       _w15XShift = _w15ApothemFracLayer - _w15CombinedScale * _w15ApothemFracMain;
     }
@@ -14111,7 +14990,9 @@ function drawPresetPreview(ctx: CanvasRenderingContext2D, logic: GameLogic, pass
     cCtx.scale(compCs, compCs);
     }
 
-    for (let ti = 0; ti < previewTurrets.length; ti++) {
+    const _order1351 = logic.presetDrawOrder(previewTurrets);
+    for (let oi = 0; oi < _order1351.length; oi++) {
+        const ti = _order1351[oi];
         const t = previewTurrets[ti];
         const isAbove = t.aboveTankBody ?? false;
         if (pass === 'below' && isAbove) continue;
@@ -14435,10 +15316,13 @@ function _drawAutoSubTurretPreview0(ctx: CanvasRenderingContext2D, logic: GameLo
         ctx.clip('evenodd');
     }
 
-    const drawSubGhost = (relAngle: number, yOff: number) => {
+    const _side1358 = SMALL_FIX.R1358 !== 0 ? logic.state.autoSubTurretPlaceSideOffset ?? 0 : 0;
+    const drawSubGhost = (relAngle: number, yOff: number, mir = 1) => {
+        const xOff = subT.xOffset - Math.sin(relAngle) * _side1358 * mir;
+        yOff += Math.cos(relAngle) * _side1358 * mir;
         if (gpu) {
             const pa = parent.angle, pc = Math.cos(pa), ps = Math.sin(pa);
-            const ax = subT.xOffset * subSizePx / 2, ay = yOff * subSizePx / 2;
+            const ax = xOff * subSizePx / 2, ay = yOff * subSizePx / 2;
             _ghostBegin();
             _ghostBarrel(subT, parentOffX + ax * pc - ay * ps, parentOffY + ax * ps + ay * pc, pa + relAngle, subLen, subWid, sizePx);
             _ghostEnd(ctx, 0.6);
@@ -14447,7 +15331,7 @@ function _drawAutoSubTurretPreview0(ctx: CanvasRenderingContext2D, logic: GameLo
         ctx.save();
         ctx.translate(_ox + circleCX - _dx980, _oy + circleCY - _dy980);
         ctx.rotate(circleAngle);
-        ctx.translate(subT.xOffset * subSizePx / 2, yOff * subSizePx / 2);
+        ctx.translate(xOff * subSizePx / 2, yOff * subSizePx / 2);
         ctx.rotate(relAngle);
 
         ctx.globalAlpha = 0.6;
@@ -14463,7 +15347,7 @@ function _drawAutoSubTurretPreview0(ctx: CanvasRenderingContext2D, logic: GameLo
     } else {
         drawSubGhost(relativeAngle, subT.yOffset);
         if (logic.state.autoSubTurretMirrorMode) {
-            drawSubGhost(-relativeAngle, -subT.yOffset);
+            drawSubGhost(-relativeAngle, -subT.yOffset, -1);
         }
     }
     ctx.restore();
@@ -14570,7 +15454,8 @@ function _drawAutoSubTurretPresetPreview0(ctx: CanvasRenderingContext2D, logic: 
     }
 
     for (let _p979 = 0; _p979 < (_above979 ? 2 : 1); _p979++)
-    for (let ti = 0; ti < previewTurrets.length; ti++) {
+    for (let oi = 0, _order1351 = logic.presetDrawOrder(previewTurrets); oi < _order1351.length; oi++) {
+        const ti = _order1351[oi];
         const t = previewTurrets[ti];
         if (t.turretType === 'auto' && t.autoSubTurrets && t.autoSubTurrets.length > 0) continue;
         if (_above979 && (t.aboveBase === true) !== (_p979 === 1)) continue;
@@ -14704,8 +15589,21 @@ function _drawAutoSubTurretPresetPreview0(ctx: CanvasRenderingContext2D, logic: 
 export function renderSceneFrame(ctx: CanvasRenderingContext2D, logic: GameLogic): void {
   render(ctx, logic, 1 / 60);
 }
+export function scene3DReady(webgl: WebGLBulletRenderer | null): -1 | 0 | 1 {
+  _d3Fetch();
+  const gl = webgl !== null && !_d3Lost ? webgl.lend() : null;
+  if (gl === null || webgl === null) return -1;
+  if (_d3View === null) return 0;
+  const there = _d3View.ready(gl, webgl.lendGen());
+  webgl.lendDone();
+  return there ? 1 : _d3View.failed ? -1 : 0;
+}
+export function scene3DKeep(on: boolean): void { _d3Keep = on; }
+export function scene3DStand(still: View3D['still']): void { if (_d3View !== null) _d3View.still = still; }
 export function renderSceneDone(): void {
   clearEnemyDeathCanvasCache();
+  if (_d3View !== null && _d3NewWalk !== null) { _d3View.still = null; _d3View.rest(); _d3Walk = _d3NewWalk(_d3View); }
+  _d3Slant = 0; _d3FlatFrames = 0;
   if (SMALL_FIX.G660 !== 0) { _layerBulletRender.logic = null; _layerBulletRender.bulletsArr = null; _layerBulletRender.viewportBounds = null; }
   if (SMALL_FIX.G723 !== 0) { _fog.reset(); _fogMatch = -1; }
 }

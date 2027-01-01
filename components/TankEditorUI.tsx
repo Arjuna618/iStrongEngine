@@ -203,7 +203,7 @@ export const TankPartCard: React.FC<{ logic: GameLogic | null; onUpdate: () => v
               <Dim when={solidOn} why={SOLID_WHY}>
               <SliderRow label="Sides" help={activeLayer.outline ? 'Polygon sides for the body. 0 = circle. This layer has a custom shape: picking sides or a shape depth replaces it, and Ctrl Z brings it back.' : 'Polygon sides for the body. 0 = circle.'}
                 note={activeLayer.outline ? 'Custom shape' : undefined}
-                value={activeLayer.sides} onChange={v => updateLayer({ sides: v })} min={0} max={16} step={1} keepFraction display={activeLayer.sides === 0 ? 'O' : String(activeLayer.sides)} />
+                value={activeLayer.sides} onChange={v => updateLayer({ sides: v })} min={0} max={16} step={1} display={activeLayer.sides === 0 ? 'O' : String(activeLayer.sides)} />
               </Dim>
               <Reveal when={activeLayer.sides >= 3 || solidOn}>
                 <SliderRow label="Copies" help="Number of overlapping polygon copies drawn at equal angular spacing. Spike=4x triangle, creates star like visual."

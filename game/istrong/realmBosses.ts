@@ -1,12 +1,16 @@
 import type { PackData, PackFile, PackLayer, PackPiece } from './packBuild';
 import type { RealmSource } from './realmTypes';
-import { nestGrowth, growRounds, takeLayerGunWhy, layerMountIdsOf } from './realmRounds';
+import { nestGrowth, growRounds, takeLayerGunWhy, layerMountIdsOf, dummyGun } from './realmRounds';
 import { inDrawnBody } from './realmBody';
+import { realmGunStops } from './realm';
+import { reviewTurretNot } from './realmReview';
 import { SMALL_FIX } from '../smallFixSwitch';
-import { bossHeld, bossHit, bossPower, bossTotal, sentinelPower } from './bossPower';
-import { feelOf, feelSame } from './realmFeel';
+import { bossBuffed, bossHeld, bossHit, bossPower, bossTotal, sentinelPower } from './bossPower';
+import { feelOf, feelSame, lookOf, picSame, roundsAlike } from './realmFeel';
 import type { RealmFeel } from './realmFeel';
 import { bossSpray } from './realmSpray';
+import { realmTurns } from './realmTurns';
+import { hasShotgun, shotgunBuff } from './realmShotgun';
 import { dronesFit, fitShare, smallerTurrets, turretShare } from './realmDrawn';
 
 type Obj = Record<string, unknown>;
@@ -215,6 +219,7 @@ interface Gun {
   reach: number;
   pool: number;
   share: number;
+  lone: boolean;
   main: PackPiece;
   cls: string;
   mainSig: string;
@@ -246,6 +251,10 @@ function cacheOf(src: RealmSource): Cache {
   return c;
 }
 
+const blastOf = (real: readonly PackPiece[], show: PackPiece): PackPiece => {
+  const at = num(show.angle, 0), mine = real.filter((t) => Math.cos(num(t.angle, 0) - at) > 0.9), all = mine.length > 0 ? mine : real, m = all[0];
+  return { ...m, bulletDamage: all.reduce((s, t) => s + num(t.bps, 0) * num(t.bulletDamage, 1), 0) / num(m.bps, 1), blast: true } as PackPiece;
+};
 function gunOf(src: RealmSource, key: string): Gun | null {
   const C = cacheOf(src);
   if (C.guns.has(key)) return C.guns.get(key) ?? null;
@@ -254,16 +263,17 @@ function gunOf(src: RealmSource, key: string): Gun | null {
   if (F && F.data && Array.isArray(F.data.turrets)) {
     const onL = layerIndexOf(F.data);
     const bs = F.data.turrets.filter((t) => isBarrel(t) && !onL.has(t.id));
-    const firing = bs.filter(firesPiece);
+    const firing = bs.filter(firesPiece), real = SMALL_FIX.C167 !== 0 ? firing.filter((t) => !dummyGun(t)) : firing;
     if (bs.length && firing.length) {
       const prim = Math.max(0, bs.findIndex((t) => t.id === F.data.primaryTurretId));
-      const main = firesPiece(bs[prim]) ? bs[prim] : firing[0];
+      const main = real.length === 0 ? firing[0] : real.includes(bs[prim]) ? bs[prim] : firesPiece(bs[prim]) ? blastOf(real, bs[prim]) : real[0];
       const pool = bs.filter(isPool).length;
       let share = 0;
+      const lone = !(F.data.globalMaxAliveEnabled && num(F.data.globalMaxAlive, 0) > 0);
       if (F.data.globalMaxAliveEnabled && num(F.data.globalMaxAlive, 0) > 0 && pool > 0) share = Math.max(1, Math.floor(num(F.data.globalMaxAlive, 0) / pool));
       else for (const b of bs) if (isPool(b)) share = Math.max(share, num(ptOf(b)?.maxAlive, 0));
       g = {
-        key, name: F.name, tier: src.arTier(key), bs, prim, sig: lookSig(bs), reach: reachOf(bs), pool, share, main, cls: clsOf(main),
+        key, name: F.name, tier: src.arTier(key), bs, prim, sig: lookSig(bs), reach: reachOf(bs), pool, share, lone, main, cls: clsOf(main),
         mainSig: clsOf(main) + '|' + kindOf(main.projectileType) + '|' + kindOf(main.projectileBehaviors),
         ok: !bs.some((b) => b.healer === true),
         fwd: firing.every((b) => { const a = Math.abs((((num(b.angle, 0) * 180 / Math.PI) % 360) + 540) % 360 - 180); return a <= FORWARD_ARC; }),
@@ -284,15 +294,15 @@ function lineAt(src: RealmSource, key: string, tier: number): string | null {
   for (let i = 0; i < 16 && x && src.arTier(x) > tier; i++) x = src.arParent(x);
   return x && src.arTier(x) === tier ? x : null;
 }
-function upOf(src: RealmSource, key: string, tier: number, swap: string | null): string[] {
-  const C = cacheOf(src), ck = 'up|' + key + '|' + tier + '|' + (swap || '');
+function upOf(src: RealmSource, key: string, tier: number, swap: string | null, all = false): string[] {
+  const C = cacheOf(src), ck = 'up|' + key + '|' + tier + '|' + (swap || '') + (all ? '|all' : '');
   const kept = C.lists.get(ck);
   if (kept) return kept;
   const out: string[] = [], seen = new Set<string>();
   const parent = gunOf(src, key);
   if (parent) seen.add(swap ? parent.mainSig : parent.sig);
   for (const c of src.arChildren(key)) {
-    if (src.arTier(c) !== tier) continue;
+    if (src.arTier(c) !== tier || (!all && realmGunStops(key, c))) continue;
     const g = gunOf(src, c);
     if (!g || !g.ok || (swap && (g.cls !== swap || !firesPiece(g.main)))) continue;
     const s = swap ? g.mainSig : g.sig;
@@ -428,24 +438,83 @@ function seenChange(a: Seen, b: Seen): number {
   return A.length || B.length ? seenArea(a, A, B, 0) / a.area : 0;
 }
 const STEP_SAME = 0.01, SEEN_SAME = 0.005;
+const MENU_LEAST = 5, HARDLY_WEAKER = 0.1;
 const MADE_MAX = 16;
+interface Shown { d: PackData; s: Seen | null; l: RealmFeel | null }
+const looksLike = (a: Shown, b: Shown): boolean => {
+  if (!roundsAlike(a.d, b.d, true)) return false;
+  const p = (a.s ??= seenOf(a.d)), q = (b.s ??= seenOf(b.d));
+  if (seenChange(p, q) < SEEN_SAME) return true;
+  if (p.body !== q.body) return false;
+  const x = (a.l ??= lookOf(a.d)), y = (b.l ??= lookOf(b.d));
+  return feelSame(x, y) || (SMALL_FIX.R1368 !== 0 && picSame(a.d, b.d, x, y));
+};
+function* likesOff(L: readonly State[], shown: ReadonlyMap<State, Shown>): Generator<void, State[], void> {
+  const kept: State[] = [];
+  for (const c of L) {
+    const v = shown.get(c);
+    let same = false;
+    if (v) for (let i = 0; i < kept.length && !same; i++) { const o = shown.get(kept[i]); if (o) { same = looksLike(o, v); yield; } }
+    if (!same) kept.push(c);
+  }
+  return kept;
+}
+const ringed = (x: State): x is GState => x.f === 'N' || x.f === 'R' || x.f === 'C';
+function* stepsBehind(src: RealmSource, st: State, c: State, all: State[]): Generator<void, void, void> {
+  if (SMALL_FIX.R1368 !== 0 && st.f === 'E' && c.f === 'E' && c.form === st.form && (c.ring === st.ring) !== (c.centre === st.centre)) {
+    const on = c.ring !== st.ring, gun = on ? c.ring : c.centre;
+    for (const k of src.arChildren(gun)) { gunOf(src, k); yield; }
+    for (const k of upOf(src, gun, src.arTier(gun) + 1, null)) {
+      const x: EState = { f: 'E', form: st.form, ring: on ? k : st.ring, centre: on ? st.centre : k };
+      if (!all.some((y) => y.f === 'E' && y.form === x.form && y.ring === x.ring && y.centre === x.centre) && check(src, x)) all.push(x);
+      yield;
+    }
+    return;
+  }
+  if (!ringed(st) || !ringed(c) || c.tpl !== st.tpl) return;
+  const i = c.slots.findIndex((k, j) => k !== st.slots[j]), s = (slotsOf(src, st.tpl) || [])[i];
+  if (!s) return;
+  for (const k of upOf(src, c.slots[i], src.arTier(c.slots[i]) + 1, s.arm ? null : s.cls)) {
+    if (all.some((x) => ringed(x) && x.slots[i] === k)) continue;
+    const slots = c.slots.slice();
+    slots[i] = k;
+    const x: GState = { f: st.f, tpl: st.tpl, slots };
+    if (check(src, x)) all.push(x);
+  }
+}
 function* feltUpsGen(src: RealmSource, st: State, key: string, ups: readonly State[]): Generator<void, State[], void> {
-  const F = ups.length > 1 && st.f !== 'S' ? (SMALL_FIX.R1265P !== 0 ? yield* buildBossGen(key, src) : buildBossRealm(key, src)) : null;
+  const F = ups.length > (SMALL_FIX.R1343L !== 0 ? 0 : 1) && st.f !== 'S' ? (SMALL_FIX.R1265P !== 0 ? yield* buildBossGen(key, src) : buildBossRealm(key, src)) : null;
   if (!F) return ups as State[];
   const files = cacheOf(src).files; files.clear();
-  const w = bossTotal(key, F.data), me = seenOf(F.data), out: State[] = [], same: State[] = [];
+  const w = bossTotal(key, F.data), w0 = bossTotal(key, F.data, bossHealthK(key)), me = seenOf(F.data), out: State[] = [], same: State[] = [], shown = new Map<State, Shown>();
+  const likes = SMALL_FIX.R1343L !== 0, mine: Shown = { d: F.data, s: me, l: null }, left: State[] = [], near: State[] = [], all: State[] = ups.slice();
   yield;
-  for (const c of ups) {
+  for (const c of all) {
     if (c.f === 'E' && st.f === 'E' && c.form !== st.form) { out.push(c); continue; }
     if (c.f === 'M' && st.f === 'M' && c.n !== st.n) { if (st.n === 0) out.push(c); else same.push(c); continue; }
     const k = encode(src, c), D = !k ? null : SMALL_FIX.R1265P !== 0 ? yield* buildBossGen(k, src) : buildBossRealm(k, src);
     if (!k || !D) continue;
     if (SMALL_FIX.R1265P !== 0) { files.set(k, D); yield; }
+    if (likes) {
+      const v: Shown = { d: D.data, s: null, l: null }, gone = looksLike(mine, v);
+      shown.set(c, v);
+      yield;
+      if (gone) { yield* stepsBehind(src, st, c, all); yield; continue; }
+    }
     const q = w > 0 ? bossTotal(k, D.data) / w : 1;
-    if (q > 1 + STEP_SAME) out.push(c);
+    const q0 = w0 > 0 ? bossTotal(k, D.data, bossHealthK(k)) / w0 : 1;
+    if (q > 1 + STEP_SAME) { if (q0 > 1 + STEP_SAME || seenChange(me, seenOf(D.data)) >= SEEN_SAME) out.push(c); else same.push(c); }
     else if (q >= 1 - STEP_SAME) { if (seenChange(me, seenOf(D.data)) >= SEEN_SAME) out.push(c); else same.push(c); }
+    else { left.push(c); if (q >= 1 - HARDLY_WEAKER) near.push(c); }
     yield;
   }
+  if (SMALL_FIX.R1377 !== 0 && near.length && (out.length || same.length)) {
+    const best = out.length ? out : same, kept = likes ? yield* likesOff(best, shown) : best;
+    if (kept.length >= MENU_LEAST) return kept;
+    const more = [...kept, ...near], both = new Set(likes ? yield* likesOff(more, shown) : more);
+    return all.filter((c) => both.has(c));
+  }
+  if (likes) return yield* likesOff(out.length ? out : same.length ? same : left, shown);
   return out.length ? out : same.length ? same : ups as State[];
 }
 const SHRINK_FLOOR = 0.727;
@@ -503,19 +572,27 @@ function budgetOf(src: RealmSource, code: string, baseKey: string): number {
   return b > 0 ? b : 1;
 }
 
-function armInto(d: PackData, ids: readonly string[], g: Gun, k: number): void {
+function gunsAllRound(l: readonly PackPiece[]): boolean {
+  const a = l.filter((u) => u.turretType !== 'decorative' && num(u.bps, 0) > 0).map((u) => ((num(u.angle, 0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((p, q) => p - q);
+  if (a.length < 3) return false;
+  let gap = a[0] + 2 * Math.PI - a[a.length - 1];
+  for (let i = 1; i < a.length; i++) gap = Math.max(gap, a[i] - a[i - 1]);
+  return gap < 2 * Math.PI / 3 + 0.05;
+}
+function armInto(d: PackData, ids: readonly string[], g: Gun, k: number, free = false): void {
   for (const t of d.turrets) {
     if (!ids.includes(t.id)) continue;
     const bs = SMALL_FIX.R1218 !== 0 ? g.bs.filter((b) => b.turretType !== 'auto') : g.bs;
     const subs = bs.map((b, n) => retagKept(b, g.key, t.id + '~' + n));
     for (const u of subs) {
       const p = ptOf(u);
-      if (p && isPool(u) && !(num(p.maxAlive, 0) > 0) && g.share > 0) p.maxAlive = g.share;
+      if (p && isPool(u) && !(num(p.maxAlive, 0) > 0) && g.share > 0 && !(free && g.lone && num(p.lifetime, 0) > 0)) p.maxAlive = g.share;
       if (k >= 1) continue;
       u.xOffset = num(u.xOffset, 0) * k; u.yOffset = num(u.yOffset, 0) * k; u.width = num(u.width, 0) * k;
       u.length = Math.max(1, mapVal(mapVal(num(u.length, 1), 1, 100, 0.02, 21) * k, 0.02, 21, 1, 100));
     }
     t.autoSubTurrets = subs;
+    if (SMALL_FIX.R1380 !== 0 && t.autoCircleSpin === true && !gunsAllRound(subs)) t.autoCircleSpin = false;
     const pi = bs.indexOf(g.bs[g.prim]);
     t.primarySubTurretId = subs[SMALL_FIX.R1218 === 0 ? g.prim : pi >= 0 ? pi : Math.max(0, bs.indexOf(g.main))].id;
   }
@@ -536,6 +613,7 @@ function swapInto(d: PackData, ids: readonly string[], g: Gun): void {
 function swapLookWhy(src: RealmSource, d: PackData, s: Slot, g: Gun, i: number): string {
   const DF = src.fileOf(g.key);
   if (!DF || typeof g.main.id !== 'string') return 'no donor file';
+  if ((g.main as Obj).blast === true) return 'another gun on its line';
   const L = s.layer >= 0 ? (d.bodyLayers || [])[s.layer] : undefined;
   if (s.layer >= 0 && !L) return 'no body layer ' + s.layer;
   const onL = L ? new Set(L.turretIds || []) : null;
@@ -747,7 +825,7 @@ function downOf(src: RealmSource, key: string): string[] {
     C.parents = P;
   }
   const t = src.arTier(key);
-  return (C.parents.get(key) || []).filter((p) => src.arTier(p) === t - 1 && upOf(src, p, t, null).includes(key));
+  return (C.parents.get(key) || []).filter((p) => src.arTier(p) === t - 1 && upOf(src, p, t, null, true).includes(key));
 }
 function treeLegions(src: RealmSource): Set<string> {
   const C = cacheOf(src);
@@ -1176,6 +1254,36 @@ function mName(src: RealmSource, st: MState): string {
   return (st.n ? NEST_LABEL[st.n] + ' ' : '') + core;
 }
 
+export interface TopSpot { body: PackData; size: number; allow: number }
+export const topTakes = (src: RealmSource, gun: string): boolean => gunOf(src, gun)?.ok === true;
+export function topPiece(src: RealmSource, gun: string, spot: TopSpot): PackPiece | null {
+  const g = gunOf(src, gun), t = g && g.ok ? mAutoPiece(src, 'top') : null;
+  if (!g || !t) return null;
+  t.autoCircleSize = spot.size;
+  armInto({ ...spot.body, turrets: [t] }, [t.id], g, shrinkOf(g, spot.allow), SMALL_FIX.G1589 !== 0);
+  return t;
+}
+export function topSteps(src: RealmSource, gun: string | null, spot: TopSpot): readonly string[] { return drain(topStepsGen(src, gun, spot)); }
+export function* topStepsGen(src: RealmSource, gun: string | null, spot: TopSpot): Generator<void, readonly string[], void> {
+  if (gun === null) { const all = src.arAll(); return all.length ? [all[0]] : []; }
+  const C = cacheOf(src), ck = 'top|' + gun, kept = C.lists.get(ck);
+  if (kept) return kept;
+  const shownOf = (k: string): Shown | null => { const t = topPiece(src, k, spot); return t && { d: { ...spot.body, turrets: [t] }, s: null, l: null }; };
+  for (const k of src.arChildren(gun)) { gunOf(src, k); yield; }
+  const me = shownOf(gun), out: string[] = [], look: Shown[] = [], all = upOf(src, gun, src.arTier(gun) + 1, null).slice();
+  for (const k of all) {
+    yield;
+    const v = shownOf(k);
+    if (!v) continue;
+    if (SMALL_FIX.G1591 !== 0 && reviewTurretNot(k)) { for (const x of upOf(src, k, src.arTier(k) + 1, null)) if (all.indexOf(x) < 0) all.push(x); continue; }
+    if (me && looksLike(me, v)) { for (const x of upOf(src, k, src.arTier(k) + 1, null)) if (all.indexOf(x) < 0) all.push(x); continue; }
+    if (look.some((o) => looksLike(o, v))) continue;
+    look.push(v); out.push(k);
+  }
+  C.lists.set(ck, out);
+  return out;
+}
+
 function slotsOf(src: RealmSource, tpl: string): Slot[] | null {
   const C = cacheOf(src);
   if (C.slots.has(tpl)) return C.slots.get(tpl) ?? null;
@@ -1271,6 +1379,85 @@ function* entryOfGen(src: RealmSource, tpl: string, i: number): Generator<void, 
   C.lists.set(ck, out);
   return out;
 }
+const SLOT_HOME: Readonly<Record<string, readonly string[]>> = {
+  nestKeeper: ['gunner', 'director', 'boomer'],
+  nestWarden: ['cruiser', 'builder', 'barricade'],
+  nestGuardian: ['launcher', 'twister', 'basic'],
+  nestChampion: ['launcher', 'twister', '24114f583eb1d204'],
+  nestDeacon: ['builder', 'barricade', 'carrier'],
+  nestCurator: ['214523dba6cf22b1', 'cruiser', 'director', '935e07d4d0c1e251'],
+  roguePalisade: ['trapper', 'spawner'],
+  rogueAlcazar: ['trapper', 'spawner'],
+  genghis: ['trapper', 'spawner', 'gunner'],
+  julius: ['trapper', 'director', 'launcher'],
+  napoleon: ['trapper', 'carrier', 'launcher'],
+  ares: ['trapper', 'director', '24114f583eb1d204'],
+  eris: ['trapper', 'spawner', 'machineGun'],
+  ezekiel: ['trapper', 'director', 'skimmer'],
+  gersemi: ['trapper', 'cruiser', 'basic'],
+  selene: ['trapper', 'director', 'twister'],
+  paladin: ['trapper', 'director', 'swarmer'],
+  aether: ['trapper', 'rifle', 'streamliner'],
+  alcis: ['trapper', 'trapper', 'spreadshot'],
+  anubis: ['trapper', 'basic', 'annihilator'],
+  apollo: ['trapper', 'crossbow', 'basic'],
+  atlas: ['trapper', 'fieldGun', 'nailgun'],
+  baldr: ['trapper', 'minigun', 'ranger'],
+  dellingr: ['trapper', 'sniper', 'pentaShot'],
+  eros: ['trapper', 'sprayer', 'basic'],
+  freyja: ['trapper', 'cruiser', 'gunner'],
+  freyr: ['trapper', 'director', 'carrier'],
+  hera: ['trapper', 'barricade', 'engineer'],
+  hjordis: ['trapper', 'tripleShot', 'construct'],
+  horus: ['trapper', 'basic', 'basic'],
+  hyperion: ['trapper', 'destroyer', 'skimmer'],
+  iapetus: ['trapper', '6e8e6b78fd9885cf', 'gunner'],
+  isis: ['trapper', 'b5b8e431ee094d29', 'predator'],
+  khonsu: ['trapper', 'sprayer', 'mortar'],
+  nephthys: ['trapper', 'director', 'ranger'],
+  nyx: ['trapper', 'spawner', 'machineGun'],
+  osiris: ['trapper', 'fieldGun', 'beekeeper'],
+  ptah: ['trapper', 'ordnance', 'sprayer'],
+  sif: ['trapper', '747c3ab77e7210ff', 'crossbow'],
+  styx: ['trapper', 'gunner', 'hunter'],
+  tethys: ['trapper', 'barricade', 'boomer'],
+  theia: ['trapper', 'director', 'twister'],
+  tyr: ['trapper', 'machineGun', 'musket'],
+  ullr: ['trapper', '0f63e9ed906c7744', 'dual'],
+  vor: ['trapper', 'triplet', 'builder'],
+  zaphkiel: ['trapper', 'director', 'skimmer'],
+  ragnarok: ['trapper', 'director', 'launcher', 'cruiser'],
+  kronos: ['trapper', 'launcher', 'carrier', 'triplet'],
+  amun: ['trapper', 'pounder', 'launcher', 'assassin'],
+};
+const HOME_2: readonly string[] = ['gunner', 'cruiser', 'builder', 'barricade', 'launcher', '935e07d4d0c1e251', 'spawner', 'rifle', 'minigun', 'sprayer', 'tripleShot', 'destroyer', 'b5b8e431ee094d29', '747c3ab77e7210ff', 'hunter', 'musket', 'dual', 'assassin'];
+const HOME_3: readonly string[] = ['boomer', 'twister', '24114f583eb1d204', 'carrier', '214523dba6cf22b1', 'skimmer', 'swarmer', 'streamliner', 'spreadshot', 'annihilator', 'crossbow', 'fieldGun', 'nailgun', 'ranger', 'pentaShot', 'engineer', 'construct', '6e8e6b78fd9885cf', 'predator', 'mortar', 'beekeeper', 'ordnance', '0f63e9ed906c7744', 'triplet'];
+const homeTier = (f: string | undefined): number => (f === undefined ? 1 : HOME_3.includes(f) ? 3 : HOME_2.includes(f) ? 2 : 1);
+function* homeEntryGen(src: RealmSource, tpl: string, i: number): Generator<void, string[], void> {
+  const sl = slotsOf(src, tpl), home = SLOT_HOME[tpl]?.[i], eternal = cFormIndex(tpl) === 2;
+  if (!sl || !sl[i] || home === undefined) return [];
+  if (src.arTier(home) <= 0) { const all = yield* entryOfGen(src, tpl, i); return eternal ? eternalEntry(src, tpl, i) : all; }
+  const C = cacheOf(src), ck = 'home|' + tpl + '|' + i, kept = C.lists.get(ck);
+  if (kept) return kept;
+  const s = sl[i], own = eternal && s.arm ? bossGunOf(src, tpl + '_' + i) : null, f0 = own ? gunFire(own) : -1, seen = new Set<string>([home]), looks = new Set<string>(), out: string[] = [];
+  if (s.arm) yield* slotAllowGen(src, tpl, i);
+  for (let level = [home]; level.length > 0 && out.length === 0;) {
+    const next: string[] = [];
+    for (const x of level) for (const k of upOf(src, x, src.arTier(x) + 1, s.arm ? null : s.cls)) {
+      if (seen.has(k)) continue;
+      seen.add(k); next.push(k);
+      const fits = slotFits(src, tpl, i, k);
+      yield;
+      const g = fits ? (gunOf(src, k) as Gun) : null;
+      if (!g || !(gunFire(g) > f0) || looks.has(s.arm ? g.sig : g.mainSig)) continue;
+      looks.add(s.arm ? g.sig : g.mainSig);
+      out.push(k);
+    }
+    level = next;
+  }
+  C.lists.set(ck, out);
+  return out;
+}
 function cFormStep(src: RealmSource, st: GState): GState | null {
   const idx = TERRESTRIALS.includes(st.tpl) ? 0 : st.tpl === C_FORMS[0] ? 1 : -1;
   if (idx < 0 || idx >= C_FORMS.length || !st.slots.length || st.slots.some((k) => !k || src.arTier(k) < idx + 3)) return null;
@@ -1312,7 +1499,7 @@ function bossGunOf(src: RealmSource, key: string): Gun | null {
     for (const b of bs) if (isPool(b)) share = Math.max(share, num(ptOf(b)?.maxAlive, 0));
     g = {
       key, name: F.name + ' ' + (s.role || 'Outer'), tier: deepTier(src) + 1, bs, prim, sig: lookSig(bs), reach: reachOf(bs),
-      pool: bs.filter(isPool).length, share, main, cls: clsOf(main),
+      pool: bs.filter(isPool).length, share, lone: true, main, cls: clsOf(main),
       mainSig: clsOf(main) + '|' + kindOf(main.projectileType) + '|' + kindOf(main.projectileBehaviors),
       ok: !bs.some((b) => b.healer === true),
       fwd: firing.every((b) => { const a = Math.abs((((num(b.angle, 0) * 180 / Math.PI) % 360) + 540) % 360 - 180); return a <= FORWARD_ARC; }),
@@ -1379,7 +1566,7 @@ function* gChildrenGen(src: RealmSource, st: GState): Generator<void, State[], v
   for (let i = 0; i < sl.length; i++) {
     const s = sl[i];
     const cur = st.slots[i];
-    const cands = cur ? (isBossGun(cur) ? [] : upOf(src, cur, src.arTier(cur) + 1, s.arm ? null : s.cls)) : eternal ? (split ? eternalEntry(src, st.tpl, i) : []) : entryOf(src, st.tpl, i);
+    const cands = cur ? (isBossGun(cur) ? [] : upOf(src, cur, src.arTier(cur) + 1, s.arm ? null : s.cls)) : SMALL_FIX.R1343 !== 0 && (split || !eternal) ? yield* homeEntryGen(src, st.tpl, i) : eternal ? (split ? eternalEntry(src, st.tpl, i) : []) : entryOf(src, st.tpl, i);
     const L: State[] = [];
     const withGun = (k: string): GState => { const slots = st.slots.slice(); slots[i] = k; return { f: st.f, tpl: st.tpl, slots }; };
     const take = (k: string): void => { const next = withGun(k); if (gCheck(src, next)) L.push(next); };
@@ -1387,7 +1574,7 @@ function* gChildrenGen(src: RealmSource, st: GState): Generator<void, State[], v
     const look = SMALL_FIX.R1234 === 0 || isBossGun(cur) ? null : cur ? gunLook(src, cur, s.arm) : own ? armFeel(own.autoSubTurrets || []) : null;
     yield;
     for (const k of yield* feltStepsGen(src, cands, look, st, withGun, s.arm ? null : s.cls, !s.arm && cur ? gunOf(src, cur)?.mainSig : undefined)) { take(k); yield; }
-    if (eternal && !L.length && s.arm) { const b = nextBossGun(src, st.tpl, i, cur); if (b) take(b); }
+    if (SMALL_FIX.R1343 === 0 && eternal && !L.length && s.arm) { const b = nextBossGun(src, st.tpl, i, cur); if (b) take(b); }
     lists.push(L);
   }
   const steps = inTurn(lists);
@@ -1501,6 +1688,7 @@ function xDesign(src: RealmSource, st: XState): PackFile | null {
   T.data.bodyLayers = layers;
   if (T.data.turrets.length === 0) for (const t of D.data.turrets) T.data.turrets.push(retag(t, k, st.base + '~x0'));
   stepFields(T.data as Obj, S.data as Obj, D.data as Obj, BODY_SKIP);
+  if (SMALL_FIX.R1355 !== 0 && (D.data as Obj).invisible) (T.data as Obj).invisible = structuredClone((D.data as Obj).invisible);
   return T;
 }
 
@@ -1647,7 +1835,7 @@ function* bossRoomGen(key: string, src: RealmSource): Generator<void, void, void
     if (!sl) continue;
     for (let i = 0; i < sl.length; i++) {
       yield* slotAllowGen(src, tpl, i);
-      if (tpl === st.tpl && !st.slots[i] && (SMALL_FIX.G1502 === 0 || SMALL_FIX.R1264A !== 0 || !(st.f === 'C' && cFormIndex(st.tpl) === 2))) yield* entryOfGen(src, tpl, i);
+      if (tpl === st.tpl && !st.slots[i] && (SMALL_FIX.G1502 === 0 || SMALL_FIX.R1264A !== 0 || !(st.f === 'C' && cFormIndex(st.tpl) === 2))) yield* (SMALL_FIX.R1343 !== 0 ? homeEntryGen(src, tpl, i) : entryOfGen(src, tpl, i));
       yield;
     }
   }
@@ -1665,8 +1853,55 @@ export function bossRealmFamily(key: string): string {
   return familiesNow().find((f) => f.code === st.f)?.family ?? '';
 }
 export function bossRealmStep(key: string): number {
-  const st = decode(key), t = st ? Number(key.split('~')[2]) : -1;
-  return st && st.f === 'C' && SMALL_FIX.R1264A !== 0 ? Math.max(0, t - Math.max(0, cFormIndex(st.tpl))) : t;
+  const st = decode(key), t = st ? Number(key.split('~')[2]) : -1, n = st && st.f === 'C' && SMALL_FIX.R1264A !== 0 ? Math.max(0, t - Math.max(0, cFormIndex(st.tpl))) : t;
+  if (SMALL_FIX.R1343 === 0 || !st || (st.f !== 'N' && st.f !== 'R' && st.f !== 'C')) return n;
+  let filled = 0, less = 0;
+  st.slots.forEach((k, i) => { if (k) { filled++; less += homeTier(SLOT_HOME[st.tpl]?.[i]) - 1; } });
+  return Math.max(filled, n - less);
+}
+
+const HEALTH_STEP = 0.1, HEALTH_STEP_GROWN = 0.03, HEALTH_STEPS = 10;
+export function bossHealthK(key: string): number {
+  return SMALL_FIX.R1369 !== 0 ? 1 + (/^rb~[ESM]~/.test(key) ? HEALTH_STEP_GROWN : HEALTH_STEP) * Math.max(0, Math.min(HEALTH_STEPS, bossRealmStep(key))) : 1;
+}
+
+export function bossRealmParent(key: string, src: RealmSource): string | null {
+  const st = stateOf(key, src), out: State[] = [];
+  if (!st) return null;
+  const T = (k: string): number => src.arTier(k);
+  const back = (k: string): string[] => { const main = lineAt(src, k, T(k) - 1), all = downOf(src, k); return main !== null && (all.includes(main) || !all.length) ? [main, ...all.filter((p) => p !== main)] : all; };
+  switch (st.f) {
+    case 'E': {
+      const at = (form: string, ring: string, centre: string): EState => ({ f: 'E', form, ring, centre });
+      if (st.form === 'own' && SMALL_FIX.G1578 !== 0) { out.push(at('d', E_OWN_LINE, E_OWN_LINE)); break; }
+      if (st.form === 's' || st.form === 'l' || st.form === 'own') { if (st.form === 's' && T(st.ring) > 1) for (const p of back(st.ring)) out.push(at('s', p, p)); break; }
+      if (st.form !== 'e') out.push(at(st.form === 'g' ? 'd' : 'e', st.ring, st.centre));
+      if (T(st.centre) >= T(st.ring)) for (const p of T(st.centre) > 1 ? back(st.centre) : []) out.push(at(st.form, st.ring, p));
+      for (const p of T(st.ring) > 1 ? back(st.ring) : []) out.push(at(st.form, p, st.centre));
+      if (T(st.centre) < T(st.ring)) for (const p of T(st.centre) > 1 ? back(st.centre) : []) out.push(at(st.form, st.ring, p));
+      if (st.form === 'e') { const x = lineAt(src, st.ring, 1); if (x !== null) out.push(at('s', x, x)); }
+      break;
+    }
+    case 'S': if (st.gun) for (const p of sLine(src, st.base).get(st.gun) || []) out.push({ f: 'S', base: st.base, gun: p === SENTINELS[st.base] ? '' : p }); break;
+    case 'M':
+      if (st.auto) { if (T(st.auto) <= 0) out.push({ ...st, auto: '' }); else for (const p of back(st.auto)) out.push({ ...st, auto: p }); }
+      if (st.n > 0) out.push({ ...st, n: st.n - 1 });
+      if (st.T > 0) out.push({ ...st, T: 0 });
+      break;
+    case 'X': if (st.groups[0]) for (const p of T(st.groups[0]) <= 2 ? [''] : back(st.groups[0])) out.push({ f: 'X', base: st.base, groups: [p] }); break;
+    default: {
+      const s = slotsOf(src, st.tpl) || [];
+      for (let i = st.slots.length - 1; i >= 0; i--) {
+        const k = st.slots[i];
+        if (!k || (isBossGun(k) && SMALL_FIX.G1576 === 0)) continue;
+        const from = isBossGun(k) ? (nextBossGun(src, st.tpl, i, '') === k ? [''] : [...bossLine(src).filter((b) => b !== st.tpl + '_' + i && nextBossGun(src, st.tpl, i, b) === k), ''])
+          : drain(homeEntryGen(src, st.tpl, i)).includes(k) || !s[i] ? [''] : [...back(k), ''];
+        for (const p of from) { const slots = st.slots.slice(); slots[i] = p; out.push({ f: st.f, tpl: st.tpl, slots }); }
+      }
+    }
+  }
+  for (const c of out) { if (!check(src, c)) continue; const k = encode(src, c); if (k && k !== key) return k; }
+  return null;
 }
 
 export function* bossRootsWarmGen(family: string, src: RealmSource): Generator<void, void, void> {
@@ -1775,6 +2010,10 @@ export function* buildBossGen(key: string, src: RealmSource): Generator<void, Pa
   yield;
   if (SMALL_FIX.R1296 !== 0 && st.f === 'C') { const hit = bossHit(key, F.data); if (ringWidths(src, st, F.data)) bossHeld(key, hit); }
   if (SMALL_FIX.C151 !== 0) { const hit = bossHit(key, F.data); if (dronesFit(F.data)) bossHeld(key, hit); }
+  if (SMALL_FIX.R1340P !== 0) realmTurns(F.data, true);
+  if (hasShotgun(F.data)) bossBuffed(key, F.data, shotgunBuff);
+  const hk = bossHealthK(key), hp = num((F.data as Obj).tankHP, 0);
+  if (hk !== 1 && hp > 0) (F.data as Obj).tankHP = Math.round(hp * hk * 100) / 100;
   return idsUnique(F.data) ? F : null;
 }
 

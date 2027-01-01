@@ -47,6 +47,7 @@ export const MF_NO_KILL = 8388608;
 export const MF_IN_WALLS = 16777216;
 export const MF_NO_FLEE = 268435456;
 export const MF_PRESS = 536870912;
+export const MF_WALLED = 1073741824;
 export const MF_LEFT_ALONE = SMALL_FIX.R960 !== 0 ? 134217728 : 33554432;
 const ASK_SURE: typeof ASK.SURE = 1;
 
@@ -380,6 +381,7 @@ export class GameMapEventsHost implements MapEventsHost {
     else if (req.minimapAll) f |= MF_MM_ALL;
     if (!req.countsAsKill) f |= MF_NO_KILL;
     if (req.inWalls) f |= MF_IN_WALLS;
+    if (req.walled) f |= MF_WALLED;
     if (req.neverFlees && SMALL_FIX.R1264N !== 0) f |= MF_NO_FLEE;
     if (req.presses && SMALL_FIX.R1264Z !== 0) f |= MF_PRESS;
     if (req.showName === false) f |= MF_NO_TAG;
@@ -404,6 +406,7 @@ export class GameMapEventsHost implements MapEventsHost {
       if (this.editor) return g._mevEdShape(req.tank, req.x, req.y, req.size, req.angle);
       const sb = g._mevSpawnThingShape(req.tank, req.x, req.y, req.size, req.sizeFactor, req.stands, req.canDie, req.angle, req.areaIdx, req.shape, req.touch, req.onMinimap && req.minimapAll, req.faced === true);
       if (SMALL_FIX.GH459 && sb !== null && req.worthNothing) (sb as unknown as { xpValue: number }).xpValue = 0;
+      if (sb !== null) (sb as unknown as FloatingPolygon)._walled = req.walled;
       if (sb !== null) this.g._shapeEntersSide(sb as unknown as FloatingPolygon, req.team, req.colourUse === 'slot' ? req.colourSlot : req.colourUse === 'fx' ? colorFxSlot(COLOR_FX[req.colourSlot]) : -1);
       if (sb !== null && req.colourUse === 'fx') {
         const p = sb as unknown as FloatingPolygon, fx = COLOR_FX[req.colourSlot], cy = colorFxCycle(fx);
@@ -562,6 +565,7 @@ export class GameMapEventsHost implements MapEventsHost {
     const sp = this.shape(b);
     if (sp) { if (SMALL_FIX.R895 !== 0) this.g._mevShapeSetSide(sp, word); this.g._shapeEntersSide(sp, word); return true; }
     const e = this.bot(b);
+    if (SMALL_FIX.C885 !== 0) this.g._mevTeamEntered(e);
     if (word === 'zombies') { this.g._mevJoinZombies(e); return true; }
     this.g._mevLeaveSides(e);
     const beh = this.behaviorOf(word);

@@ -47,7 +47,11 @@ interface PoolSet {
   to: number[];
   at: number[];
   hold: number[];
+  far: number[];
   held: boolean;
+  used: boolean[];
+  renewed: number;
+  rest: number;
 }
 let _set: PoolSet | null = null;
 
@@ -57,7 +61,7 @@ function newSet(ask: BotPoolAsk): PoolSet {
   return {
     ask: { count, seed, noSmashers: ask.noSmashers === true, firstNoSmasher: ask.firstNoSmasher === true, buildAll: ask.buildAll === true, climb: ask.climb === true },
     ways: [], walk: null, made: 0, over: count === 0, spawnAt: 0, allAt: 0, keyAt: 0, climbD: 0, climbW: 0, climbOver: false, checkWay: 0, checkKey: 0, cand: [], apart: [], failed: new Set<string>(), one: [''],
-    tail: [], from: [], to: [], at: [], hold: [], held: false,
+    tail: [], from: [], to: [], at: [], hold: [], far: [], held: false, used: [], renewed: 0, rest: 0,
   };
 }
 
@@ -187,7 +191,7 @@ function takenNextOn(ways: readonly string[][], path: readonly string[], key: st
 
 const WAY_AHEAD = 3;
 function sideBySide(a: BotPoolAsk): boolean { return SMALL_FIX.R1286 !== 0 && (a.buildAll || a.climb === true); }
-function sideAdd(s: PoolSet, way: string[], tail: number): void { s.ways.push(way); s.tail.push(tail); s.from.push(0); s.to.push(s.held && s.ask.buildAll ? WAY_AHEAD : Infinity); s.at.push(0); }
+function sideAdd(s: PoolSet, way: string[], tail: number): void { s.ways.push(way); s.tail.push(tail); s.from.push(0); s.to.push(s.held && s.ask.buildAll ? WAY_AHEAD : Infinity); s.at.push(0); s.used.push(false); }
 function sideOpen(s: PoolSet, i: number): boolean { return s.at[i] < s.to[i] && (s.tail[i] >= 0 || s.at[i] < s.ways[i].length); }
 function sideStep(s: PoolSet, ms: number): boolean {
   if (!s.over) {
@@ -225,7 +229,7 @@ function sideStep(s: PoolSet, ms: number): boolean {
   return false;
 }
 function sideDrop(s: PoolSet, i: number): void {
-  s.ways.splice(i, 1); s.tail.splice(i, 1); s.from.splice(i, 1); s.to.splice(i, 1); s.at.splice(i, 1);
+  s.ways.splice(i, 1); s.tail.splice(i, 1); s.from.splice(i, 1); s.to.splice(i, 1); s.at.splice(i, 1); s.used.splice(i, 1);
   if (i < s.spawnAt) s.spawnAt--;
 }
 function sideCheck(s: PoolSet): boolean {
@@ -235,22 +239,46 @@ function sideCheck(s: PoolSet): boolean {
   for (let k = s.from[i]; k < to; k++) if (!realmRowReady(way[k])) { s.at[i] = k; return false; }
   return true;
 }
-export function botPoolHolds(begin: boolean): void {
+const RENEW_REST = 1;
+function renew(s: PoolSet, sec: number): void {
+  let free = -1, busy = false;
+  for (let i = 0; i < s.ways.length; i++) {
+    const h = s.hold[i];
+    if (h >= 0) s.used[i] = true;
+    else if (!s.used[i]) { if (s.at[i] === 0) busy = true; }
+    else if (free < 0) free = i;
+  }
+  if (s.rest > 0) s.rest -= sec;
+  if (free < 0 || busy || s.rest > 0 || !s.over) return;
+  sideDrop(s, free);
+  if (SMALL_FIX.G1587 !== 0 && s.ways.length >= s.ask.count) return;
+  sideAdd(s, [], botStopSeed(s.ask.seed + '~n' + s.renewed++));
+  s.rest = RENEW_REST;
+}
+export function botPoolUsed(way: BotPath): boolean {
+  const s = _set;
+  return s !== null && SMALL_FIX.R1372 !== 0 && s.used[s.ways.indexOf(way as string[])] === true;
+}
+export function botPoolRenewed(): number { return _set === null ? 0 : _set.renewed; }
+export function botPoolHolds(begin: boolean, sec = 0): void {
   const s = _set;
   if (s === null || !sideBySide(s.ask)) return;
-  if (begin) { s.held = true; for (let i = 0; i < s.ways.length; i++) s.hold[i] = -1; return; }
+  if (begin) { s.held = true; for (let i = 0; i < s.ways.length; i++) { s.hold[i] = -1; s.far[i] = -1; } return; }
   for (let i = 0; i < s.ways.length; i++) {
     const h = s.hold[i], from = h < 0 ? 0 : Math.min(h, s.ways[i].length);
     if (from < s.from[i] || from > s.at[i]) s.at[i] = from;
     s.from[i] = from;
-    s.to[i] = h === Infinity ? from : s.ask.buildAll ? from + WAY_AHEAD : Infinity;
+    s.to[i] = h === Infinity ? from : s.ask.buildAll ? Math.max(from, SMALL_FIX.C166 !== 0 ? s.far[i] : 0) + WAY_AHEAD : Infinity;
   }
+  if (SMALL_FIX.R1372 !== 0) renew(s, sec);
 }
 export function botPoolHold(way: BotPath, next: number): void {
   const s = _set;
   if (s === null) return;
   const i = s.ways.indexOf(way as string[]);
-  if (i >= 0 && i < s.hold.length) s.hold[i] = s.hold[i] < 0 ? next : Math.min(s.hold[i], next);
+  if (i < 0 || i >= s.hold.length) return;
+  s.hold[i] = s.hold[i] < 0 ? next : Math.min(s.hold[i], next);
+  if (next !== Infinity && next > s.far[i]) s.far[i] = next;
 }
 export function botPoolOpen(way: BotPath): boolean {
   const s = _set;
@@ -412,6 +440,13 @@ export function botPoolAdopt(way: BotPath, taken: Set<BotPath> | null = null): B
   s.ways.push(own);
   return own;
 }
+export function botPoolPart(way: BotPath, at: number): BotPath {
+  const s = _set;
+  if (s === null || !sideBySide(s.ask) || at < 1) return way;
+  const own = way.slice(0, Math.min(at, way.length));
+  sideAdd(s, own, botStopSeed(s.ask.seed + '~p' + s.ways.length));
+  return own;
+}
 export function botPathStop(path: BotPath, r: number): number {
   const last = path.length - 1;
   if (last <= 0) return 0;
@@ -426,9 +461,9 @@ export function botPoolWays(): readonly BotPath[] { return _set === null ? [] : 
 
 export const MC_ISTRONG_BOTPOOL_MODULE = {
   name: 'istrongBotPool',
-  get: (): unknown => (_set === null ? null : sideBySide(_set.ask) ? [_set.ask, _set.ways, _set.walk, _set.made, _set.over, _set.tail] : [_set.ask, _set.ways, _set.walk, _set.made, _set.over]),
+  get: (): unknown => (_set === null ? null : sideBySide(_set.ask) ? [_set.ask, _set.ways, _set.walk, _set.made, _set.over, _set.tail, ...(SMALL_FIX.R1372 !== 0 ? [_set.renewed, _set.used] : [])] : [_set.ask, _set.ways, _set.walk, _set.made, _set.over]),
   set: (v: unknown): void => {
-    if (!Array.isArray(v) || (v.length !== 5 && v.length !== 6) || !v[0] || typeof v[0] !== 'object') { _set = null; return; }
+    if (!Array.isArray(v) || (v.length !== 5 && v.length !== 6 && v.length !== 8) || !v[0] || typeof v[0] !== 'object') { _set = null; return; }
     const s = newSet(v[0] as BotPoolAsk);
     const ways = Array.isArray(v[1]) ? (v[1] as unknown[]) : [];
     if (sideBySide(s.ask)) {
@@ -436,6 +471,10 @@ export const MC_ISTRONG_BOTPOOL_MODULE = {
       for (let i = 0; i < ways.length; i++) {
         const w = ways[i], t = tail[i];
         if (Array.isArray(w) && w.every((k) => typeof k === 'string')) sideAdd(s, (w as string[]).slice(), typeof t === 'number' ? t : -1);
+      }
+      if (v.length === 8 && SMALL_FIX.R1372 !== 0) {
+        if (typeof v[6] === 'number') s.renewed = v[6];
+        if (Array.isArray(v[7]) && s.ways.length === ways.length) for (let i = 0; i < ways.length; i++) s.used[i] = v[7][i] === true;
       }
       s.made = typeof v[3] === 'number' ? v[3] : s.ways.length;
       s.over = v[4] === true;

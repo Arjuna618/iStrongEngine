@@ -85,6 +85,9 @@ export function showLoading(view?: Partial<LoadingView>, busy: (() => boolean) |
   });
 }
 
+let _making: () => boolean = () => false;
+export function loadingMakes(f: () => boolean): void { _making = f; }
+
 export function loadingPainted(): void { _paintAt = performance.now(); }
 
 export function coverLoading(busy: () => boolean): void { void showLoading(_view !== null && !_leaving ? _view : undefined, busy); }
@@ -116,7 +119,7 @@ export function loadingReady(): void {
     seen++;
     if (last > 0) { if (t - last <= STEADY_GAP_MS) steady++; else steady = 0; }
     last = t;
-    if (steady >= STEADY_FRAMES || (performance.now() - t0 >= READY_CAP_MS && seen > STEADY_FRAMES)) { leave(gen); return; }
+    if ((steady >= STEADY_FRAMES && !_making()) || (performance.now() - t0 >= READY_CAP_MS && seen > STEADY_FRAMES)) { leave(gen); return; }
     raf(step);
   };
   raf(step);

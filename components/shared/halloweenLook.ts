@@ -4,6 +4,7 @@ import { bodyFill, isGameDark, wallDefault } from '../../utils/gameColors';
 import { darkenColor } from '../../utils/p5Utils';
 import { darkHides } from '../../game/darkness';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
+import { onPicturesLost } from '../../utils/pictureLoss';
 import { drawOtherList, drawOtherListMany, setOtherInstance, OTHER_INST_STRIDE, type OtherDrawList } from '../../utils/otherDraw';
 import {
   halloweenPartsOf, makeHalloweenLook, findOtherDesign, EYE_ID, PUMPKIN_ID,
@@ -123,6 +124,7 @@ export function hwEyeTable(): EyeTable { return _eyes; }
 
 const SCRATCH_MAX = 1024;
 let _scr: HTMLCanvasElement | null = null, _sctx: CanvasRenderingContext2D | null = null;
+onPicturesLost(() => { _scr = null; _sctx = null; });
 function _drawFaded(
   ctx: CanvasRenderingContext2D, list: OtherDrawList, reach: number,
   cx: number, cy: number, width: number, facing: number, aim: number, lineWidth: number,

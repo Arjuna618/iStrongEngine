@@ -1,4 +1,5 @@
 import { carryFloor, type CarryMarked } from './carryShow';
+import { SMALL_FIX } from '../game/smallFixSwitch';
 
 export const SEEN = {
   FAR: 250,
@@ -6,6 +7,7 @@ export const SEEN = {
   FAINT: 0.2,
   OWN: 0.2,
   ACQUIRE: 0.05,
+  NORMAL: 24.13,
 } as const;
 
 const FAR_SQ = SEEN.FAR * SEEN.FAR;
@@ -30,6 +32,17 @@ export function shownTo(own: number, edge: number): number {
   return own > near ? own : near;
 }
 
+export function tankSight(vr: number): number {
+  return SMALL_FIX.R1174 !== 0 && vr > SEEN.NORMAL ? vr / SEEN.NORMAL : 1;
+}
+export function tankFaint(vr: number, tr: number): number {
+  return SMALL_FIX.R1174 !== 0 && tr > 0 && vr > tr ? Math.min(1, SEEN.FAINT * vr / tr) : SEEN.FAINT;
+}
+export function tankShownTo(own: number, edge: number, vr: number, tr: number): number {
+  const near = nearness(edge / tankSight(vr)) * tankFaint(vr, tr);
+  return own > near ? own : near;
+}
+
 export function tankOwnShowing(fadeAlpha: number): number {
   return fadeAlpha <= SEEN.OWN ? 0 : (fadeAlpha - SEEN.OWN) / (1 - SEEN.OWN);
 }
@@ -51,5 +64,13 @@ export function drawnOpacity(t: { invisEnabled?: boolean; invisAlpha: number; vi
 export function seenBy(own: number, centreDistSq: number, radiusSum: number, held: boolean): boolean {
   if (held ? own > 0 : own >= SEEN.ACQUIRE) return true;
   const lim = (held ? SEEN.FAR : SEEN_ACQUIRE_EDGE) + radiusSum;
+  return centreDistSq < lim * lim;
+}
+
+export function tankSeenBy(own: number, centreDistSq: number, vr: number, tr: number, held: boolean): boolean {
+  if (held ? own > 0 : own >= SEEN.ACQUIRE) return true;
+  const f = tankFaint(vr, tr);
+  const edge = held ? SEEN.FAR : f === SEEN.FAINT ? SEEN_ACQUIRE_EDGE : Math.sqrt(NEAR_SQ + (1 - SEEN.ACQUIRE / f) * (FAR_SQ - NEAR_SQ));
+  const lim = edge * tankSight(vr) + vr + tr;
   return centreDistSq < lim * lim;
 }

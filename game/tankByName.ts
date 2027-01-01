@@ -106,6 +106,14 @@ export function findByShownNameOrFileKey(lib: LibraryItem[] | null | undefined, 
   return findByFileKey(lib, word, tanksOnly);
 }
 
+export function toggledWords(lib: LibraryItem[] | null | undefined, picked: ReadonlySet<string>, word: string): Set<string> {
+  const next = new Set(picked), it = findByShownNameOrFileKey(lib, word, false);
+  let out = next.delete(word);
+  if (it) for (const w of picked) if (findByShownNameOrFileKey(lib, w, false) === it) { next.delete(w); out = true; }
+  if (!out) next.add(word);
+  return next;
+}
+
 export function wordsOfFileInto(lib: LibraryItem[] | null | undefined, item: LibraryItem, tanksOnly: boolean, keyMap: ReadonlyMap<string, LibraryItem> | null, into: Set<string>): void {
   if (findByShownName(lib, item.name, tanksOnly) === item) into.add(item.name);
   const k = fileKeyOf(item);

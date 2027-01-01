@@ -4,11 +4,15 @@ import { INITIAL_GAME_STATE, type DataPackList, type LibraryItem, type FoodShape
 import { DataRegistry } from '../../game/DataRegistry';
 import { WebGLBulletRenderer } from '../../game/WebGLRenderer';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
-import { renderSceneFrame, renderSceneDone } from '../GameCanvas';
+import { renderSceneFrame, renderSceneDone, scene3DReady, scene3DStand, scene3DKeep } from '../GameCanvas';
+import { setView3D, setView3DLoader } from '../../utils/view3d';
+import * as d3index from '../../game/drawn3d/index';
+import * as d3walk from '../../game/drawn3d/walk';
 import { setPhotoHide } from '../../game/photoMode';
 import { setPhotoGameTheme } from '../../utils/gameTheme';
 import { makeScene, pickScene, type ScenePick } from './sceneMaker';
 import type { CamPlan } from './cameraPlan';
+import type { CamPlan3 } from './cameraPlan3d';
 import type { FromWorker, ScenePlan, SceneView, ToWorker } from './sceneProtocol';
 
 const post = (m: FromWorker, transfer: Transferable[] = []): void => (self as unknown as Worker).postMessage(m, transfer);
@@ -108,6 +112,27 @@ function newLogic(view: SceneView): any {
 }
 
 const breathe = (): Promise<void> => new Promise(r => setTimeout(r, 0));
+setView3DLoader(() => Promise.resolve([d3index, d3walk]));
+
+async function in3D(asked: boolean): Promise<boolean> {
+  setView3D(asked);
+  scene3DKeep(asked);
+  if (!asked) return false;
+  for (const t0 = realNow(); realNow() - t0 < 12000;) {
+    const r = scene3DReady(gl);
+    if (r !== 0) { if (r < 0) setView3D(false); return r > 0; }
+    await new Promise<void>(f => setTimeout(f, 30));
+  }
+  setView3D(false);
+  return false;
+}
+
+async function drawable(): Promise<void> {
+  for (const t0 = realNow(); gl !== null && !gl.draws() && realNow() - t0 < 10000;) await new Promise<void>(f => setTimeout(f, 100));
+  if (gl !== null && gl.draws()) return;
+  gl = null;
+  throw new Error('the scene renderer cannot draw now');
+}
 
 async function make(view: SceneView, spare: boolean, only?: string): Promise<{ plan: ScenePlan; canvasLight: OffscreenCanvas; canvasDark: OffscreenCanvas; makeMs: number; pick: ScenePick }> {
   const t0 = realNow();
@@ -116,10 +141,12 @@ async function make(view: SceneView, spare: boolean, only?: string): Promise<{ p
     recentFamilies.unshift(pick.family); recentFamilies.length = Math.min(recentFamilies.length, 6);
     lastCategory = pick.category;
   }
+  setView3D(view.d3 === true);
   const g = newLogic(view);
-  if (SMALL_FIX.R1051 !== 0 && (gl === null || !gl.isEnabled())) throw new Error('the scene renderer cannot draw now');
+  if (SMALL_FIX.R1051 !== 0) await drawable();
+  if (view.d3 === true) scene3DReady(gl);
   const vpDW = Math.round(view.vpW * view.dpr), vpDH = Math.round(view.vpH * view.dpr);
-  const gen = makeScene(g, pick, sceneClock, { runMs: 900, stepMs }, realNow, Math.random, { vpW: vpDW, vpH: vpDH, hole: view.hole });
+  const gen = makeScene(g, pick, sceneClock, { runMs: 900, stepMs }, realNow, Math.random, { vpW: vpDW, vpH: vpDH, hole: view.hole, d3: view.d3 });
   let r = gen.next();
   let slice = realNow();
   while (!r.done) {
@@ -128,7 +155,18 @@ async function make(view: SceneView, spare: boolean, only?: string): Promise<{ p
   }
   const made = r.value;
   if (made.stats.stepMs > 0) stepMs = stepMs > 0 ? stepMs * 0.6 + made.stats.stepMs * 0.4 : made.stats.stepMs;
-  const { light, dark, plan } = draw(g, made.cam, view, pick);
+  let pic: { light: OffscreenCanvas; dark: OffscreenCanvas; plan: ScenePlan };
+  for (let go = 0; ; go++) {
+    if (SMALL_FIX.R1051 !== 0) await drawable();
+    const three = made.cam3 !== null && await in3D(true);
+    if (SMALL_FIX.R1051 !== 0 && !gl!.draws() && go < 2) continue;
+    pic = three ? draw3(g, made.cam3!, view, pick) : draw(g, made.cam, view, pick);
+    if (view.d3 === true && !three) pic.plan.flat = true;
+    if (SMALL_FIX.R1051 === 0 || gl!.draws()) break;
+    if (go >= 2) throw new Error('the scene renderer cannot draw now');
+  }
+  const { light, dark, plan } = pic;
+  plan.d3 = view.d3 === true;
   if (SMALL_FIX.R1050 !== 0 && gl !== null) gl.releaseBuffer();
   renderSceneDone();
   try { g.exitTestMode?.(); } catch { }
@@ -145,16 +183,7 @@ function draw(g: any, cam: CamPlan, view: SceneView, pick: ScenePick): { light: 
   g.zoom = z * s;
   g.cameraX = cam.picX0 + cam.picW / 2;
   g.cameraY = cam.picY0 + cam.picH / 2;
-  const shot = (theme: 'light' | 'dark'): OffscreenCanvas => {
-    const c = makeCanvas(pxW, pxH);
-    const ctx = c.getContext('2d', { alpha: false }) as unknown as CanvasRenderingContext2D;
-    setPhotoGameTheme(theme);
-    setPhotoHide(true);
-    try { renderSceneFrame(ctx, g); } finally { setPhotoHide(false); }
-    return c;
-  };
-  const light = shot('light'), dark = shot('dark');
-  setPhotoGameTheme(null);
+  const { light, dark } = shots(g, pxW, pxH);
   const css = z / view.dpr;
   const toX = (wx: number) => (wx - cam.picX0) * css, toY = (wy: number) => (wy - cam.picY0) * css;
   const plan: ScenePlan = {
@@ -165,6 +194,36 @@ function draw(g: any, cam: CamPlan, view: SceneView, pick: ScenePick): { light: 
     vpW: view.vpW, vpH: view.vpH,
   };
   return { light, dark, plan };
+}
+
+function shots(g: any, pxW: number, pxH: number, unseen = false): { light: OffscreenCanvas; dark: OffscreenCanvas } {
+  const shot = (theme: 'light' | 'dark'): OffscreenCanvas => {
+    const c = makeCanvas(pxW, pxH);
+    const ctx = c.getContext('2d', { alpha: false }) as unknown as CanvasRenderingContext2D;
+    setPhotoGameTheme(theme);
+    setPhotoHide(true);
+    try { if (unseen && theme === 'light') renderSceneFrame(ctx, g); renderSceneFrame(ctx, g); } finally { setPhotoHide(false); }
+    return c;
+  };
+  const light = shot('light'), dark = shot('dark');
+  setPhotoGameTheme(null);
+  return { light, dark };
+}
+
+function draw3(g: any, cam: CamPlan3, view: SceneView, pick: ScenePick): { light: OffscreenCanvas; dark: OffscreenCanvas; plan: ScenePlan } {
+  const s = Math.min(1, Math.sqrt(Math.min(PIC_BUDGET, view.budget ?? PIC_BUDGET) / Math.max(1, cam.cssW * cam.cssH)));
+  const pxW = Math.max(16, Math.round(cam.cssW * s)), pxH = Math.max(16, Math.round(cam.cssH * s));
+  g.resize(pxW, pxH);
+  g.zoom = cam.zoom * s; g.cameraX = cam.x; g.cameraY = cam.y;
+  scene3DStand(cam.still);
+  let pic: { light: OffscreenCanvas; dark: OffscreenCanvas };
+  try { pic = shots(g, pxW, pxH, true); } finally { scene3DStand(null); }
+  const k = 1 / view.dpr;
+  return { ...pic, plan: {
+    key: pick.key, title: pick.title, cssW: cam.cssW * k, cssH: cam.cssH * k, pxW, pxH,
+    cx0: cam.cx0 * k, cy0: cam.cy0 * k, cx1: cam.cx1 * k, cy1: cam.cy1 * k,
+    durMs: cam.durS * 1000, extMs: cam.extS * 1000, vpW: view.vpW, vpH: view.vpH, stand: cam.stand,
+  } };
 }
 
 async function thumbOf(c: OffscreenCanvas): Promise<Blob> {
@@ -185,12 +244,12 @@ function db(): Promise<IDBDatabase> {
     r.onerror = () => rej(r.error);
   });
 }
-async function spareHas(page: string): Promise<boolean> {
+async function spareHas(page: string, d3: boolean): Promise<boolean> {
   const d = await db();
   return new Promise((res) => {
     const tx = d.transaction(STORE, 'readonly');
     const g = tx.objectStore(STORE).get(SPARE_KEY);
-    g.onsuccess = () => res(!!g.result && g.result.page === page);
+    g.onsuccess = () => res(!!g.result && g.result.page === page && (g.result.plan?.d3 === true) === d3 && g.result.plan?.flat !== true);
     g.onerror = () => res(false);
     tx.oncomplete = () => d.close();
   });
@@ -223,13 +282,14 @@ async function run(job: Job): Promise<void> {
       return;
     }
     if (job.spare) {
-      try { if (await spareHas(job.page)) { post({ t: 'spareSaved', id: job.id }); return; } } catch { post({ t: 'spareSaved', id: job.id }); return; }
+      const d3 = job.view.d3 === true;
+      try { if (await spareHas(job.page, d3)) { post({ t: 'spareSaved', id: job.id, d3 }); return; } } catch { post({ t: 'spareSaved', id: job.id, d3 }); return; }
     }
     const m = await make(job.view, job.spare, job.only);
     if (job.spare) {
       const [lb, db2] = await Promise.all([m.canvasLight.convertToBlob({ type: 'image/webp', quality: 1 }), m.canvasDark.convertToBlob({ type: 'image/webp', quality: 1 })]);
       await spareSet({ page: job.page, dpr: job.view.dpr, plan: m.plan, light: lb, dark: db2, made: Date.now() });
-      post({ t: 'spareSaved', id: job.id });
+      post({ t: 'spareSaved', id: job.id, d3: job.view.d3 === true });
       return;
     }
     const light = m.canvasLight.transferToImageBitmap(), dark = m.canvasDark.transferToImageBitmap();

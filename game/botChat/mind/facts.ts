@@ -39,6 +39,7 @@ export interface BsHost {
   _bsFood(key: string): number;
   _bsMode(): string;
   _bsKeeps(): boolean;
+  _bsGrows?(): boolean;
   _bsSides(): { side: string; value: number }[];
   _bsWhere(e: EnemyTank, what: 'base' | 'theirs' | 'portal' | 'food' | 'rare', side?: string): string;
   _bsThings(e: EnemyTank, out: BsThing[]): void;
@@ -293,13 +294,14 @@ const ASKS: Readonly<Record<string, readonly (readonly [string, RegExp])[]>> = {
 const HEAL_ASK = /\b(?:heal\w*|medics?|docs?|doctors?|nurse|red cross)\b/;
 export const bareText = (text: string): string => text.toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const HIS: readonly (readonly [RegExp, string])[] = [
-  [/\b(?:dog|dogs|puppy)\b/, 'dog pet'], [/\b(?:cat|cats|kitten)\b/, 'cat pet'], [/\b(?:pets?|hamsters?|rabbits?|bunny|birds?|parrot|fish|horse)\b/, 'pet dog cat'], [/\b(?:brothers?|bro)\b/, 'brother'], [/\b(?:sisters?|sis)\b/, 'sister'], [/\b(?:friends?|bestie)\b/, 'friend'],
+  [/\b(?:dog|dogs|puppy)\b/, 'dog pet'], [/\b(?:cat|cats|kitten)\b/, 'cat pet'], [/\b(?:pets?|hamsters?|rabbits?|bunny|birds?|parrot|fish|horse)\b/, 'pet dog cat'], [/\b(?:brothers?|my bros?)\b/, 'brother'], [/\b(?:sisters?|my sis)\b/, 'sister'], [/\b(?:friends?|bestie)\b/, 'friend'],
   [/\bcolou?rs?\b/, 'color'], [/\b(?:food|eat|dish|meal|snack)\b/, 'food sweet fruit'], [/\bfruits?\b/, 'fruit'], [/\b(?:sweets?|candy)\b/, 'sweet'], [/\bdrinks?\b/, 'drink'], [/\banimals?\b/, 'animal'], [/\b(?:tanks?|class)\b/, 'tank'], [/\b(?:music|songs?|bands?)\b/, 'music'], [/\bsports?\b/, 'sport'],
   [/\bshapes?\b/, 'shape'], [/\bmodes?\b/, 'mode'], [/\b(?:country|city|from|live)\b/, 'home'], [/\b(?:games?|number|movie|book)\b/, '-'], [/\bname\b|\bwho i am\b/, 'name'], [/\b(?:like|love|told|tell|about me|remember|know|said)\b/, 'last'],
 ];
 function hisWord(text: string, knows: Readonly<Record<string, string>>): string {
   const t = bareText(text).replace(/\bdo you (?:still )?(?:remember|know)\b/g, 'remember');
-  for (const [re, k] of HIS) if (re.test(t)) { for (const w of k.split(' ')) if (knows[w] !== undefined) return knows[w]; return ''; }
+  const fav = /\bfav(?:ou?rites?|orites?|s)?\b (\w+)/.exec(t);
+  for (const x of fav === null ? [t] : [fav[1], t]) for (const [re, k] of HIS) if (re.test(x)) { for (const w of k.split(' ')) if (knows[w] !== undefined) return knows[w]; return ''; }
   return '';
 }
 export function hisThing(text: string): [string, string] | null {
@@ -432,9 +434,11 @@ export function twoSkills(t: string, ram = false): [string, string] | null {
 const last = (W: readonly string[], kinds: ReadonlySet<string>): string => { const L = named(W, kinds).filter((n) => !(kinds === THINGS && NOT_A_THING.has(n.word))); return L.length > 0 ? L[L.length - 1].word : ''; };
 const BEATS: Readonly<Record<string, string>> = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
 const RPS: Record<string, string> = { rock: 'rock', stone: 'rock', paper: 'paper', scissors: 'scissors', scissor: 'scissors' };
+for (const T of [NICK, SIDES, SOUND, BEATS, RPS, DIGIT, SKILL_KEYS]) Object.setPrototypeOf(T, null);
 const land = (s: string): string => s.replace(/^the /, '').replace(/^(?:america|united states)$/, 'usa').replace(/^(?:uk|britain)$/, 'england').replace(/^holland$/, 'netherlands').replace(/^korea$/, 'south korea');
 
-function moreOf(t: string): string {
+function moreOf(line: string): string {
+  const t = line.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/(^|[^\d])\.(?=\d)/g, (_m, a: string) => a + '0.');
   const w = /\b(?:(bigger|more|larger|higher|greater)|smaller|less|lower)\b/.exec(t), N = t.match(/-?\b\d+(?:\.\d+)?\b/g);
   if (w === null || N === null || N.length !== 2 || N[0].length > 9 || N[1].length > 9 || Number(N[0]) === Number(N[1])) return '';
   const a = Number(N[0]) > Number(N[1]) ? 0 : 1;
@@ -584,7 +588,7 @@ export function resolve(h: BsHost, id: string, want: readonly string[], q: BsAsk
     case 'now.wheremaze': if (/maze|evolution|labyrinth/.test(h._bsMode())) c = 'here'; break;
     case 'bot.math': {
       const on = /^(?:(?:and|ok|now|then) )*(plus|minus|times|divided by|[-+*/])\s*(\d+)(?: again)?$/.exec(q.text.toLowerCase().trim()), s = on !== null && q.prev?.sum !== undefined ? sumOf(`${q.prev.sum} ${on[1]} ${on[2]}`) : sumOf(q.text);
-      const more = s === '' ? moreOf(bareText(q.text)) : '';
+      const more = s === '' ? moreOf(q.text) : '';
       if (more !== '') { c = 'more'; f.sum = more; } else if (s !== '') f.sum = s; break;
     }
     case 'bot.clock': f.time = clock(new Date()); break;
@@ -898,7 +902,7 @@ export function resolve(h: BsHost, id: string, want: readonly string[], q: BsAsk
     case 'he.died': if (q.killer === '' && /\bi ?a?m (?:so |literally |actually |already )?dead\b/.test(q.text.toLowerCase().replace(/['’]/g, ''))) c = 'laugh'; break;
     case 'how.asgardLevel': if (him !== undefined) c = him.level >= 25 ? 'big' : 'small'; break;
     case 'how.portalGoes': case 'how.portalSafe': if (/evolution/.test(h._bsMode())) to = id === 'how.portalGoes' ? 'how.asgardIn' : 'how.asgardAlone'; break;
-    case 'how.growmodes': if (/\bhow (?:big|large|huge)\b|\b(?:limit|max|maximum|biggest) ?(?:size|for size|to how)?\b|\bsize limit\b|\b(?:growing|grow|bigger and bigger)\b/.test(bareText(q.text)) && !/\b(?:which|what|where) (?:mode|modes)\b/.test(bareText(q.text))) c = /growth|evolution|old-dreadnoughts/.test(h._bsMode()) ? 'here' : 'cap'; break;
+    case 'how.growmodes': if (/\bhow (?:big|large|huge)\b|\b(?:limit|max|maximum|biggest) ?(?:size|for size|to how)?\b|\bsize limit\b|\b(?:growing|grow|bigger and bigger)\b/.test(bareText(q.text)) && !/\b(?:which|what|where) (?:mode|modes)\b/.test(bareText(q.text))) c = h._bsGrows?.() === true ? 'here' : 'cap'; break;
     case 'how.upgrade': if (/\b(?:when|how long|how many levels|how much longer|(?:what|which) level)\b/.test(bareText(q.text))) c = /evolution|asgard/.test(h._bsMode()) ? 'evo' : 'when'; break;
     case 'us.didhurt': if (q.hurt) c = 'hit'; break;
     case 'hi.thankshelp': if (q.told === true) c = 'told'; break;

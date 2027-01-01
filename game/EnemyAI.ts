@@ -1,9 +1,9 @@
 import { EnemyTank, FloatingPolygon, AIState, AI_CONSTANTS, UpgradeStat, TeamId, MovementPersonality, MapState, Bullet, campsClash, CAMP_ROGUE } from '../types';
 import { BASE_PROTECTOR_FEATURE } from './BaseProtector';
 import { Vector } from '../utils/MathUtils';
-import { seenBy, tankOwnShowing } from '../utils/seenRule';
+import { tankSeenBy, tankOwnShowing } from '../utils/seenRule';
 import { DARK_HOOK } from './darkness';
-import { HF_HOOK, hfHash, hfIdNum, FEEL_LIVE } from './humanFeel';
+import { HF_FAR_MEMORY_MS, HF_HOOK, hfHash, hfIdNum, hfPastScreen, FEEL_LIVE } from './humanFeel';
 import { growthFactor, growthRulesOf } from './growthRules';
 import { ARRAS_PARITY, ARRAS_SKILL_POINTS_BAR, arrasEngineMult, bodyDriveMult, bodyPushShareOf } from './arrasCombat';
 import { defenseOnBody, defenseShieldMult, defenseBrst, defenseAtkVsRounds } from './defenseSwitch';
@@ -60,12 +60,14 @@ export function isInFOV(
   targetPos: Vector,
   fovRadius: number,
   isCurrentTarget: boolean,
-  box: boolean = false
+  box: boolean = false,
+  up = 0.5625,
+  down = 0.5625
 ): boolean {
   if (box) {
     const r = isCurrentTarget ? fovRadius * AI_CONSTANTS.FOV_HYSTERESIS : fovRadius;
     const bx = targetPos.x - enemyPos.x, by = targetPos.y - enemyPos.y;
-    return (bx < 0 ? -bx : bx) <= r && (by < 0 ? -by : by) <= r * 0.5625;
+    return (bx < 0 ? -bx : bx) <= r && (by < 0 ? -by <= r * up : by <= r * down);
   }
   const dist = Vector.dist(enemyPos, targetPos);
   const radius = isCurrentTarget ? fovRadius * AI_CONSTANTS.FOV_HYSTERESIS : fovRadius;
@@ -1145,7 +1147,9 @@ export function findBestEnemyTankTarget(
 
     const isCurrentTarget = enemy.currentTargetId === target.id;
     if (!isInFOV(enemy.position, isCurrentTarget && HF_HOOK.keeps !== null && enemy.hf.hsLost !== 0 && enemy.hf.hsId === target.id ? _hfMemPos.set(enemy.hf.hsX, enemy.hf.hsY) : target.position,
-        enemy.fovRadius, isCurrentTarget, enemy.hf.sightBox)) continue;
+        enemy.fovRadius, isCurrentTarget, enemy.hf.sightBox, enemy.hf.sightUp, enemy.hf.sightDn)) continue;
+    if (losMapState !== null && hfPastScreen(enemy, target.position.x, target.position.y) && !(isCurrentTarget && nowMs - enemy.lastSawTargetTime < HF_FAR_MEMORY_MS)
+        && !checkLineOfSight(losMapState, enemy.position.x - losOffX, enemy.position.y - losOffY, target.position.x - losOffX, target.position.y - losOffY, losOffX, losOffY)) continue;
     if (target.invisEnabled && tankHiddenAt(enemy.position.x, enemy.position.y, enemy.size * 0.5, target, isCurrentTarget)
         && !(isCurrentTarget && HF_HOOK.keeps !== null && HF_HOOK.keeps(enemy, target))) continue;
     if (DARK_HOOK.botHides !== null && DARK_HOOK.botHides(enemy, target, isCurrentTarget)) continue;
@@ -1661,7 +1665,7 @@ const _hfMemPos = new Vector(0, 0);
 export function tankHiddenAt(vx: number, vy: number, vr: number, t: EnemyTank, held: boolean): boolean {
   if (!t.invisEnabled || AI_CONSTANTS.SEEN_RULE === 0) return false;
   const dx = t.position.x - vx, dy = t.position.y - vy;
-  return !seenBy(t.invisAlways ? 0 : tankOwnShowing(t.invisAlpha), dx * dx + dy * dy, vr + t.size * 0.5, held);
+  return !tankSeenBy(t.invisAlways ? 0 : tankOwnShowing(t.invisAlpha), dx * dx + dy * dy, vr, t.size * 0.5, held);
 }
 
 export function isUnseeableTank(e: EnemyTank): boolean {
@@ -1823,7 +1827,7 @@ export function determineAIStateInto(
     return _aiStateResult;
   }
 
-  const playerInFOV = playerPos ? isInFOV(enemy.position, playerPos, enemy.fovRadius, isPlayerCurrentTarget, enemy.hf.sightBox) : false;
+  const playerInFOV = playerPos ? isInFOV(enemy.position, playerPos, enemy.fovRadius, isPlayerCurrentTarget, enemy.hf.sightBox, enemy.hf.sightUp, enemy.hf.sightDn) : false;
   const isPlayerTeammate = (enemy.groupId !== 0 && enemy.groupId === playerGroupId) || isPal(enemy);
   let _frRefusedPlayer = false;
 

@@ -1,3 +1,4 @@
+import { settingWrite } from '../kit/settingUndo';
 import React, { useMemo, useState } from 'react';
 import { TEXT_LIMITS } from '../kit/textLimits';
 import type { TankGroup } from '../../game/mapEvents/doc';
@@ -6,7 +7,7 @@ import { TANK_KINDS, DEBUFF_RESIST_MIN, DEBUFF_HEALTH_MIN, DEBUFF_HEALTH_MAX } f
 import { ALL_MODES } from '../../game/allModesSwitch';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
 import { BOT_PORTAL_DEFAULTS } from '../../types';
-import { shownNameOfWord, findByShownNameOrFileKey, pickWordOf } from '../../game/tankByName';
+import { shownNameOfWord, findByShownNameOrFileKey, pickWordOf, toggledWords } from '../../game/tankByName';
 import { Button, FieldRow, Group, IconButton, PickRow, RowUnit, SelectRow, SliderRow, TextField, ToggleRow } from '../kit/kit';
 import { Reveal } from '../kit/Collapse';
 import { LongList } from '../kit/LongList';
@@ -26,7 +27,7 @@ const GroupTanksPicker: React.FC<{ ctx: EvCtx; name: string; tanks: readonly str
     place: 'tankGroup', title: `Tanks Of ${name}`,
     subtitle: 'Click a tank to add or remove it. A tank may be in more than one group: the first group holds it.',
     selected,
-    toggle: (w) => setSelected(prev => { const next = new Set(prev); if (next.has(w)) next.delete(w); else next.add(w); return next; }),
+    toggle: (w) => setSelected(prev => toggledWords(lib, prev, w)),
     onConfirm: () => onConfirm(Array.from(selected)),
     onReturn: onClose,
     chosenTitle: `In ${name}`,
@@ -55,7 +56,7 @@ export const TankGroupsPage: React.FC<{ ctx: EvCtx; focus?: number | null }> = (
   const logic = ctx.logic;
   const [, bump] = useState(0);
   const cfg = logic.state.gameModeConfig;
-  const putMode = (patch: Partial<typeof cfg>) => { logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, ...patch } }); bump(n => n + 1); };
+  const putMode = (patch: Partial<typeof cfg>) => { settingWrite(() => logic.updateState({ gameModeConfig: { ...logic.state.gameModeConfig, ...patch } })); bump(n => n + 1); };
   const keys = [MODE_ROW, ...TANK_KINDS.map(k => kindRow(k.id)), ...list.map(g => String(g.id))];
   const [picked, setPicked] = useState<string | null>(focus != null ? String(focus) : null);
   const current = picked !== null && keys.includes(picked) ? picked : MODE_ROW;

@@ -59,7 +59,7 @@ export function inDigits(text: string): string {
   t = t.replace(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b/g, (w) => String(ONES[w]));
   if (/\d\s*(?:[-+*/x\u00d7\u00f7]|plus|minus|times|divided by|multiplied by|over)\s*\d/.test(t)) return t;
   t = t.replace(/[?!.,]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
-  for (const [re, f] of SUMS) { const m = re.exec(t); if (m === null) continue; const a = Number(m[1]), b = Number(m[2] ?? 0), s = f(a, b); return s === '' ? t : s; }
+  for (const [re, f] of SUMS) { const m = re.exec(t); if (m === null) continue; const a = Number(m[1]), b = Number(m[2] ?? 0), s = f(a, b); return s === '' || /\de[-+]?\d/.test(s) ? t : s; }
   return t;
 }
 

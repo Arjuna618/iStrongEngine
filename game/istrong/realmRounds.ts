@@ -3,6 +3,8 @@ import { SHAPE_BOOK } from '../shapeBook.generated';
 import { cmHex, CM, CM_USE } from '../../utils/colorMap';
 import { bodyOutline, bodyReach, inDrawnBody, rootOut as rootOutAt, tuckIn, ROOT_TOL, TUCK_LEAST } from './realmBody';
 import { SMALL_FIX } from '../smallFixSwitch';
+import { packCopy as clone } from './realmCopy';
+import { apartGun, partMostOf } from '../gunPools';
 import { isProp, propOn, propsOn } from './realmProps';
 
 type Obj = Record<string, unknown>;
@@ -79,7 +81,6 @@ export const carryFactorsOf = (f: CarryFamily): Readonly<CarryStats> => FACTORS[
 
 const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.isArray(x);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 const piecesOf = (x: unknown): PackPiece[] => (Array.isArray(x) ? (x.filter(isObj) as PackPiece[]) : []);
 const ptOf = (t: PackPiece): Obj | null => (isObj(t.projectileType) ? t.projectileType : null);
 const designOf = (t: PackPiece): Obj | null => { const p = ptOf(t); return p && isObj(p.customProjectileDesign) ? p.customProjectileDesign : null; };
@@ -198,8 +199,8 @@ function twinsIn(d: PackData, g: PackPiece, tips = true): PackPiece[] {
   const w = num(g.width), l = num(g.length), a = num(g.aspect) || 1;
   const tip = tips && SMALL_FIX.R1187LY !== 0 ? tipOf(g) : null;
   const fake = dummyGun(g);
-  return gunsIn(d).filter((t) => t === g || (dummyGun(t) === fake && (sameRounds(t)
-    || (nearSame(num(t.width), w) && nearSame(num(t.length), l) && nearSame(num(t.aspect) || 1, a) && layerKind(d, t) === lk)
+  return gunsIn(d).filter((t) => t === g || (dummyGun(t) === fake && ((nearSame(num(t.width), w) && nearSame(num(t.length), l) && nearSame(num(t.aspect) || 1, a) && layerKind(d, t) === lk)
+    || sameRounds(t)
     || (tip !== null && nearSame(num(t.width), w) && nearSame(num(t.aspect) || 1, a) && nearSame(tipOf(t), tip) && sameShots(t, g) && layerKind(d, t) === lk))));
 }
 
@@ -210,10 +211,14 @@ function pieceIdsInto(x: unknown, out: Set<string>): void {
   if (typeof x.turretType === 'string' && typeof x.id === 'string') out.add(x.id);
   for (const k of Object.keys(x)) { const v = x[k]; if (v && typeof v === 'object') pieceIdsInto(v, out); }
 }
+const _nextId = new WeakMap<Set<string>, Map<string, number>>();
 function freshId(model: string, tag: string, used: Set<string>): string {
-  for (let n = 0; ; n++) {
-    const id = model + tag + n;
-    if (!used.has(id)) { used.add(id); return id; }
+  let M = _nextId.get(used);
+  if (!M) { M = new Map(); _nextId.set(used, M); }
+  const head = model + tag;
+  for (let n = M.get(head) ?? 0; ; n++) {
+    const id = head + n;
+    if (!used.has(id)) { used.add(id); M.set(head, n + 1); return id; }
   }
 }
 function reId(root: unknown, tag: string, used: Set<string>): void {
@@ -365,19 +370,44 @@ function onBodyList(d: PackData, t: PackPiece): boolean {
   for (const L of d.bodyLayers || []) if ((L.turretIds || []).indexOf(t.id) >= 0) return false;
   return true;
 }
+const tankHolds = (d: PackData, t: PackPiece): boolean => onBodyList(d, t) && !apartGun(t);
 const tankCapOf = (d: PackData): number => {
   const all = num(d.globalMaxAlive);
   const on = typeof d.globalMaxAliveEnabled === 'boolean' ? d.globalMaxAliveEnabled : all > 0;
   return on && all > 0 ? all : 0;
 };
-const poolSizeOf = (d: PackData): number => piecesOf(d.turrets).filter((t) => fires(t) && poolGun(t) && onBodyList(d, t)).length;
+const poolSizeOf = (d: PackData): number => piecesOf(d.turrets).filter((t) => fires(t) && poolGun(t) && tankHolds(d, t)).length;
+
+function partShareOf(d: PackData, g: PackPiece): number {
+  const most = partMostOf(g);
+  if (!(most > 0)) return 0;
+  return most / Math.max(1, piecesOf(d.turrets).filter((t) => fires(t) && partMostOf(t) > 0 && (t as Obj).partPool === (g as Obj).partPool).length);
+}
+export function layPart(d: PackData, donor: PackData, laid: readonly PackPiece[], slot: string): void {
+  const held = (t: PackPiece): boolean => fires(t) && poolGun(t) && tankHolds(d, t);
+  const mine = laid.filter(held), others = piecesOf(d.turrets).some((t) => laid.indexOf(t) < 0 && held(t)), cap = tankCapOf(donor);
+  if (others) {
+    for (const t of mine) { (t as Obj).partPool = 'part-' + slot; if (cap > 0) (t as Obj).partPoolMax = cap; }
+    return;
+  }
+  if (cap > 0 && (!d.globalMaxAliveEnabled || mine.length > 0)) { d.globalMaxAliveEnabled = true; d.globalMaxAlive = cap; }
+  else if (mine.length > 0 && tankCapOf(d) > 0) { d.globalMaxAliveEnabled = false; d.globalMaxAlive = 0; }
+}
 
 function spawnCapOf(design: PackData, g: PackPiece): number {
   const own = num(ptOf(g)?.maxAlive);
   if (own > 0) return own;
+  if (partShareOf(design, g) > 0) return Math.max(1, Math.round(partShareOf(design, g)));
   const all = tankCapOf(design);
-  if (!(all > 0) || !poolGun(g) || !onBodyList(design, g)) return 0;
+  if (!(all > 0) || !poolGun(g) || !tankHolds(design, g)) return 0;
   return Math.max(1, Math.round(all / Math.max(1, poolSizeOf(design))));
+}
+
+const limitOf = (design: PackData, g: PackPiece): number => { const c = spawnCapOf(design, g); return c > 0 ? c : livesOn(g) ? -1 : 0; };
+const OWN_POOL = 'own';
+function leavesPool(d: PackData, now: readonly PackPiece[]): void {
+  for (const c of now) if (fires(c) && poolGun(c)) { (c as Obj).partPool = OWN_POOL; delete (c as Obj).partPoolMax; }
+  if (tankCapOf(d) > 0 && now.some(poolGun) && poolSizeOf(d) === 0) { d.globalMaxAliveEnabled = false; d.globalMaxAlive = 0; }
 }
 
 export const standsWith = (design: PackData, g: PackPiece): number => (livesOn(g) ? Math.max(1, spawnCapOf(design, g)) : 0);
@@ -388,7 +418,8 @@ function aliveOf(d: PackData, guns: readonly PackPiece[]): number {
     const own = num(ptOf(t)?.maxAlive);
     if (livesOn(t)) {
       if (own > 0) n += own;
-      else if (poolGun(t) && onBodyList(d, t) && tankCapOf(d) > 0) pooled++;
+      else if (partShareOf(d, t) > 0) n += partShareOf(d, t);
+      else if (poolGun(t) && tankHolds(d, t) && tankCapOf(d) > 0) pooled++;
       else n += 1;
     } else {
       const k = num(t.bps) * lifeOf(t);
@@ -599,11 +630,12 @@ export function takeRoundKindWhy(d: PackData, gunId: string, donor: PackData, do
   if (kindKey(g) === kindKey(D)) return no('its rounds are that kind already');
   const twins = twinsIn(out, g);
   const caps = twins.map((t) => {
+    if (SMALL_FIX.R1374 !== 0 && limitOf(donor, D) >= 0) return limitOf(donor, D);
     const kindCap = num(ptOf(D)?.maxAlive);
     if (kindCap > 0 || !livesOn(D)) return kindCap;
     const own = num(ptOf(t)?.maxAlive);
     if (own > 0) return own;
-    if (poolGun(D) && onBodyList(out, t) && tankCapOf(out) > 0) return 0;
+    if (poolGun(D) && (partMostOf(t) > 0 || (tankHolds(out, t) && tankCapOf(out) > 0))) return 0;
     return spawnCapOf(donor, D) > 0 ? spawnCapOf(donor, D) : -1;
   });
   if (caps.some((c) => c < 0)) return no('a spawner nothing caps');
@@ -621,10 +653,47 @@ export function takeRoundKindWhy(d: PackData, gunId: string, donor: PackData, do
     t.speed = num(D.speed);
     t.bulletLifetime = num(D.bulletLifetime);
   }
+  if (SMALL_FIX.R1374 !== 0 && limitOf(donor, D) >= 0) leavesPool(out, twins.filter((t) => onBodyList(out, t)));
   return madeIfFits(out);
 }
 export function takeRoundKind(d: PackData, gunId: string, donor: PackData, donorGunId: string, tag: string): PackData | null {
   return takeRoundKindWhy(d, gunId, donor, donorGunId, tag).data;
+}
+
+export function missileGunOf(d: PackData): PackPiece | null { return piecesOf(d.turrets).find((t) => t.turretType === 'regular' && missileOf(t)) ?? null; }
+export const missileOf = (t: PackPiece): boolean => fires(t) && num(t.bulletDamage) > 0 && ptOf(t)?.visual === 'bullet' && !!designOf(t) && piecesOf((designOf(t) as Obj).turrets).some((u) => u.turretType === 'auto' || fires(u));
+export function missileSig(t: PackPiece): string {
+  const c = designOf(t), p: Obj = ptOf(t) || {}, r = (v: unknown): number => Math.round(num(v) * 10) / 10;
+  return !c ? '' : [c.name, p.motionType, p.facingType, ...piecesOf(c.turrets).map((u) => String(u.turretType)[0] + r(Math.atan2(Math.sin(num(u.angle)), Math.cos(num(u.angle)))).toString().replace('-3.1', '3.1') + (u.turretType === 'regular' ? 'x' + r(u.bps) : '')).sort()].join('|');
+}
+export function takeMissileWhy(d: PackData, gunId: string, donor: PackData, home: PackData, tag: string, keep = 1): RoundResult {
+  const out = clone(d), g = gunsIn(out).find((t) => t.id === gunId), D = missileGunOf(donor), H = missileGunOf(home);
+  if (!g || !missileOf(g)) return no('its rounds are no missiles');
+  if (!D || !H) return no('the donor fires no missile');
+  if (g.healer === true || D.healer === true) return no('a healing round keeps its kind');
+  const share = (a: unknown, b: unknown): number => (num(a) > 0 && num(b) > 0 ? num(a) / num(b) : 1);
+  if (missileSig(g) === missileSig(D)) return no('its missile looks like that already');
+  const wide = (t: PackPiece): number => num(t.width) * num(ptOf(t)?.size ?? 1), used = new Set<string>();
+  pieceIdsInto(out, used);
+  const twins = twinsIn(out, g), late = share(D.bps, H.bps), sub = (t: PackPiece): PackPiece | undefined => piecesOf((designOf(t) as Obj).turrets).find((u) => fires(u));
+  for (const t of twins) {
+    const own: Obj = ptOf(t) || {}, np = clone(ptOf(D)) as Obj, c = np.customProjectileDesign as Obj, us = sub(t), hs = sub(H);
+    for (const k of OWN_COLOR) { if (k in own) np[k] = clone(own[k]); else delete np[k]; }
+    np.size = num(own.size ?? 1) * share(wide(D), wide(H)); np.useMuzzleSize = own.useMuzzleSize; c.size = np.size; c.useMuzzleSize = own.useMuzzleSize;
+    np.lifetime = num(own.lifetime) * share(ptOf(D)?.lifetime, ptOf(H)?.lifetime); np.maxAlive = num(own.maxAlive);
+    const kd = us && hs ? share(us.bulletDamage, hs.bulletDamage) : 1, kp = us && hs ? share(us.bulletPenetration, hs.bulletPenetration) : 1, kh = us && hs ? share(us.bulletHealthBase, hs.bulletHealthBase) : 1;
+    const weak = (l: readonly PackPiece[]): void => { for (const u of l) { u.bulletDamage = num(u.bulletDamage) * kd * keep; u.bulletPenetration = num(u.bulletPenetration) * kp; if (typeof u.bulletHealthBase === 'number') u.bulletHealthBase = u.bulletHealthBase * kh; weak(piecesOf(u.autoSubTurrets)); } };
+    weak(piecesOf(c.turrets));
+    reId(np, tag, used);
+    t.projectileType = np;
+    t.projectileBehaviors = behaviorsWithGunControl(t.projectileBehaviors, D.projectileBehaviors);
+    t.speed = 2 * tankStat(num(t.speed)) * share(tankStat(num(D.speed)), tankStat(num(H.speed))) - 5;
+    t.bulletLifetime = num(t.bulletLifetime) * share(D.bulletLifetime, H.bulletLifetime);
+    t.bulletDamage = num(t.bulletDamage) * share(D.bulletDamage, H.bulletDamage) * late * keep;
+    t.bulletPenetration = num(t.bulletPenetration) * share(D.bulletPenetration, H.bulletPenetration);
+    if (typeof t.bulletHealthBase === 'number') t.bulletHealthBase = t.bulletHealthBase * share(D.bulletHealthBase, H.bulletHealthBase);
+  }
+  return madeIfFits(out);
 }
 
 function nestLook(sides: number, nested: number): Obj {
@@ -874,6 +943,22 @@ function drawnOn(dec: PackPiece, g: PackPiece): boolean {
   const half = (t: PackPiece): number => (mapVal(num(t.width), 0, 50, 0, 1.92) * Math.max(1, num(t.aspect) > 0 ? num(t.aspect) : 1)) / 2;
   return across + half(dec) <= half(g) + 0.05 && along <= lenOf(g) + 0.05 && along + lenOf(dec) >= -0.05;
 }
+function liesAcross(dec: PackPiece, g: PackPiece): boolean {
+  if (SMALL_FIX.R1396 === 0 || angleGap(num(dec.angle), num(g.angle)) <= 0.02) return false;
+  const half = (t: PackPiece, wide: number): number => mapVal(num(t.width), 0, 50, 0, 1.92) * wide / 2, aspect = (t: PackPiece): number => (num(t.aspect) > 0 ? num(t.aspect) : 1);
+  const a = num(g.angle), ux = Math.cos(a), uy = Math.sin(a), long = lenOf(g) + 0.05, wide = half(g, Math.max(1, aspect(g))) + 0.05;
+  const b = num(dec.angle), vx = Math.cos(b), vy = Math.sin(b);
+  let far = 0;
+  for (let i = 0; i < 4; i++) {
+    const l = i < 2 ? 0 : lenOf(dec), w = half(dec, i < 2 ? 1 : aspect(dec)) * (i % 2 ? 1 : -1);
+    const x = num(dec.xOffset) + vx * l - vy * w - num(g.xOffset), y = num(dec.yOffset) + vy * l + vx * w - num(g.yOffset);
+    const along = x * ux + y * uy;
+    if (along < -0.05 || along > long || Math.abs(-x * uy + y * ux) > wide) return false;
+    far = Math.max(far, Math.hypot(x + num(g.xOffset), y + num(g.yOffset)));
+  }
+  return far > 1.1;
+}
+export const standsIn = (u: PackPiece, t: PackPiece): boolean => within(u, t);
 function within(u: PackPiece, t: PackPiece): boolean {
   const a = num(t.angle), t0 = alongOf(t, a), u0 = alongOf(u, a);
   return angleGap(num(u.angle), a) <= 0.02 && Math.abs(acrossOf(u, a) - acrossOf(t, a)) < mapVal(num(t.width), 0, 50, 0, 1.92) / 2 && t0 <= u0 + lenOf(u) && u0 <= t0 + lenOf(t);
@@ -887,10 +972,10 @@ function withDecs(list: readonly PackPiece[], ms: Mount[], mine: ReadonlySet<Pac
     more = false;
     for (let i = 0; i < left.length; i++) {
       const t = left[i];
-      const on = ms.filter((m) => m.guns.some((g) => onLine(t, g) || (SMALL_FIX.R1187OS !== 0 && drawnOn(t, g))) || (m.decs.some((x) => onLine(t, x)) && num(t.width) <= DEC_CHAIN_WIDE * widest(m)));
+      const on = ms.filter((m) => m.guns.some((g) => onLine(t, g) || (SMALL_FIX.R1187OS !== 0 && drawnOn(t, g)) || liesAcross(t, g)) || (m.decs.some((x) => onLine(t, x)) && num(t.width) <= DEC_CHAIN_WIDE * widest(m)));
       if (!on.length) continue;
       if (on.length > 1) return 'a barrel body two of its turrets share';
-      if (list.some((u) => fires(u) && !mine.has(u) && !u.mountedTurretId && (onLine(t, u) || (SMALL_FIX.R1187OS !== 0 && drawnOn(t, u)) || (dummyGun(t) && within(u, t))))) return 'a barrel body another gun sits on';
+      if (list.some((u) => fires(u) && !mine.has(u) && !u.mountedTurretId && (onLine(t, u) || (SMALL_FIX.R1187OS !== 0 && drawnOn(t, u)) || liesAcross(t, u) || (dummyGun(t) && within(u, t))))) return 'a barrel body another gun sits on';
       on[0].decs.push(t);
       left.splice(i--, 1);
       more = true;
@@ -918,6 +1003,7 @@ function lookOf(m: Mount): LayerLook {
   let lo = Infinity, hi = -Infinity, reach = 0, props = 0;
   for (const t of m.guns.concat(m.decs)) {
     if (t.turretType === 'auto') { props++; continue; }
+    if (SMALL_FIX.R1396 !== 0 && t.turretType === 'decorative' && m.guns.some((g) => liesAcross(t, g))) continue;
     const asp = num(t.aspect) > 0 ? num(t.aspect) : 1, hw = (mapVal(num(t.width), 0, 50, 0, 1.92) * Math.max(1, asp)) / 2;
     const da = num(t.angle) - m.ang, L = lenOf(t);
     const c0 = acrossOf(t, m.ang) - m.across, c1 = c0 + L * Math.sin(da);
@@ -1076,6 +1162,7 @@ function geoShown(PA: number[][], PB: number[][], under: boolean, body: number[]
 }
 const geoBox = (P: number[][]): number[] => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const v of P) { b[0] = Math.min(b[0], v[0]); b[1] = Math.min(b[1], v[1]); b[2] = Math.max(b[2], v[0]); b[3] = Math.max(b[3], v[1]); } return b; };
 const MOUNT_MARK = '\u0001';
+const CUT_LEAVES = 0.05;
 export interface MainYard { bps: number; dmg: number; }
 export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, donorGunId: string, tag: string, asSwap = false, noFewer = false, cross = false, main: MainYard | null = null): RoundResult {
   const out = clone(d);
@@ -1112,9 +1199,26 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
     const f = (tip - r) / (tip - d0);
     return f > 0.25 ? [r, d0, f] : null;
   };
-  const tuckGrow = (c: PackPiece, m: Mount, mv: readonly number[]): void => {
+  const cutAt = (p: PackPiece, r: number): [number, number] => {
+    const s = alongOf(p, dm.ang);
+    if (p.id === '') return [Math.max(s, r), 0];
+    const co = Math.cos(num(p.angle) - dm.ang);
+    return s < r - 1e-9 && p.turretType !== 'auto' && co > 0.5 && s + lenOf(p) * co > r + CUT_LEAVES ? [r, (r - s) / co] : [s, 0];
+  };
+  const tuckGrow = (c: PackPiece, p: PackPiece, m: Mount, mv: readonly number[], k: number): void => {
     const st = rootStretch(m);
     if (!st) return;
+    if (SMALL_FIX.R1338B !== 0) {
+      const a = {} as PackPiece;
+      placeInto(a, even ? axisAt(D) : D, m, k);
+      const vx = Math.cos(m.ang), vy = Math.sin(m.ang), aS = num(a.xOffset) * vx + num(a.yOffset) * vy;
+      const gain = aS > 1e-9 ? -(mv[0] * vx + mv[1] * vy) * (1 - alongOf(D, dm.ang) / aS) : 0;
+      if (!(gain > 1e-9)) return;
+      placeInto(c, p, m, k, gain);
+      c.xOffset = num(c.xOffset) + mv[0];
+      c.yOffset = num(c.yOffset) + mv[1];
+      return;
+    }
     const ux = Math.cos(m.ang), uy = Math.sin(m.ang), aD = alongOf(D, dm.ang), aS = st[0] + (aD - st[1]) * st[2];
     if (!(aS > 1e-9)) return;
     const took = -(mv[0] * ux + mv[1] * uy) / aS;
@@ -1137,16 +1241,17 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
     return root === p ? null : root;
   };
   let straight = false;
-  const placeInto = (c: PackPiece, p: PackPiece, m: Mount, k: number): void => {
-    const st = rootStretch(m);
-    let along = st ? st[0] + (alongOf(p, dm.ang) - st[1]) * st[2] : alongOf(p, dm.ang), across = m.across + (acrossOf(p, dm.ang) - dm.across) * k;
+  const placeInto = (c: PackPiece, p: PackPiece, m: Mount, k: number, gain = 0): void => {
+    const st = rootStretch(m), cut = st && SMALL_FIX.R1338B !== 0 ? cutAt(p, st[0] - gain) : null;
+    let along = cut ? cut[0] + gain : st ? st[0] + (alongOf(p, dm.ang) - st[1]) * st[2] : alongOf(p, dm.ang), across = m.across + (acrossOf(p, dm.ang) - dm.across) * k;
     const br = straight && k !== 1 ? barrelRoot(p) : null;
     if (br) {
-      const a = num(p.angle), far = (alongOf(p, a) - alongOf(br, a)) * (st ? st[2] : 1);
-      along = (st ? st[0] + (alongOf(br, dm.ang) - st[1]) * st[2] : alongOf(br, dm.ang)) + far * Math.cos(a - dm.ang);
+      const a = num(p.angle), far = (alongOf(p, a) - alongOf(br, a)) * (st && !cut ? st[2] : 1);
+      if (!cut) along = (st ? st[0] + (alongOf(br, dm.ang) - st[1]) * st[2] : alongOf(br, dm.ang)) + far * Math.cos(a - dm.ang);
       across = m.across + (acrossOf(br, dm.ang) - dm.across) * k + far * Math.sin(a - dm.ang);
     }
-    if (st && p.turretType !== 'auto') c.length = mapVal(lenOf(p) * st[2], 0.02, 21, 1, 100);
+    if (cut) across += cut[1] * Math.sin(num(p.angle) - dm.ang);
+    if (st && p.turretType !== 'auto') c.length = mapVal(cut ? lenOf(p) - cut[1] : lenOf(p) * st[2], 0.02, 21, 1, 100);
     c.xOffset = along * Math.cos(m.ang) - across * Math.sin(m.ang);
     c.yOffset = along * Math.sin(m.ang) + across * Math.cos(m.ang);
     c.angle = m.ang + (num(p.angle) - dm.ang);
@@ -1154,7 +1259,7 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
     if (p.turretType === 'auto') c.autoCircleSize = (typeof p.autoCircleSize === 'number' ? p.autoCircleSize : 25) * k;
     c.aboveTankBody = aboveOf(m, p);
     const tw = even && !unitIsOwnMirror() ? mirrorMountOf(m) : null;
-    if (tw !== null) { placeInto(c, p, tw, k); c.yOffset = -num(c.yOffset); c.angle = -num(c.angle); c.aboveTankBody = aboveOf(m, p); }
+    if (tw !== null) { placeInto(c, p, tw, k, gain); c.yOffset = -num(c.yOffset); c.angle = -num(c.angle); c.aboveTankBody = aboveOf(m, p); }
   };
   let even = SMALL_FIX.R1187EV !== 0 && !asSwap;
   let ownFor: Mount | null = null, own = false;
@@ -1218,7 +1323,7 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
     const sh = shiftsAt(k);
     if (sh === false) return false;
     const shapes: PackPiece[] = [];
-    ms.forEach((m, i) => { for (const p of dParts) { const c = { id: MOUNT_MARK + i + MOUNT_MARK + p.id, turretType: p.turretType, length: p.length, aspect: p.aspect } as PackPiece; placeInto(c, p, m, k); if (sh) { c.xOffset = num(c.xOffset) + sh[i][0]; c.yOffset = num(c.yOffset) + sh[i][1]; tuckGrow(c, m, sh[i]); } shapes.push(c); } });
+    ms.forEach((m, i) => { for (const p of dParts) { const c = { id: MOUNT_MARK + i + MOUNT_MARK + p.id, turretType: p.turretType, length: p.length, aspect: p.aspect } as PackPiece; placeInto(c, p, m, k); if (sh) { c.xOffset = num(c.xOffset) + sh[i][0]; c.yOffset = num(c.yOffset) + sh[i][1]; tuckGrow(c, p, m, sh[i], k); } shapes.push(c); } });
     const np = geoParts({ ...out, turrets: shapes } as PackData);
     const mountIx = (A: GeoPart): number => Number(A.id.split(MOUNT_MARK)[1]);
     const now = new Map<string, number>();
@@ -1286,11 +1391,12 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
   const used = new Set<string>();
   pieceIdsInto(out, used);
   const capOf = (O: PackPiece, p: PackPiece): number => {
+    if (SMALL_FIX.R1374 !== 0 && !asSwap && limitOf(donor, p) >= 0) return limitOf(donor, p);
     const kindCap = num(ptOf(p)?.maxAlive);
     if (kindCap > 0 || !livesOn(p)) return kindCap;
     const own = num(ptOf(O)?.maxAlive);
     if (own > 0) return own;
-    if (poolGun(p) && tankCapOf(out) > 0) return 0;
+    if (poolGun(p) && (partMostOf(O) > 0 || (!apartGun(O) && tankCapOf(out) > 0))) return 0;
     const dc = spawnCapOf(donor, p);
     return dc > 0 ? dc : -1;
   };
@@ -1300,7 +1406,8 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
   const fireOf = (xs: readonly PackPiece[]): number => xs.reduce((s, t) => s + (fires(t) ? Math.abs(num(t.bulletDamage)) * Math.max(0, num(t.bps)) : 0), 0);
   const keepMain = SMALL_FIX.R1271 !== 0 && main !== null && !asSwap && main.bps > 0 && main.dmg > 0 && !dParts.some((p) => fires(p) && livesOn(p)) && !layer.some(livesOn);
   const keepLive = SMALL_FIX.R1271 !== 0 && main !== null && !asSwap && !keepMain;
-  const sprayMain = keepMain && main !== null && unitShots / main.bps >= Math.abs(num(D.bulletDamage)) / main.dmg;
+  const sprayMain = keepMain && main !== null && unitShots / main.bps >= Math.abs(num(D.bulletDamage)) / main.dmg
+    && !(SMALL_FIX.R1339D !== 0 && num(D.bps) / main.bps < Math.abs(num(D.bulletDamage)) / main.dmg);
   const unitFire = fireOf(dm.guns);
   const made: PackPiece[][] = [];
   for (const [mi, m] of ms.entries()) {
@@ -1322,7 +1429,7 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
     for (const p of dParts) {
       const c = clone(p);
       placeInto(c, p, m, k);
-      if (shift) { c.xOffset = num(c.xOffset) + shift[mi][0]; c.yOffset = num(c.yOffset) + shift[mi][1]; tuckGrow(c, m, shift[mi]); }
+      if (shift) { c.xOffset = num(c.xOffset) + shift[mi][0]; c.yOffset = num(c.yOffset) + shift[mi][1]; tuckGrow(c, p, m, shift[mi], k); }
       c.renderLayer = num(O.renderLayer) + (num(p.renderLayer) - num(D.renderLayer));
       if (SMALL_FIX.G1496 !== 0 && (c as Obj).independent === true && m.guns.some((u) => (u as Obj).manualControl === true)) (c as Obj).manualControl = true;
       if (dummyGun(p)) { c.turretType = 'decorative'; c.bps = 0; }
@@ -1350,6 +1457,7 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
         for (const key of OWN_COLOR) { if (key in own) np[key] = clone(own[key]); else delete np[key]; }
         np.maxAlive = cap;
         c.projectileType = np;
+        if (apartGun(O) && poolGun(c)) { (c as Obj).partPool = (O as Obj).partPool; if (partMostOf(O) > 0) (c as Obj).partPoolMax = (O as Obj).partPoolMax; }
         c.projectileBehaviors = behaviorsWithGunControl(O.projectileBehaviors, p.projectileBehaviors);
       }
       row.push(c);
@@ -1382,6 +1490,7 @@ export function takeLayerGunWhy(d: PackData, gunId: string, donor: PackData, don
     const most = Math.max(push(dm.guns), push(layer.filter(fires))), now = push(fresh);
     if (now > most && most > 0) for (const t of fresh) if (typeof t.knockback === 'number') t.knockback = t.knockback * most / now;
   }
+  if (SMALL_FIX.R1374 !== 0 && !asSwap) leavesPool(out, fresh.filter((t) => onBodyList(out, t)));
   const tw = twinsIn(out, fresh[0]);
   if (tw.length !== fresh.length || fresh.some((t) => tw.indexOf(t) < 0)) return no('its turret would make more than one layer, or join another');
   const made1 = madeIfFits(out);

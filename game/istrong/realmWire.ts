@@ -1,17 +1,21 @@
 import { REALM_HOOKS, realmMarkPart, realmPartLook, realmArChildren, realmArRow, realmArRoot, realmArParent, realmGunNext } from './realm';
 import { realmMainYard } from './realm';
 import { realmDesignGen } from './realm';
+import { realmStems, realmGunStops } from './realm';
 import type { RealmEnv, RoundGroupInfo, RoundWordsCtx } from './realm';
 import type { PackData, PackPiece, RoundGun } from './realmTypes';
 import { roundGunsOf, roundTwinsOf, carryTurretWhy, takeRoundKindWhy, nestRoundsWhy, NEST_MAX, kindFelt, carriesOnePlainGun, takeLayerGunWhy, layerLookOf, layerUnitLookOf, layerRoundKey, layerFamilyOf, layerGunOf, layerMountIdsOf, mimicMinionsWhy, mimicWhyNot, mimicPlain, DRONER_KINDS, barrelSlipped } from './realmRounds';
 import { layerUnitGunIdsOf, layerStackOf } from './realmRounds';
 import { carryTopOf, carryRoomOf } from './realmRounds';
+import { missileOf, missileGunOf, missileSig, takeMissileWhy } from './realmRounds';
+import { pelletGuns } from './realmShotgun';
+import { MISSILE_SHARE } from './missileShare.generated';
 import { dummyGun, gunHolesOf } from './realmRounds';
 import type { LayerLook, MainYard } from './realmRounds';
 import { wholeOnly } from './realmWhole';
 import { realmKeepGuns } from './realmKeep';
 import { strongerStep, STRONGER_NUMBERS, strongerStructures } from './realmStronger';
-import { REALM_TABLE } from './realmTable.generated';
+import { REALM_TABLE, OLD_TANKS } from './realmTableNow';
 import { SMALL_FIX } from '../smallFixSwitch';
 import { feelOf, feelSame, feelPlays, turretsAlike } from './realmFeel';
 import type { RealmFeel } from './realmFeel';
@@ -32,16 +36,18 @@ const NEST_WORDS: readonly string[] = ['', 'Beta', 'Alpha', 'Omega'];
 const FIRST_TURRET_WORD = 'Turret';
 const _driveTanks = new Set<string>();
 const _driveTwins = new Set<string>();
+const _lateDrives = new Set<string>();
 {
   const T = REALM_TABLE;
-  for (const t of T.tanks) {
+  for (const [i, t] of T.tanks.entries()) {
     const a = t[3];
     let flags = 0;
     for (const x of a) if (x >= 0) flags |= T.atoms[x][8];
     if (a[2] < 0 || (T.atoms[a[2]][8] & 1) === 0 || (flags & 4) !== 0) continue;
     _driveTanks.add(t[0]);
     const n = T.shapes[t[1] + '|' + a[0] + '|' + a[1] + '|-1|' + a[3]];
-    if (n !== undefined) _driveTwins.add(T.tanks[n][0]);
+    if (n !== undefined && i >= OLD_TANKS && n < OLD_TANKS && !_driveTwins.has(T.tanks[n][0])) _lateDrives.add(T.tanks[n][0]);
+    if (n !== undefined && (i < OLD_TANKS || realmArChildren(T.tanks[n][0]).indexOf(t[0]) >= 0)) _driveTwins.add(T.tanks[n][0]);
   }
 }
 function autoFires(d: PackData): boolean {
@@ -106,6 +112,7 @@ function groupsOf(d: PackData): Group[] {
   return out;
 }
 const noGun = (d: PackData, id: string): boolean => { if (id === '') return true; const p = SMALL_FIX.R1334 !== 0 ? pieceOf(d, id) : null; return p !== null && dummyGun(p); };
+const pushGroup = (d: PackData, G: Group): boolean => SMALL_FIX.R1346 !== 0 && G.gun.id !== '' && [G.gun.id, ...G.twins].every((id) => pieceOf(d, id)?.pushOnly === true);
 function placesKept(d: PackData, out: PackData, g: number): boolean {
   const was = groupsOf(d), now = groupsOf(out), id = (x: PackData, G: Group | undefined): string => (G && !noGun(x, G.gun.id) ? G.gun.id : '');
   for (let j = 0; j < Math.max(was.length, now.length); j++) if (j === g ? id(out, now[j]) === '' : id(d, was[j]) !== id(out, now[j])) return false;
@@ -149,12 +156,16 @@ function boomOf(p: PackPiece | null): boolean {
 }
 let _arOrder: string[] | null = null;
 const _arParents = new Map<string, string[]>();
+const _late: ReadonlySet<string> = new Set(REALM_TABLE.tanks.slice(OLD_TANKS).map((t) => t[0]));
+const homeWalks = (base: string): readonly (boolean | null)[] => (_late.size > 0 && !_late.has(base) ? [false, true] : [null]);
 function arOrder(): string[] {
   if (_arOrder) return _arOrder;
   const order: string[] = [realmArRoot()];
   const inOrder = new Set<string>(order);
-  for (let i = 0; i < order.length; i++) {
+  for (let i = 0, all = _late.size === 0; i < order.length || !all; i++) {
+    if (i >= order.length) { all = true; i = 0; }
     for (const c of realmArChildren(order[i])) {
+      if (!all && _late.has(c)) continue;
       const ps = _arParents.get(c);
       if (ps) { if (ps.indexOf(order[i]) < 0) ps.push(order[i]); } else _arParents.set(c, [order[i]]);
       if (!inOrder.has(c)) { inOrder.add(c); order.push(c); }
@@ -169,6 +180,40 @@ function kindFits(G: RoundGun, boom: boolean, k: KindDonor): boolean {
 function kindGun(env: RealmEnv, G: RoundGun, boom: boolean, mine: string, file: string): KindDonor | null {
   for (const k of kindDonors(env)) if (k.file === file && k.sig !== mine && kindFits(G, boom, k)) return k;
   return null;
+}
+function roundsHome(env: RealmEnv, G: RoundGun, p: PackPiece | null): string | null {
+  if (!p) return null;
+  const boom = boomOf(p);
+  for (const k of kindDonors(env)) {
+    if (k.kind !== G.kind || k.block !== G.block || k.shape !== (G.shapeSides !== null) || k.carried !== (G.carried !== null) || k.boom !== boom) continue;
+    const F = env.fileOf(k.file), q = F ? pieceOf(F.data, k.gun) : null;
+    if (q && !kindFelt(p, q, true)) return k.file;
+  }
+  return null;
+}
+const MISSILE_HOME = 'launcher';
+function smallMissile(d: PackData, id: string): PackPiece | null { const p = pieceOf(d, id); return p && missileOf(p) && pelletGuns(d.turrets || []).some((u) => u.id === p.id) ? p : null; }
+function missileHome(env: RealmEnv, p: PackPiece): string | null {
+  const sig = missileSig(p), seen = new Set<string>([MISSILE_HOME]);
+  let late: string | null = null;
+  for (const f of seen) { const F = env.fileOf(f), g = F ? missileGunOf(F.data) : null; if (g && missileSig(g) === sig) { if (!_late.has(f)) return f; late = late ?? f; } for (const c of realmArChildren(f)) seen.add(c); }
+  return late;
+}
+function missileSteps(env: RealmEnv, p: PackPiece, from: string, row: number): string[] {
+  const had = new Set<string>([missileSig(p)]), out: string[] = [];
+  for (const all of _late.size > 0 ? [false, true] : [true]) {
+  const seen = new Set<string>(realmArChildren(from));
+  for (const f of seen) {
+    if (!all && _late.has(f)) continue;
+    const F = env.fileOf(f), g = F ? missileGunOf(F.data) : null;
+    if (!F || !g || g.healer === true) continue;
+    const sig = missileSig(g);
+    if (sig === missileSig(p)) { for (const c of realmArChildren(f)) seen.add(c); continue; }
+    if (had.has(sig) || realmArRow(f) > row) continue;
+    had.add(sig); out.push(f);
+  }
+  }
+  return out;
 }
 const _kinds = new WeakMap<RealmEnv, KindDonor[]>();
 function kindDonors(env: RealmEnv): KindDonor[] { return _kinds.get(env) ?? drain(kindDonorsGen(env)); }
@@ -203,7 +248,7 @@ function lineOf(base: string): Set<string> {
   arOrder();
   s = new Set<string>([base]);
   const todo: string[] = [base];
-  for (let i = 0; i < todo.length && i < 4096; i++) for (const p of _arParents.get(todo[i]) ?? []) if (!s.has(p)) { s.add(p); todo.push(p); }
+  for (let i = 0; i < todo.length && i < 4096; i++) for (const p of _arParents.get(todo[i]) ?? []) if (!s.has(p) && (!_late.has(p) || _late.has(base))) { s.add(p); todo.push(p); }
   if (_line.size > 5000) _line.clear();
   _line.set(base, s);
   return s;
@@ -289,6 +334,14 @@ function carriedKindsOf(p: PackPiece | null): string {
   return '';
 }
 const kindsWithin = (a: string, b: string): boolean => a !== '' && b !== '' && a.split('+').every((k) => b.split('+').indexOf(k) >= 0);
+const firing = (u: PackPiece): boolean => u.turretType === 'regular' && num((u as Obj).bps) > 0;
+function aheadAndBehind(p: PackPiece | null): boolean {
+  const pt = p && isObj((p as Obj).projectileType) ? ((p as Obj).projectileType as Obj) : null, c = pt && isObj(pt.customProjectileDesign) ? (pt.customProjectileDesign as Obj) : null;
+  const t = ((c && Array.isArray(c.turrets) ? c.turrets : []) as PackPiece[]).find((u) => u && u.turretType === 'auto' && ((u.autoSubTurrets || []) as PackPiece[]).some(firing));
+  const way = t ? ((t.autoSubTurrets || []) as PackPiece[]).filter(firing).map((u) => Math.cos(num(u.angle))) : [];
+  return way.length === 2 && Math.max(...way) > 0.9 && Math.min(...way) < -0.9;
+}
+const firesBehind = (env: RealmEnv, f: string): boolean => (env.fileOf(f)?.data.turrets || []).some((u) => firing(u) && Math.cos(num(u.angle)) < -0.9);
 function* carryStepsGen(d: PackData, G: RoundGun, gi: number, cur: string | null, env: RealmEnv): Generator<void, string[], void> {
   const T = yield* carryTableGen(env);
   const ks = carriedKindsOf(pieceOf(d, G.id));
@@ -305,6 +358,7 @@ function* carryStepsGen(d: PackData, G: RoundGun, gi: number, cur: string | null
     if (own !== 0 && !(own === 1 && room === 'free') && k.split('+').length < kinds.length) return false;
     return kinds.indexOf('bullet') < 0 || k.split('+').indexOf('bullet') >= 0;
   };
+  if (cur === null && SMALL_FIX.R1343 !== 0 && aheadAndBehind(pieceOf(d, G.id))) return realmArChildren(from).filter((f) => ok(f) && firesBehind(env, f));
   return cur === null ? realmArChildren(from).filter(ok) : realmGunNext(from, ok, (a, b) => carriedAlike(d, G, gi, a, b, env));
 }
 function* carryFromGen(d: PackData, G: RoundGun, vs: readonly string[], env: RealmEnv): Generator<void, string | null, void> {
@@ -449,7 +503,7 @@ function* mainTurretsGen(env: RealmEnv): Generator<void, MainTurret[], void> {
   const had = _mainTurrets.get(env);
   if (had) return had;
   const out: MainTurret[] = [];
-  for (const f of arOrder().slice().sort((a, b) => realmArRow(a) - realmArRow(b) || arIndexOf(a) - arIndexOf(b))) {
+  for (const f of arOrder().slice().sort((a, b) => Number(_late.has(a)) - Number(_late.has(b)) || realmArRow(a) - realmArRow(b) || arIndexOf(a) - arIndexOf(b))) {
     const F = env.fileOf(f), id = F ? F.data.primaryTurretId : undefined;
     if (!F || typeof id !== 'string') continue;
     const g = roundGunsOf(F.data).find((x) => x.id === id), look = g ? (SMALL_FIX.G1541 !== 0 ? wholeLookOf(F.data, id) : null) ?? layerUnitLookOf(F.data, id) : null;
@@ -460,6 +514,7 @@ function* mainTurretsGen(env: RealmEnv): Generator<void, MainTurret[], void> {
     }
     yield;
   }
+  if (_late.size > 0) out.sort((a, b) => a.row - b.row || arIndexOf(a.f) - arIndexOf(b.f));
   _mainTurrets.set(env, out);
   return out;
 }
@@ -468,10 +523,55 @@ function ownMain(env: RealmEnv, base: string, d: PackData, id: string): boolean 
   const own = env.fileOf(base)?.data.primaryTurretId;
   return typeof own === 'string' && groupsOf(d).some((x) => (x.gun.id === id || x.twins.indexOf(id) >= 0) && (x.gun.id === own || x.twins.indexOf(own) >= 0));
 }
+function mainNow(d: PackData, id: string): boolean {
+  const m = SMALL_FIX.R1344 !== 0 ? d.primaryTurretId : undefined;
+  return typeof m === 'string' && groupsOf(d).some((x) => (x.gun.id === id || x.twins.indexOf(id) >= 0) && (x.gun.id === m || x.twins.indexOf(m) >= 0));
+}
 function noBigger(now: { look: LayerLook; form: TurretForm }, basic: MainTurret | undefined): boolean {
   return basic !== undefined && now.look.count === 1 && now.form.root <= 1.1 * basic.form.root && now.form.mouth <= 1.1 * basic.form.mouth && now.look.reach <= 1.25 * basic.look.reach;
 }
+const _trueHomes = new WeakMap<RealmEnv, Map<string, string | null>>();
+function* trueHomeGen(env: RealmEnv, base: string, d: PackData, id: string, look: LayerLook, fam: string): Generator<void, string | null | undefined, void> {
+  const B = env.fileOf(base)?.data, own = !!B && B.turrets.some((t) => t.id === id), at = B && own ? B : d, all = yield* mainTurretsGen(env), root = all.find((m) => m.f === realmArRoot());
+  const unit = layerUnitLookOf(at, id), rk = layerRoundKey(at, id);
+  if (!root || rk !== root.rk) return undefined;
+  const mine = ownMain(env, base, d, id), none = mine ? base : null;
+  if (!unit || unit.count !== (layerLookOf(at, id) ?? look).count) return none;
+  const G = groupsOf(at).find((x) => x.gun.id === id || x.twins.indexOf(id) >= 0);
+  if (!G || (id.indexOf('__b-') < 0 && [G.gun.id, ...G.twins].every((g) => { const t = pieceOf(at, g); return !!t && wayGap(num(t.angle), 0) > PUSHER_FROM; }))) return none;
+  let M = _trueHomes.get(env);
+  if (!M) { M = new Map(); _trueHomes.set(env, M); }
+  const now = { look: unit, rk, form: formOf(at, layerUnitGunIdsOf(at, id) ?? [id]) }, whole = SMALL_FIX.G1541 !== 0 ? wholeLookOf(at, id) : null, alone = whole === null || whole.count === unit.count, r3 = (x: number): number => Math.round(x * 1000);
+  const ck = base + '|' + fam + '|' + unit.count + '|' + r3(unit.wide) + '|' + r3(unit.reach) + '|' + r3(now.form.root) + '|' + r3(now.form.mouth) + '|' + (mine ? 1 : 0) + (alone ? 1 : 0);
+  const had = M.get(ck);
+  if (had !== undefined) return had;
+  const line = lineOf(base);
+  let out: string | null = null;
+  for (const X of Array.from(line).sort((p, q) => realmArRow(p) - realmArRow(q) || arIndexOf(p) - arIndexOf(q))) {
+    if (X === base) continue;
+    const dn = layerDonor(env, X, d, id, fam);
+    yield;
+    if (dn && isTurret(dn, now)) { out = X; break; }
+  }
+  if (alone) for (const late of homeWalks(base)) {
+    if (late === true && (out !== null || mine)) break;
+    const below = out !== null ? realmArRow(out) : mine ? realmArRow(base) : Infinity;
+    for (const m of all) {
+      if (m.row >= below) break;
+      if (late !== null && _late.has(m.f) !== late) continue;
+      if (m.f === base || line.has(m.f) || !isTurret(m, now) || lineOf(m.f).has(base)) continue;
+      const dn = layerDonor(env, m.f, d, id, fam);
+      yield;
+      if (dn && isTurret(dn, now)) { out = m.f; break; }
+    }
+  }
+  if (out === null) out = none;
+  if (M.size > 20000) M.clear();
+  M.set(ck, out);
+  return out;
+}
 function* layerHomeGen(env: RealmEnv, base: string, d: PackData, id: string, look: LayerLook, fam: string): Generator<void, string | null, void> {
+  if (SMALL_FIX.R1384 !== 0) { const home = yield* trueHomeGen(env, base, d, id, look, fam); if (home !== undefined) return home; }
   let M = _layerHomes.get(env);
   if (!M) { M = new Map(); _layerHomes.set(env, M); }
   const now = turretNow(d, id, look), r3 = (x: number): number => Math.round(x * 1000);
@@ -487,15 +587,19 @@ function* layerHomeGen(env: RealmEnv, base: string, d: PackData, id: string, loo
     yield;
     if (dn && isTurret(dn, now)) { out = X; break; }
   }
-  const below = out !== null ? realmArRow(out) : mine ? realmArRow(base) : Infinity;
-  for (const m of all) {
-    if (m.row >= below || (small && m.row > realmArRow(realmArRoot()) + 1)) break;
-    if (m.f === base || line.has(m.f) || !isTurret(m, now) || lineOf(m.f).has(base)) continue;
-    const dn = layerDonor(env, m.f, d, id, fam);
-    yield;
-    if (dn && isTurret(dn, now)) { out = m.f; break; }
+  for (const late of homeWalks(base)) {
+    if (late === true && (out !== null || small || mine)) break;
+    const below = out !== null ? realmArRow(out) : mine ? realmArRow(base) : Infinity;
+    for (const m of all) {
+      if (m.row >= below || (small && m.row > realmArRow(realmArRoot()) + 1)) break;
+      if ((late !== null && _late.has(m.f) !== late) || m.f === base || line.has(m.f) || !isTurret(m, now) || lineOf(m.f).has(base)) continue;
+      const dn = layerDonor(env, m.f, d, id, fam);
+      yield;
+      if (dn && isTurret(dn, now)) { out = m.f; break; }
+    }
   }
   if (out === null && small) out = old;
+  if (out === null && mine && SMALL_FIX.R1344 !== 0) out = base;
   if (out === null && mine) { const dn = old !== base ? layerDonor(env, old, d, id, fam) : null; out = dn && likeTurret(dn, now) ? old : base; }
   if (M.size > 20000) M.clear();
   M.set(ck, out);
@@ -504,24 +608,66 @@ function* layerHomeGen(env: RealmEnv, base: string, d: PackData, id: string, loo
 const HEAVIER = 1.12, HEAVIER_SHORT = 0.8, HEAVIER_LEAST = 0.55, HEAVIER_MOST = 3;
 const NO_THINNER = 0.87;
 const NEEDLE = 4.5;
+function heavierWay(m: { look: LayerLook; form: TurretForm }, now: { look: LayerLook; form: TurretForm }, least: number): number {
+  const a = m.form.root / now.form.root, b = m.form.mouth / now.form.mouth, r = m.look.reach / now.look.reach, c = m.look.count / now.look.count;
+  if (!(r >= least) || c < 1 || a < 0.5 || (c > 1 ? b < 0.7 || b * c < 1.3 : b < STEP_WIDE)) return -1;
+  return c > 1 ? 0 : Math.max(a, b) >= HEAVIER ? 1 : r >= HEAVIER ? 2 : -1;
+}
+function* ownHeavierGen(d: PackData, G: RoundGun, look: LayerLook, fam: string, env: RealmEnv, base: string, row: number, hold: boolean, from: string | null, main = false): Generator<void, string[], void> {
+  const old = yield* layerStartGen(env, base, d, G.id, look, fam);
+  if (old === base || old === from) return [];
+  const tankOf = SMALL_FIX.R1384 !== 0 ? yield* trueHomeGen(env, base, d, G.id, look, fam) : undefined;
+  if (tankOf === null || tankOf === base) return [];
+  const now = turretNow(d, G.id, look), start = layerDonor(env, old, d, G.id, fam), kids = realmArChildren(base), out: string[] = [], seen = new Set<string>([old]), queue: [string, number][] = [[old, 0]], tried = new Set<string>();
+  if (main && !(start && sameTurret(start, now))) return [];
+  const gi = groupsOf(d).findIndex((x) => x.gun.id === G.id);
+  const ofLine = from === null ? (env.fileOf(base)?.data.turrets || []).some((t) => t.id === G.id) : !!start && sameTurret(start, now) && (from === base || realmStems(old, from));
+  for (let qi = 0, whole = _late.size === 0; qi < queue.length || !whole; qi++) {
+    if (qi >= queue.length) { whole = true; qi = 0; queue.length = 1; seen.clear(); seen.add(old); }
+    const [at, depth] = queue[qi];
+    for (const f of realmArChildren(at)) {
+      if ((!whole && _late.has(f)) || seen.has(f) || f === base || kids.indexOf(f) >= 0 || realmArRow(f) > row || realmGunStops(at, f)) continue;
+      const dn = layerDonor(env, f, d, G.id, fam);
+      yield;
+      if (!dn || layerParentOf(env, f, d, G.id, fam) !== at) continue;
+      seen.add(f);
+      if ((start && sameTurret(dn, start)) || sameTurret(dn, now)) { if (depth < SAME_DEPTH) queue.push([f, depth + 1]); continue; }
+      if (tried.has(f)) continue;
+      tried.add(f);
+      if (SMALL_FIX.R1343 !== 0 && !ofLine && (from === null || !realmStems(from, f))) continue;
+      if (heavierWay(dn, now, HEAVIER_SHORT) < 0 || noTurretDonor(dn.kind, dn.carried, base) || (hold && dn.carried)) continue;
+      if (SMALL_FIX.R1227 !== 0 && dn.kind === 'bullet' && pushersOnly(env, f)) continue;
+      const F = env.fileOf(f), made = F ? takeLayerGunWhy(d, G.id, dn.src ?? F.data, dn.gun, 'L' + gi + f, false, true).data : null;
+      yield;
+      if (made && roundHeavier(made, d, gi)) out.push(f);
+    }
+  }
+  return out;
+}
+function withLine(out: string[], line: readonly string[], env: RealmEnv, d: PackData, id: string, fam: string): string[] {
+  if (line.length === 0) return out;
+  const have: LayerDonor[] = [];
+  for (const f of out) { const q = layerDonor(env, f, d, id, fam); if (q) have.push(q); }
+  for (const f of line) { const q = out.indexOf(f) < 0 ? layerDonor(env, f, d, id, fam) : null; if (q && !have.some((p) => sameTurret(q, p))) { have.push(q); out.push(f); } }
+  return out;
+}
 function* heavierGen(d: PackData, G: RoundGun, look: LayerLook, fam: string, env: RealmEnv, base: string, row: number, hold: boolean, from: string | null, has: readonly string[], loose = false, most = HEAVIER_MOST): Generator<void, string[], void> {
-  const now = turretNow(d, G.id, look), kids = realmArChildren(base), ways: [number, MainTurret][][] = [[], [], []];
+  const now = turretNow(d, G.id, look), kids = realmArChildren(base), ways: [number, MainTurret][][] = [[], [], [], [], [], []];
   const all = yield* mainTurretsGen(env), root = all.find((m) => m.f === realmArRoot());
   const low = realmArRow(from ?? (yield* layerStartGen(env, base, d, G.id, look, fam))), last = all.length > 0 && low >= all[all.length - 1].row;
   for (const m of all) {
-    if (!m.first || m.row > row || m.row < low || m.kind !== G.kind || m.f === base || m.f === from || has.indexOf(m.f) >= 0 || kids.indexOf(m.f) >= 0 || (root !== undefined && isTurret(m, root))) continue;
-    const a = m.form.root / now.form.root, b = m.form.mouth / now.form.mouth, r = m.look.reach / look.reach, c = m.look.count / look.count;
-    if (!(r >= (loose ? HEAVIER_LEAST : HEAVIER_SHORT)) || c < 1 || a < 0.5 || (c > 1 ? b < 0.7 || b * c < 1.3 : b < STEP_WIDE)) continue;
-    const way = c > 1 ? 0 : Math.max(a, b) >= HEAVIER ? 1 : r >= HEAVIER ? 2 : -1;
+    if (SMALL_FIX.R1343 !== 0 && (from === null || !realmStems(from, m.f))) continue;
+    if (realmGunStops(from, m.f) || !m.first || m.row > row || m.row < low || m.kind !== G.kind || m.f === base || m.f === from || has.indexOf(m.f) >= 0 || kids.indexOf(m.f) >= 0 || (root !== undefined && isTurret(m, root))) continue;
+    const b = m.form.mouth / now.form.mouth, r = m.look.reach / look.reach, c = m.look.count / look.count, way = heavierWay(m, now, loose ? HEAVIER_LEAST : HEAVIER_SHORT);
     if (way < 0 || (m.row === low && way !== 1 && !(loose && last && way === 0))) continue;
-    ways[way].push([Math.log(b) + Math.abs(Math.log(r)) + Math.log(c), m]);
+    ways[way + (_late.has(m.f) && !_late.has(base) ? 3 : 0)].push([Math.log(b) + Math.abs(Math.log(r)) + Math.log(c), m]);
   }
   for (const w of ways) w.sort((x, y) => x[0] - y[0] || x[1].row - y[1].row || arIndexOf(x[1].f) - arIndexOf(y[1].f));
   const out: string[] = has.slice(), picked: LayerDonor[] = [];
   for (const f of has) { const q = layerDonor(env, f, d, G.id, fam); if (q) picked.push(q); }
-  for (let left = true; left && out.length < most;) {
+  for (const set of [ways.slice(0, 3), ways.slice(3)]) for (let left = true; left && out.length < most;) {
     left = false;
-    for (const w of ways) {
+    for (const w of set) {
       while (w.length > 0 && out.length < most) {
         const m = (w.shift() as [number, MainTurret])[1], dn = layerDonor(env, m.f, d, G.id, fam);
         yield;
@@ -566,7 +712,9 @@ function* layerStepsGen(d: PackData, G: RoundGun, on: readonly Seg[], env: Realm
   if (!look || !fam) return [];
   const from = on.length ? on[on.length - 1].v : SMALL_FIX.R1334 !== 0 ? yield* layerHomeGen(env, base, d, G.id, look, fam) : yield* layerStartGen(env, base, d, G.id, look, fam);
   const page = SMALL_FIX.R1334 === 0 || (on.length === 0 && ownMain(env, base, d, G.id) && realmArChildren(base).length > 0);
-  if (from === base || from === null) return page ? [] : yield* heavierGen(d, G, look, fam, env, base, row, hold, from, []);
+  const main = mainNow(d, G.id);
+  const line = SMALL_FIX.R1339 !== 0 && SMALL_FIX.R1334 !== 0 && on.length === 0 ? yield* ownHeavierGen(d, G, look, fam, env, base, row, hold, from, main) : [];
+  if (from === base || from === null) return withLine(page || main ? [] : yield* heavierGen(d, G, look, fam, env, base, row, hold, from, []), line, env, d, G.id, fam);
   const fromDn = layerDonor(env, from, d, G.id, fam);
   const now = { look, rk: layerRoundKey(d, G.id) };
   let held: TurretForm | null = null;
@@ -576,13 +724,14 @@ function* layerStepsGen(d: PackData, G: RoundGun, on: readonly Seg[], env: Realm
   const picked: LayerDonor[] = [];
   const seen = new Set<string>([from]);
   const queue: [string, number][] = [[from, 0]];
-  for (let qi = 0; qi < queue.length; qi++) {
+  for (let qi = 0, whole = _late.size === 0; qi < queue.length || !whole; qi++) {
+    if (qi >= queue.length) { whole = true; qi = 0; queue.length = 1; seen.clear(); seen.add(from); }
     const [at, depth] = queue[qi];
     for (const f of realmArChildren(at)) {
-      if (seen.has(f) || f === base || baseKids.indexOf(f) >= 0 || realmArRow(f) > row) continue;
+      if ((!whole && _late.has(f)) || seen.has(f) || f === base || baseKids.indexOf(f) >= 0 || realmArRow(f) > row || realmGunStops(at, f)) continue;
       const dn = layerDonor(env, f, d, G.id, fam);
       yield;
-      if (!dn || layerParentOf(env, f, d, G.id, fam) !== at) continue;
+      if (!dn || (layerParentOf(env, f, d, G.id, fam) !== at && !(SMALL_FIX.R1384F !== 0 && at === from))) continue;
       seen.add(f);
       if ((fromDn && sameTurret(dn, fromDn)) || sameTurret(dn, now)) { if (depth < SAME_DEPTH) queue.push([f, depth + 1]); continue; }
       if (dn.look.count < cmp.count || (dn.look.wide < cmp.wide * STEP_WIDE && dn.look.reach < cmp.reach * STEP_REACH)) continue;
@@ -594,8 +743,8 @@ function* layerStepsGen(d: PackData, G: RoundGun, on: readonly Seg[], env: Realm
       out.push(f);
     }
   }
-  if (out.length < HEAVIER_MOST && !page) return yield* heavierGen(d, G, look, fam, env, base, row, hold, from, out);
-  return out;
+  if (out.length < HEAVIER_MOST && !page && !main && (SMALL_FIX.R1343 === 0 || out.length === 0)) return withLine(yield* heavierGen(d, G, look, fam, env, base, row, hold, from, out), line, env, d, G.id, fam);
+  return withLine(out, line, env, d, G.id, fam);
 }
 function loneBackDroner(G: Group): boolean {
   return G.gun.id.indexOf('__b-') >= 0 && DRONER_KINDS.has(G.gun.kind) && G.gun.carried === null && G.twins.every((t) => t === G.gun.id);
@@ -625,18 +774,18 @@ function layerParentOfX(env: RealmEnv, f: string, d: PackData, id: string, fam: 
 }
 let _arByRow: string[] | null = null;
 const _xStarts = new WeakMap<RealmEnv, Map<string, string | null>>();
-function* layerStartXGen(env: RealmEnv, d: PackData, id: string, look: LayerLook, fam: string): Generator<void, string | null, void> {
+function* layerStartXGen(env: RealmEnv, d: PackData, id: string, look: LayerLook, fam: string, kind: string): Generator<void, string | null, void> {
   let M = _xStarts.get(env);
   if (!M) { M = new Map(); _xStarts.set(env, M); }
   const ck = fam + '|' + look.count + '|' + Math.round(look.wide * 1000) + '|' + Math.round(look.reach * 1000);
   const had = M.get(ck);
   if (had !== undefined) return had;
-  if (_arByRow === null) _arByRow = arOrder().slice().sort((a, b) => realmArRow(a) - realmArRow(b) || arIndexOf(a) - arIndexOf(b));
+  if (_arByRow === null) _arByRow = arOrder().slice().sort((a, b) => Number(_late.has(a)) - Number(_late.has(b)) || realmArRow(a) - realmArRow(b) || arIndexOf(a) - arIndexOf(b));
   let out: string | null = null;
   for (const X of _arByRow) {
     const dn = layerDonorX(env, X, d, id, fam);
     yield;
-    if (dn && look.count <= dn.look.count && look.wide <= dn.look.wide * PLAIN_WIDE && look.reach <= dn.look.reach * PLAIN_REACH) { out = X; break; }
+    if (dn && (SMALL_FIX.R1343 === 0 || dn.kind === kind) && look.count <= dn.look.count && look.wide <= dn.look.wide * PLAIN_WIDE && look.reach <= dn.look.reach * PLAIN_REACH) { out = X; break; }
   }
   if (M.size > 20000) M.clear();
   M.set(ck, out);
@@ -645,24 +794,28 @@ function* layerStartXGen(env: RealmEnv, d: PackData, id: string, look: LayerLook
 function* layerStepsXGen(d: PackData, G: RoundGun, env: RealmEnv, base: string, row: number): Generator<void, string[], void> {
   const { look, fam } = layerInfo(d, G.id);
   if (!look || !fam) return [];
-  const from = yield* layerStartXGen(env, d, G.id, look, fam);
+  const from = yield* layerStartXGen(env, d, G.id, look, fam, G.kind);
   if (from === null || from === base) return [];
   const fromDn = layerDonorX(env, from, d, G.id, fam);
   const now = { look, rk: layerRoundKey(d, G.id) };
+  const alike = (a: LayerLook, b: LayerLook): boolean => a.props === b.props && sameTurret({ look: a, rk: '' }, { look: b, rk: '' });
+  const stray = SMALL_FIX.R1463 !== 0 && fromDn !== null && !alike(look, fromDn.look);
   const baseKids = realmArChildren(base);
   const out: string[] = [];
   const picked: LayerDonor[] = [];
   const seen = new Set<string>([from]);
   const queue: [string, number][] = [[from, 0]];
-  for (let qi = 0; qi < queue.length; qi++) {
+  for (let qi = 0, whole = _late.size === 0; qi < queue.length || !whole; qi++) {
+    if (qi >= queue.length) { whole = true; qi = 0; queue.length = 1; seen.clear(); seen.add(from); }
     const [at, depth] = queue[qi];
     for (const f of realmArChildren(at)) {
-      if (seen.has(f) || f === base || baseKids.indexOf(f) >= 0 || realmArRow(f) > row) continue;
+      if ((!whole && _late.has(f)) || seen.has(f) || f === base || baseKids.indexOf(f) >= 0 || realmArRow(f) > row) continue;
       const dn = layerDonorX(env, f, d, G.id, fam);
       yield;
       if (!dn || layerParentOfX(env, f, d, G.id, fam) !== at) continue;
       seen.add(f);
       if ((fromDn && sameTurret(dn, fromDn)) || sameTurret(dn, now)) { if (depth < SAME_DEPTH) queue.push([f, depth + 1]); continue; }
+      if (stray && depth < SAME_DEPTH && dn.kind === G.kind && alike(dn.look, look)) queue.push([f, depth + 1]);
       if (dn.look.count < look.count || (dn.look.wide < look.wide * STEP_WIDE && dn.look.reach < look.reach * STEP_REACH)) continue;
       if (picked.some((p) => sameTurret(dn, p))) continue;
       if (noTurretDonor(dn.kind, dn.carried, base) || (SMALL_FIX.R1226 !== 0 && dn.carried && autoFires(d))) continue;
@@ -699,7 +852,7 @@ function mimicOk(env: RealmEnv, f: string, autos: boolean): boolean {
 }
 const isMimic = (m: string): boolean => { const s = segOf(m); return s !== null && s.t === 'M'; };
 const UNDER = '<', MORE_FIT = 4, MORE_TRIES = 24;
-function* roundStepsMoreGen(d: PackData, mods: readonly string[], env: RealmEnv, row: number, base: string, skip: (gi: number) => boolean): Generator<void, string[][], void> {
+function* roundStepsMoreGen(d: PackData, mods: readonly string[], env: RealmEnv, row: number, base: string, skip: (gi: number) => boolean, mainToo = false, want: string | null = null): Generator<void, string[][], void> {
   const segs: Seg[] = [], out: string[][] = [];
   for (const m of mods) { const s = segOf(m); if (!s) return []; segs.push(s); }
   const groups = groupsOf(d);
@@ -707,7 +860,7 @@ function* roundStepsMoreGen(d: PackData, mods: readonly string[], env: RealmEnv,
     const list: string[] = [], G = groups[gi].gun, on = segs.filter((s) => s.g === gi), own = on.filter((s) => s.t === 'L');
     out.push(list);
     const under = G.carried !== null && own.length < on.length;
-    if (skip(gi) || on.some((s, i) => s.t !== (i < own.length ? 'L' : 'C')) || (on.length === 0 && ownMain(env, base, d, G.id) && realmArChildren(base).length > 0)) continue;
+    if (skip(gi) || pushGroup(d, groups[gi]) || (!mainToo && mainNow(d, G.id)) || on.some((s, i) => s.t !== (i < own.length ? 'L' : 'C')) || (on.length === 0 && ownMain(env, base, d, G.id) && realmArChildren(base).length > 0)) continue;
     const b = under ? bareOf(d, groups[gi]) : d, bG = under ? roundGunsOf(b).find((x) => x.id === G.id) : G;
     const { look, fam } = bG ? layerInfo(b, bG.id) : { look: null, fam: null };
     if (!bG || !look || !fam) continue;
@@ -715,6 +868,7 @@ function* roundStepsMoreGen(d: PackData, mods: readonly string[], env: RealmEnv,
     let tries = 0;
     for (const f of yield* heavierGen(b, bG, look, fam, env, base, row, under || (G.carried === null && holdTurretRounds(d, G, gi, env, base)), from, [], true, Infinity)) {
       if (list.length >= MORE_FIT || tries++ >= MORE_TRIES) break;
+      if (want !== null && f !== want) continue;
       if ((!under && !layerTurretKept(d, G, f, env)) || crowdsRing(d, groups[gi], f, env)) continue;
       const dn = layerDonor(env, f, b, bG.id, fam), F = env.fileOf(f), made = dn && F ? takeLayerGunWhy(b, bG.id, dn.src ?? F.data, dn.gun, 'L' + gi + f, false, true).data : null;
       yield;
@@ -750,7 +904,7 @@ function roundFeelFree(from: readonly string[], to: readonly string[]): boolean 
 
 function roundInsert(mods: readonly string[], seg: string): string[] {
   if (seg.charAt(0) === UNDER) {
-    const bare = seg.slice(1), g = segOf(bare)?.g, out = mods.slice(), i = out.findIndex((m) => { const t = segOf(m); return t !== null && t.g === g && t.t === 'C'; });
+    const bare = seg.slice(1), g = segOf(bare)?.g, out = mods.slice(), i = out.findIndex((m) => { const t = segOf(m); return t !== null && t.g === g && (t.t === 'C' || (SMALL_FIX.G1559 !== 0 && t.t === 'K')); });
     if (i < 0) return roundInsert(mods, bare);
     out.splice(i, 0, bare);
     return out;
@@ -768,7 +922,7 @@ const NEST_STAT_STEP = Math.sqrt(STRONGER_NUMBERS.power);
 function roundSteps(d: PackData, mods: readonly string[], env: RealmEnv, row: number, base: string): string[] { return drain(roundStepsGen(d, mods, env, row, base)); }
 function* roundStepsGen(d: PackData, mods: readonly string[], env: RealmEnv, row: number, base: string): Generator<void, string[], void> {
   yield* kindDonorsGen(env);
-  const at = row + '|' + base + (SMALL_FIX.R1334 !== 0 ? '' : '|0');
+  const at = SMALL_FIX.R1343 + '|' + row + '|' + base + (SMALL_FIX.R1334 !== 0 ? '' : '|0');
   if (mods.length === 0) { const c = _firsts.get(d)?.get(at); if (c !== undefined) return c.slice(); }
   const out = yield* roundStepsRawGen(d, mods, env, row, base);
   if (mods.length === 0) { let m = _firsts.get(d); if (m === undefined) { m = new Map(); _firsts.set(d, m); } if (m.size >= 8) m.clear(); m.set(at, out.slice()); }
@@ -782,7 +936,7 @@ function* roundStepsRawGen(d: PackData, mods: readonly string[], env: RealmEnv, 
   const carry: string[] = [], layer: string[] = [], nest: string[] = [], kind: string[] = [], mimic: string[] = [];
   const mAny = segs.some((s) => s.t === 'M');
   for (let gi = 0; gi < groups.length && gi < 100; gi++) {
-    if ((only >= 0 && gi !== only) || noGun(d, groups[gi].gun.id)) continue;
+    if ((only >= 0 && gi !== only) || noGun(d, groups[gi].gun.id) || pushGroup(d, groups[gi])) continue;
     const G = groups[gi].gun;
     const on = segs.filter((s) => s.g === gi);
     const lastT = on.length ? on[on.length - 1].t : null;
@@ -795,7 +949,7 @@ function* roundStepsRawGen(d: PackData, mods: readonly string[], env: RealmEnv, 
       if (mOn === null) { if (mimicOk(env, realmArRoot(), autos)) mimic.push('M' + gi + '-' + realmArRoot()); }
       else for (const f of realmArChildren(mOn.v)) if (mimicOk(env, f, autos)) mimic.push('M' + gi + '-' + f);
     }
-    if (lastT !== 'N' && lastT !== 'M') {
+    if ((lastT !== 'N' || SMALL_FIX.G1570 !== 0) && lastT !== 'M') {
       let w = on.length - 1;
       while (w >= 0 && on[w].t !== 'K' && on[w].t !== 'L') w--;
       const cs = on.filter((s, i) => i > w && s.t === 'C');
@@ -833,7 +987,9 @@ function* roundStepsRawGen(d: PackData, mods: readonly string[], env: RealmEnv, 
       const { look, fam } = layerInfo(ld, G.id);
       const start = look && fam ? yield* layerStartGen(env, base, ld, G.id, look, fam) : base;
       const had = new Set<string>();
+      const rh = SMALL_FIX.R1343 !== 0 ? roundsHome(env, atDrive ? roundGunsOf(ld).find((x) => x.id === G.id) ?? G : G, atDrive ? pieceOf(ld, G.id) : p) : null;
       for (const k of kindDonors(env)) {
+        if (SMALL_FIX.R1343 !== 0 && (rh === null || (k.file !== rh && !realmStems(rh, k.file)))) continue;
         if (had.has(k.file) || k.row > row || line.has(k.file) || k.sig === mine || !kindFits(G, boom, k) || noTurretDonor(k.kind, k.carried, base)) continue;
         if (start !== base && lineOf(k.file).has(start)) continue;
         if (k.carried && G.carried === null && hold()) continue;
@@ -845,6 +1001,10 @@ function* roundStepsRawGen(d: PackData, mods: readonly string[], env: RealmEnv, 
         had.add(k.file);
         kind.push('K' + gi + '-' + k.file);
       }
+    }
+    if (SMALL_FIX.R1384E !== 0 && on.every((s) => s.t === 'K')) {
+      const p = smallMissile(d, G.id), from = p ? (on.length ? on[on.length - 1].v : missileHome(env, p)) : null;
+      if (p && from) for (const f of missileSteps(env, p, from, row)) kind.push('K' + gi + '-' + f);
     }
     yield;
   }
@@ -1012,8 +1172,9 @@ function sightOfFront(d: PackData, res: PackData, ids: readonly string[], F: Pac
   const v = Math.min(sight(F), SIGHT_MOST * sight(env.fileOf(realmArRoot())?.data));
   if (v > sight(res)) res.fovMultiplier = v;
 }
-function roundApply(d: PackData, seg: string, env: RealmEnv): PackData | null {
-  const s = segOf(seg);
+function roundApply(d: PackData, seg: string, env: RealmEnv): PackData | null { return drain(roundApplyGen(d, seg, env)); }
+function* roundApplyGen(d: PackData, seg: string, env: RealmEnv): Generator<void, PackData | null, void> {
+  const s = segOf(seg), cut = SMALL_FIX.R1365 !== 0;
   if (!s) return null;
   const G = groupsOf(d)[s.g];
   if (!G) return null;
@@ -1050,15 +1211,19 @@ function roundApply(d: PackData, seg: string, env: RealmEnv): PackData | null {
     const DD = dn.src ?? D.data;
     const late = SMALL_FIX.G1541F !== 0 && SMALL_FIX.R1215 !== 0;
     const yard = SMALL_FIX.R1271 !== 0 ? mainYardOf(env) : null;
+    if (cut) yield;
     let plain = takeLayerGunWhy(d, G.gun.id, DD, dn.gun, tag, false, !late, cross, yard).data;
     if (!plain) return null;
+    if (cut) yield;
     let whole = SMALL_FIX.R1215 !== 0 ? wholeOf(d, s.g, DD, dn.gun, tag, plain, false, cross, yard) : plain;
     if (late && (whole === null || whole === plain)) {
+      if (cut) yield;
       plain = takeLayerGunWhy(d, G.gun.id, DD, dn.gun, tag, false, true, cross, yard).data;
       if (!plain) return null;
       if (whole !== null) whole = plain;
     }
     const out = whole ?? plain;
+    if (cut) yield;
     const now = groupsOf(out);
     if (!placesKept(d, out, s.g)) return null;
     for (const id of new Set<string>([now[s.g].gun.id, ...now[s.g].twins])) {
@@ -1081,6 +1246,11 @@ function roundApply(d: PackData, seg: string, env: RealmEnv): PackData | null {
     return out && SMALL_FIX.R1221 !== 0 && s.v === realmArRoot() ? driveSquareOn(out, env, tag) : out;
   }
   const p = pieceOf(d, G.gun.id);
+  if (smallMissile(d, G.gun.id)) {
+    const h = p ? missileHome(env, p) : null, H = h ? env.fileOf(h) : null, made = H ? takeMissileWhy(d, G.gun.id, D.data, H.data, tag, (MISSILE_SHARE[s.v] ?? 1) / (MISSILE_SHARE[h as string] ?? 1)).data : null;
+    if (made) realmKeepGuns(d, made, new Set<string>([G.gun.id, ...G.twins]));
+    return made;
+  }
   const k = kindGun(env, G.gun, boomOf(p), G.gun.kind + '#' + (G.gun.block ? 1 : 0) + '#' + sigOf(p), s.v);
   const out = k ? takeRoundKindWhy(d, G.gun.id, D.data, k.gun, tag).data : null;
   const res = out && k && SMALL_FIX.R1187Q !== 0 ? driveHatOn(out, s.v, k.gun, D.data, tag) : out;
@@ -1111,6 +1281,8 @@ function roundWords(mods: readonly string[], env: RealmEnv, ctx?: RoundWordsCtx)
     if (n) ws.push(NEST_WORDS[Number(n.v)] || '');
     if (c) { const w = c.v === realmArRoot() ? FIRST_TURRET_WORD : (ctx && ctx.info && ctx.info[g] && ctx.info[g].free === true && toppedBefore(on, c, env) ? AUTO_HEAD : '') + nameOf(c.v); ws.push(ctx && w !== FIRST_TURRET_WORD && (ctx.mark === true || inName(w)) ? w + ' ' + FIRST_TURRET_WORD : w); }
     if (k) ws.push(nameOf(k.v));
+    const l = SMALL_FIX.G1559 !== 0 && k && k.t === 'K' ? on.filter((s) => s.t === 'L').pop() : undefined;
+    if (l && l.v !== (k as Seg).v) ws.push(nameOf(l.v));
     const mm = on.filter((s) => s.t === 'M').pop();
     if (mm && mm.v !== realmArRoot()) ws.push(nameOf(mm.v));
     const q = ctx ? roundOf(ctx.info, g, groups, on.map((s) => segWord(s, env))) : null;
@@ -1209,12 +1381,16 @@ function* roundCarryGen(from: PackData, to: PackData, mods: readonly string[], e
     if (!isMimic(out[i])) {
       const offered = out.length === 1 ? yield* roundStepsGen(d, [], env, row0, base) : yield* roundStepsRawGen(d, out.slice(0, i), env, row0 + i, base, (segOf(out[i]) as Seg).g);
       if (offered.indexOf(out[i]) < 0) {
-        if (SMALL_FIX.G1550 === 0 || (yield* roundStepsLateGen(d, out.slice(0, i), env, row0 + i, base)).indexOf(out[i]) < 0) return null;
+        if (SMALL_FIX.G1550 === 0 || (yield* roundStepsLateGen(d, out.slice(0, i), env, row0 + i, base)).indexOf(out[i]) < 0) {
+          const s = segOf(out[i]) as Seg;
+          const under = SMALL_FIX.G1559 !== 0 && s.t === 'K' && out.slice(0, i).some((m) => segOf(m)?.g === s.g) && (yield* roundStepsRawGen(to, [], env, row0, base, s.g)).indexOf(out[i]) >= 0;
+          if (!under && (SMALL_FIX.G1559 === 0 || s.t !== 'L' || !((yield* roundStepsMoreGen(d, out.slice(0, i), env, row0 + i, base, (gi) => gi !== s.g, false, s.v))[s.g] ?? []).length)) return null;
+        }
       }
     }
     if (i === out.length - 1) break;
     yield;
-    const r = roundApply(d, out[i], env);
+    const r = yield* roundApplyGen(d, out[i], env);
     if (!r) return null;
     if (SMALL_FIX.G1440 !== 0 && realmPartLook(d)) realmMarkPart(r);
     d = r;
@@ -1249,7 +1425,7 @@ function roundDrive(mods: readonly string[], base: string, env: RealmEnv): { how
     const w = G ? KIND_WORDS[G.gun.kind] : undefined;
     return w !== undefined ? { how: 'kind', glue: DRIVE_GLUE, word: w } : swap;
   }
-  if (_driveTwins.has(base)) return swap;
+  if (_driveTwins.has(base) && !_lateDrives.has(base)) return swap;
   const groups: number[] = [];
   for (const s of segs) if (groups.indexOf(s.g) < 0) groups.push(s.g);
   if (groups.length > 1) for (const g of drive) { const cs = segs.filter((s) => s.g === g && (s.t === 'C' || s.t === 'K' || s.t === 'L')); if (cs[cs.length - 1].v === root) return swap; }
@@ -1267,6 +1443,7 @@ REALM_HOOKS.roundSteps = roundSteps;
 REALM_HOOKS.roundStepsGen = roundStepsGen;
 REALM_HOOKS.roundPrep = kindDonorsGen;
 REALM_HOOKS.roundApply = roundApply;
+REALM_HOOKS.roundApplyGen = roundApplyGen;
 REALM_HOOKS.roundWords = roundWords;
 REALM_HOOKS.roundInsert = roundInsert;
 REALM_HOOKS.roundCarryGen = roundCarryGen;

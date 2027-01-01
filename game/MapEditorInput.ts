@@ -402,10 +402,11 @@ function placeGhostZone(logic: GameLogic, ref: EditAreaRef, localX: number, loca
   me.ghostValid = (custom || MAP_KINDS.zone.onEveryMap) && (me.zoneAddTo >= 0 || underCap(ref.cfg, 'zone')) && canPlaceZone(ref, gx, gy, 1, 1, me.zoneAddTo >= 0 ? me.zoneAddTo : -1);
 }
 
-function armedType(logic: GameLogic, ref: EditAreaRef): EntityType | null {
-  const id = logic.mapEditor.entityType;
-  return id >= 0 ? ref.cfg.events?.types?.find(t => t.id === id) ?? null : null;
+function armedTypeOf(me: MapEditorState, cfg: MapConfig): EntityType | null {
+  const id = me.entityType;
+  return id >= 0 ? cfg.events?.types?.find(t => t.id === id && (SMALL_FIX.C802 === 0 || !me.entityTank || t.forms[0]?.tank === me.entityTank)) ?? null : null;
 }
+function armedType(logic: GameLogic, ref: EditAreaRef): EntityType | null { return armedTypeOf(logic.mapEditor, ref.cfg); }
 function placeGhostEntity(logic: GameLogic, ref: EditAreaRef, localX: number, localY: number): void {
   const me = logic.mapEditor;
   const st = ref.state;
@@ -447,8 +448,11 @@ function placeStepEntity(logic: GameLogic): void {
   const cx = me.pendCx, cy = me.pendCy, type = me.entityType, tank = me.entityTank;
   const name = tank ? logic.mapThingName(tank) : '';
   let made = -1;
-  logic.mapEditStrokeStep(cfg => { made = opPlaceEntity(cfg, type, tank, name, cx, cy).typeId; });
-  if (made >= 0) { me.entityType = made; me.entityTank = ''; }
+  logic.mapEditStrokeStep(cfg => {
+    const own = SMALL_FIX.C802 !== 0 ? armedTypeOf(me, cfg) : null;
+    made = opPlaceEntity(cfg, SMALL_FIX.C802 !== 0 ? (own ? own.id : -1) : type, own ? '' : tank, name, cx, cy).typeId;
+  });
+  if (made >= 0) { me.entityType = made; if (SMALL_FIX.C802 === 0) me.entityTank = ''; }
 }
 function moveEntity(logic: GameLogic, ref: EditAreaRef, _g: SelGeom, sel: MapEditorSelection, areaId: string): void {
   const me = logic.mapEditor;

@@ -7,6 +7,7 @@ const phoneLeftOut = (): boolean => MOBILE_UI === 0 && isPhoneDevice();
 const PHONE_PIC_BUDGET = 3e6;
 import { getEffectiveDPR } from '../../utils/zoomCompensation';
 import { MENU_SCENES, MENU_SCENES_OLD, MENU_SCENE_ONLY } from './menuSceneSwitch';
+import { cameras3D, subscribeView3D } from '../../utils/view3d';
 import type { FromWorker, ScenePlan, SceneView, ToWorker } from './sceneProtocol';
 import { motionOff } from '../kit/presence';
 import { SMALL_FIX } from '../../game/smallFixSwitch';
@@ -138,8 +139,18 @@ function view(): SceneView | null {
     const r = card.getBoundingClientRect(), o = host.root.getBoundingClientRect();
     if (o.width > 0 && o.height > 0 && r.width > 0) hole = { w: Math.min(0.9, r.width / o.width), h: Math.min(0.9, r.height / o.height) };
   }
-  return { vpW: w, vpH: h, dpr: getEffectiveDPR(), hole, budget: MOBILE_UI !== 0 && isPhoneDevice() ? PHONE_PIC_BUDGET : undefined };
+  return { vpW: w, vpH: h, dpr: getEffectiveDPR(), hole, budget: MOBILE_UI !== 0 && isPhoneDevice() ? PHONE_PIC_BUDGET : undefined, d3: cameras3D() };
 }
+
+const otherLook = (p: ScenePlan): boolean => p.flat !== true && (p.d3 === true) !== cameras3D();
+let _spareD3 = false;
+function onLook(): void {
+  if (_spareD3 !== cameras3D()) _spareAsked = false;
+  if (_swapping) return;
+  if (ready !== null && otherLook(ready.plan)) { ready.light.close(); ready.dark.close(); ready = null; }
+  askScene();
+}
+subscribeView3D(onLook);
 
 function askScene(): void {
   if (!worker || _asked !== null || ready || _hidden || !_attached) return;
@@ -152,7 +163,7 @@ function askSpare(): void {
   if (!worker || _spareAsked || !_attached || MENU_SCENE_ONLY || EXPORT) return;
   const v = view();
   if (!v) return;
-  _spareAsked = true;
+  _spareAsked = true; _spareD3 = v.d3 === true;
   post({ t: 'make', id: _nextId++, view: v, spare: true, page: PAGE });
 }
 
@@ -165,14 +176,14 @@ function onWorker(m: FromWorker): void {
       askScene();
       return;
     case 'spareSaved':
-      try { localStorage.setItem('istrong-msc-spare', JSON.stringify({ page: PAGE })); } catch { }
+      try { localStorage.setItem('istrong-msc-spare', JSON.stringify({ page: PAGE, d3: m.d3 })); } catch { }
       return;
     case 'exported': { const f = _exports.get(m.id); _exports.delete(m.id); f?.(m); return; }
     case 'scene': {
       if (m.id !== _asked || !host) { m.light.close(); m.dark.close(); return; }
       _asked = null;
       _failures = 0;
-      if (MOBILE_UI !== 0 && wrongShape(m.plan)) { m.light.close(); m.dark.close(); askScene(); return; }
+      if ((MOBILE_UI !== 0 && wrongShape(m.plan)) || otherLook(m.plan)) { m.light.close(); m.dark.close(); askScene(); return; }
       ready = { plan: m.plan, light: m.light, dark: m.dark, makeMs: m.makeMs };
       if (!current) { if (_attached && (SMALL_FIX.G1096 === 0 || !_hidden)) show(); }
       else maybeChange();
@@ -360,7 +371,7 @@ function onResize(): void {
     _resizeRaf = 0;
     if (!current || !current.anim) return;
     drift(current, Number(current.anim.currentTime ?? 0));
-    checkTurn();
+    if (_attached) checkTurn();
   });
 }
 
@@ -424,9 +435,12 @@ export const menuScenes = {
   showStill(): void {
     if (_status === 'off' || !menuScenesSupported() || _attached) return;
     host?.root.classList.remove('k-msc-away');
+    window.addEventListener('resize', onResize);
+    if (current?.anim) drift(current, Number(current.anim.currentTime ?? 0));
   },
   hideStill(): void {
     if (_attached) return;
+    window.removeEventListener('resize', onResize);
     host?.root.classList.add('k-msc-away');
   },
   setReady(r: boolean): void {

@@ -5,6 +5,7 @@ import { Shapes } from './ui/icons';
 import { HelpTooltip } from './shared/HelpTooltip';
 import { Group, SliderRow as KitSliderRow, ToggleRow, SelectRow, Button } from './kit/kit';
 import { Reveal } from './kit/Collapse';
+import { settingWrite } from './kit/settingUndo';
 import { FarmableShapesWindow } from './FarmableShapesWindow';
 import { FOOD_CAP_MAX } from '../game/spawnPlan';
 
@@ -55,7 +56,7 @@ export const SandboxSettingsSection: React.FC<Props> = ({ logic, onUpdate }) => 
   const areaSpawnRate = isMultiArea ? mac.areas[areaIdx].spawnRate : s.spawnRate;
 
   const handleChange = useCallback((key: string, val: any) => {
-    logic.updateState({ [key]: val });
+    settingWrite(() => logic.updateState({ [key]: val }));
     onUpdate();
   }, [logic, onUpdate]);
 

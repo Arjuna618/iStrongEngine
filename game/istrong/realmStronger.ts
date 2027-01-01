@@ -1,7 +1,11 @@
+import { pelletGuns } from './realmShotgun';
+import { dummyGun, standsIn } from './realmRounds';
 import type { PackData, PackPiece, StrongerResult } from './realmTypes';
 import { bodyAcross, bodyN, inDrawnBody, rootOut as rootOutAt, tuckIn, ROOT_TOL, TUCK_LEAST } from './realmBody';
 import { SMALL_FIX } from '../smallFixSwitch';
+import { packCopy as clone } from './realmCopy';
 import { realmUnevenRing, realmUnevenRound } from './realmDrawn';
+import { picSame } from './realmFeel';
 import { isProp, propOn } from './realmProps';
 export const STRONGER_NUMBERS = {
   power: 1.155,
@@ -24,7 +28,6 @@ const N = STRONGER_NUMBERS;
 const DEG = Math.PI / 180;
 const TAU = 2 * Math.PI;
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 const wrapDeg = (a: number): number => { let x = a % 360; if (x > 180) x -= 360; if (x <= -180) x += 360; return x; };
 const wrapRad = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -114,6 +117,10 @@ const inDisc = (px: number, py: number, cx: number, cy: number, r: number): bool
 const inGun = (px: number, py: number, g: Part): boolean => {
   const dx = px - g.x, dy = py - g.y, al = dx * g.ux + dy * g.uy, ac = Math.abs(-dx * g.uy + dy * g.ux);
   return al >= 0 && al <= g.len && ac <= g.hw;
+};
+const atEdge = (px: number, py: number, g: Part): boolean => {
+  const dx = px - g.x, dy = py - g.y, al = dx * g.ux + dy * g.uy;
+  return !g.auto && al >= -1e-6 && al <= g.len + 1e-6 && Math.abs(-dx * g.uy + dy * g.ux) <= g.hw + 1e-6;
 };
 const inShape = (px: number, py: number, p: Part): boolean => (p.auto ? p.r > 0 && inDisc(px, py, p.x, p.y, p.r) : inGun(px, py, p));
 const boxOf = (p: Part): number[] => {
@@ -277,13 +284,14 @@ function rowsOf(I: Info[], rings: Ring[]): Row[] {
       const mm = m.map((x) => mirrorOf(x, I));
       const axis = mm.every((x, k) => x === m[k]);
       const self = !axis && mm.every((x, k) => x === m[m.length - 1 - k]);
-      const twin = !axis && !self && mm.every((x) => x && !m.includes(x)) ? (mm as Info[]) : null;
+      const mid = SMALL_FIX.R1384C !== 0 && m.length > 2 ? (mm[0] === m[0] ? 0 : mm[m.length - 1] === m[m.length - 1] ? m.length - 1 : -1) : -1;
+      const twin = !axis && !self && mm.every((x, k) => x && (k === mid || !m.includes(x))) ? (mm as Info[]) : null;
       const shape = Math.abs(step.a) > TOL.a ? 'fan' : Math.abs(step.p) > TOL.p || Math.abs(step.q) > TOL.q ? 'row' : 'stack';
       if (m.length < 3 && !self && !twin && !(axis && shape === 'stack')) continue;
       found.push({ m, rep, d: step, twin, self, axis, shape, key: m[0].key });
     }
   }
-  const size = (r: Row) => r.m.length * (r.twin ? 2 : 1);
+  const size = (r: Row) => (r.twin ? new Set(r.m.concat(r.twin)).size : r.m.length);
   found.sort((p, q) => size(q) - size(p) || p.m[0].i - q.m[0].i);
   const used = new Set<Info>(), out: Row[] = [];
   for (const r of found) {
@@ -302,7 +310,7 @@ export function strongerStructures(d: PackData): { shape: 'ring' | 'fan' | 'row'
   const shows = (m: Info[]) => m.map((n) => { const k = at.get(n.t.id); return k === undefined ? 1 : r3(showOf(parts, k, sides)); });
   return [
     ...rings.map((r) => ({ shape: 'ring' as const, ids: r.m.map((n) => n.t.id), show: shows(r.m) })),
-    ...rows.map((r) => { const m = r.twin ? r.m.concat(r.twin) : r.m; return { shape: r.shape, ids: m.map((n) => n.t.id), show: shows(m) }; }),
+    ...rows.map((r) => { const m = r.twin ? [...new Set(r.m.concat(r.twin))] : r.m; return { shape: r.shape, ids: m.map((n) => n.t.id), show: shows(m) }; }),
   ];
 }
 
@@ -398,7 +406,7 @@ function extendOne(r: Row, m: Info[], d: Fld, end: 1 | -1, chain: Info[]): Add |
 }
 function extendPlans(r: Row): Plan[] {
   if (r.self && r.m.length < 3) return [];
-  const struct = r.twin ? r.m.concat(r.twin) : r.m;
+  const struct = r.twin ? [...new Set(r.m.concat(r.twin))] : r.m;
   const plan = (adds: (Add | null)[]): Plan | null => (adds.every((a) => a) ? { what: rowWhat(r), key: r.key, struct, moved: new Map(), adds: adds as Add[], floor: N.show[r.shape] } : null);
   const out: (Plan | null)[] = [];
   const toEnd = (m: Info[], end: 1 | -1): Info[] => (end > 0 ? m : [...m].reverse());
@@ -417,6 +425,16 @@ function extendPlans(r: Row): Plan[] {
   if (oneWidth) for (const p of out) if (p) p.stretch = true;
   return out.filter((p): p is Plan => !!p);
 }
+function besideOf(r: Row, rows: readonly Row[]): Row[] {
+  if (SMALL_FIX.R1381 === 0 || r.shape !== 'stack') return [];
+  const like = (k: 'len' | 'wid' | 'asp' | 'acs', q: Row): boolean => Math.abs(q.d[k] - r.d[k]) <= TOL[k];
+  return rows.filter((q) => q !== r && q.shape === 'stack' && q.key === r.key && q.m.length === r.m.length && like('len', q) && like('wid', q) && like('asp', q) && like('acs', q));
+}
+function togetherPlans(r: Row, beside: readonly Row[]): Plan[] {
+  const own = extendPlans(r), others = beside.map(extendPlans);
+  if (!beside.length || others.some((o) => o.length !== own.length)) return [];
+  return own.map((p, k) => ({ ...p, struct: p.struct.concat(...others.map((o) => o[k].struct)), adds: p.adds.concat(...others.map((o) => o[k].adds)) }));
+}
 function insertOne(rep: Rep, mIn: Info[], moved: Map<Info, Pose>): Add | null {
   const m = outerLast(mIn) ? mIn : [...mIn].reverse();
   const n = m.length, f0 = fldOf(m[0], rep), d = fldDelta(f0, fldOf(m[n - 1], rep));
@@ -433,7 +451,7 @@ function insertPlan(r: Row): Plan | null {
   const adds = [insertOne(r.rep, r.m, moved)];
   if (r.twin) adds.push(insertOne(r.rep, r.twin, moved));
   if (adds.some((a) => !a)) return null;
-  return { what: rowWhat(r), key: r.key, struct: r.twin ? r.m.concat(r.twin) : r.m, moved, adds: adds as Add[], floor: N.show[r.shape] };
+  return { what: rowWhat(r), key: r.key, struct: r.twin ? [...new Set(r.m.concat(r.twin))] : r.m, moved, adds: adds as Add[], floor: N.show[r.shape] };
 }
 
 function idsInto(x: unknown, out: Set<string>): void {
@@ -464,6 +482,8 @@ function copyPiece(model: PackPiece, used: Set<string>): PackPiece {
 interface Built {
   d: PackData; touched: Set<string>; struct: Set<string>; modelOf: Map<string, string>; chains?: PackPiece[][]; tucked?: Set<string>;
   unit?: ReadonlyMap<string, string>;
+  edge?: boolean;
+  made?: [Add, PackPiece][]; worn?: ReadonlySet<string>;
 }
 const EVEN_TURN = 0.06;
 function evenTurns(pcs: PackPiece[]): void {
@@ -532,7 +552,7 @@ function build(cur: PackData, plan: Plan): Built {
     if (before > 0) d.globalMaxAlive = Math.round(num(d.globalMaxAlive, 0) * countOf(d, plan.key) / before);
   }
   if ('recorded' in d) d.recorded = null;
-  return { d, touched, struct, modelOf, chains };
+  return { d, touched, struct, modelOf, chains, made };
 }
 const STRETCH = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 function stretched(cur: PackData, b: Built, floor: number): boolean {
@@ -573,7 +593,7 @@ function roomOk(cur: PackData, b: Built, floor: number, ofKind: boolean): boolea
     const p = pn[at.get(id)!], m = pc[atC.get(model(id))!];
     if (!p || !m || (Math.abs(p.x - m.x) < 1e-6 && Math.abs(p.y - m.y) < 1e-6) || inDrawnBody(p.x, p.y, sides, 1.02)) continue;
     if (inDrawnBody(m.x, m.y, sides, 1.02)) return false;
-    if (!pn.some((q) => (!b.struct.has(q.id) || ownTurret(b, id, q.id)) && inShape(p.x, p.y, q))) return false;
+    if (!pn.some((q) => (!b.struct.has(q.id) || ownTurret(b, id, q.id)) && (inShape(p.x, p.y, q) || (b.edge === true && atEdge(p.x, p.y, q))))) return false;
   }
   const curOver = (u: string, v: string): number => {
     const i = atC.get(u), j = atC.get(v);
@@ -591,6 +611,7 @@ function roomOk(cur: PackData, b: Built, floor: number, ofKind: boolean): boolea
   for (let h = 0; h < pn.length; h++) for (let l = 0; l < h; l++) {
     const H = pn[h], L = pn[l];
     if (!b.touched.has(H.id) && !b.touched.has(L.id)) continue;
+    if (b.worn !== undefined && (b.worn.has(H.id) || b.worn.has(L.id)) && (b.struct.has(H.id) || b.worn.has(H.id)) && (b.struct.has(L.id) || b.worn.has(L.id))) continue;
     if (b.struct.has(H.id) && b.struct.has(L.id)) {
       if ((H.auto || L.auto) && overShare(H, L, sides) > Math.max(N.overBar, own)) return false;
       if (tuck && (tuck.has(H.id) || tuck.has(L.id)) && overShare(H, L, sides) > ownAll + N.overBar) return false;
@@ -642,20 +663,88 @@ function tucked(cur: PackData, b: Built, ring: boolean): boolean {
   b.tucked = new Set(move.map((t) => t.id));
   return true;
 }
+function wornOf(cur: PackData, struct: readonly Info[]): Map<Info, Info[]> | null {
+  const I = infosOf(cur), out = new Map<Info, Info[]>();
+  for (const n of struct) {
+    if (n.auto) return null;
+    const w = new Set<Info>(), may = I.filter((u) => !u.plate && !u.auto && !u.t.mountedTurretId && num(u.t.width, 0) > 0 && !shoots(u.t) && !struct.includes(u) && beside(n, u) <= UNIT_TOL
+      && !I.some((v) => v !== n && !v.plate && !v.auto && (shoots(v.t) || struct.includes(v)) && meets(v, u) && (beside(v, u) <= UNIT_TOL || (struct.includes(v) && halfOf(u.t) > halfOf(n.t) + UNIT_TOL))));
+    for (let grew = true; grew;) { grew = false; for (const u of may) if (!w.has(u) && (meets(n, u) || [...w].some((v) => meets(v, u)))) { w.add(u); grew = true; } }
+    out.set(n, may.filter((u) => w.has(u)));
+  }
+  const all = [...out], [n0, w0] = all[0];
+  const like = (n: Info, u: Info, q: Info): boolean => { const a = halfOf(u.t) / halfOf(n.t), b = halfOf(q.t) / halfOf(n0.t); return Math.abs(a - b) <= 0.15 * Math.max(a, b); };
+  return w0.length > 0 && all.every(([n, w]) => w.length === w0.length && w.every((u, k) => like(n, u, w0[k]))) ? out : null;
+}
+function bringWorn(own: ReadonlyMap<Info, Info[]>, b: Built): void {
+  const d = b.d, byId = new Map(d.turrets.map((t) => [t.id, t])), used = new Set<string>(), worn = new Set<string>(), unit = new Map<string, string>();
+  idsInto(d, used);
+  const put = (t: PackPiece, u: Info, n: Info, to: PackPiece): void => {
+    const c0 = Math.cos(n.a), s0 = Math.sin(n.a), a1 = num(to.angle, 0), c1 = Math.cos(a1), s1 = Math.sin(a1), dx = u.x - n.x, dy = u.y - n.y;
+    const sA = lenR(num(to.length, 1)) / lenR(num(n.t.length, 1)), sW = num(to.width, 0) / Math.max(1e-9, num(n.t.width, 0)), al = (dx * c0 + dy * s0) * sA, ac = (-dx * s0 + dy * c0) * sW;
+    t.xOffset = num(to.xOffset, 0) + al * c1 - ac * s1; t.yOffset = num(to.yOffset, 0) + al * s1 + ac * c1; t.angle = wrapRad(a1 + u.a - n.a);
+    t.length = Math.max(1, mapVal(lenR(num(u.t.length, 1)) * sA, 0.02, 21, 1, 100)); t.width = num(u.t.width, 0) * sW;
+  };
+  const wears = (t: PackPiece, gun: PackPiece): void => { worn.add(t.id); unit.set(t.id, gun.id); };
+  for (const [n, w] of own) {
+    const g = byId.get(n.t.id)!, stays = (['xOffset', 'yOffset', 'angle', 'length', 'width'] as const).every((k) => Math.abs(num(g[k], 0) - num(n.t[k], 0)) < 1e-9);
+    for (const u of w) { const t = byId.get(u.t.id)!; if (!stays) { put(t, u, n, g); b.touched.add(t.id); } wears(t, g); }
+  }
+  for (const [ad, c] of b.made || []) {
+    const pcs = [ad.model, ...(own.get(ad.model) || [])].sort((p, q) => p.i - q.i);
+    const copies = pcs.map((p) => { if (p === ad.model) return c; const t = copyPiece(p.t, used); put(t, p, ad.model, c); b.touched.add(t.id); b.modelOf.set(t.id, p.t.id); wears(t, c); return t; });
+    if (pcs[pcs.length - 1].i - pcs[0].i === pcs.length - 1) {
+      d.turrets.splice(d.turrets.indexOf(c), 1);
+      const near = [ad.next, ...(own.get(ad.next) || [])].map((p) => d.turrets.indexOf(byId.get(p.t.id)!));
+      d.turrets.splice(ad.before ? Math.min(...near) : Math.max(...near) + 1, 0, ...copies);
+    } else pcs.forEach((p, k) => { if (p !== ad.model) d.turrets.splice(d.turrets.indexOf(byId.get(p.t.id)!) + (ad.before ? 0 : 1), 0, copies[k]); });
+  }
+  b.worn = worn; b.unit = unit; b.edge = true;
+}
 function countStep(cur: PackData, plan: Plan | null): StrongerResult | null {
   if (!plan) return null;
   if (SMALL_FIX.R1187RW !== 0 && leavesTurret(cur, plan)) return null;
-  const b = build(cur, plan);
-  if (!tucked(cur, b, plan.ring === true)) return null;
-  if (!(plan.stretch ? stretched(cur, b, plan.floor) : roomOk(cur, b, plan.floor, true)) || !landDamage(cur, b)) return null;
-  return { data: b.d, what: plan.what, count: { from: countOf(cur, plan.key), to: countOf(b.d, plan.key) } };
+  const make = (own: ReadonlyMap<Info, Info[]> | null): StrongerResult | null => {
+    const b = build(cur, plan);
+    if (!tucked(cur, b, plan.ring === true)) return null;
+    if (own) bringWorn(own, b);
+    if (!(plan.stretch ? stretched(cur, b, plan.floor) : roomOk(cur, b, plan.floor, true)) || !landDamage(cur, b)) return null;
+    return { data: b.d, what: plan.what, count: { from: countOf(cur, plan.key), to: countOf(b.d, plan.key) } };
+  };
+  const bare = make(null), own = bare && SMALL_FIX.R1338 !== 0 && !plan.adds.some((ad) => ad.stack) ? wornOf(cur, plan.struct) : null;
+  return own ? make(own) : bare;
 }
 
-interface Main { m: Info; group: Info[]; }
+interface Main { m: Info; group: Info[]; barrels?: Info[]; }
 function mainOf(I: Info[], d: PackData): Main | null {
   const m = I.find((n) => n.t.id === d.primaryTurretId);
   if (!m || m.auto || m.plate || m.key === 'deco' || !(m.fire > 0)) return null;
   return { m, group: I.filter((n) => !n.plate && n.geo === m.geo && firesAlike(n.t, m.t)) };
+}
+function closePair(main: Main): boolean {
+  if (SMALL_FIX.R1382 === 0 || main.group.length !== 2) return false;
+  const [p, q] = main.group, w = muzzleOf(p, num(p.t.width, 0));
+  if (Math.abs(wrapDeg((p.a - q.a) / DEG)) > 1.5) return false;
+  return beside(p, q) - w < w / 3;
+}
+function launcherOf(I: Info[], main: Main | null): Main | null {
+  if (SMALL_FIX.R1354 === 0 || !main) return null;
+  if (main.group.length === 2 && Math.abs(wrapDeg((main.group[0].a - main.group[1].a) / DEG)) <= 30) {
+    const [p, q] = main.group, mid = I.filter((n) => !n.plate && !n.auto && n !== p && n !== q && n.fire > Math.max(p.fire, q.fire) && num(n.t.width, 0) >= 1.5 * num(p.t.width, 0) && Math.abs(-n.x * Math.sin(n.a) + n.y * Math.cos(n.a)) <= UNIT_TOL
+      && Math.abs(wrapDeg((p.a - n.a + q.a - n.a) / DEG)) <= 3 && Math.abs(wrapDeg((p.a - n.a) / DEG)) <= 15);
+    if (mid.length === 1) return { m: mid[0], group: mid };
+  }
+  if (visOf(main.m.t) !== 'bullet') return null;
+  const on = (g: Info): Info[] => I.filter((n) => !n.plate && !n.auto && !main.group.includes(n) && n.fire > 0 && visOf(n.t) === 'trap' && meets(g, n) && beside(g, n) <= UNIT_TOL && n.x * Math.cos(g.a) + n.y * Math.sin(g.a) > g.x * Math.cos(g.a) + g.y * Math.sin(g.a));
+  const l = on(main.m);
+  if (l.length !== 1) return null;
+  const group = I.filter((n) => !n.plate && n.geo === l[0].geo && firesAlike(n.t, l[0].t));
+  return group.length === main.group.length && main.group.every((g) => { const a = on(g); return a.length === 1 && group.includes(a[0]); }) ? { m: l[0], group, barrels: main.group } : null;
+}
+function longLine(first: PackData | null, line: PackData | null): boolean {
+  if (!first || !line || !Array.isArray(line.turrets)) return false;
+  const main = mainOf(infosOf(first), first), was = main ? mainBefore(main, infosOf(line)) : null;
+  return !!main && !!was && num(main.m.t.length, 1) > 1.01 * num(was.t.length, 1) && num(main.m.t.width, 0) <= 1.01 * num(was.t.width, 0);
 }
 function mainBefore(main: Main, P: Info[]): Info | null {
   const L = num(main.m.t.length, 1), W = Math.max(1e-9, num(main.m.t.width, 0));
@@ -817,7 +906,138 @@ function growUnit(d: PackData, cur: PackData, unit: ReadonlyMap<string, string>)
   }
 }
 const ownTurret = (b: Built, id: string, q: string): boolean => !!b.unit && b.unit.has(id) && q !== id && (q === b.unit.get(id) || b.unit.get(q) === b.unit.get(id));
+interface Hung { t: PackPiece; of: Info[]; turned: boolean; aside?: boolean; }
+const shoots = (t: PackPiece): boolean => t.turretType === 'regular' && num(t.bps, 0) > 0
+  && !(Math.abs(num(t.bulletDamage, 1)) < 0.001 && num((t.projectileType as { size?: number } | null | undefined)?.size, 1) < 0.001);
+const halfOf = (t: PackPiece): number => (widR(num(t.width, 0)) * Math.max(1, num(t.aspect, 1))) / 2;
+function meets(u: Info, n: Info): boolean {
+  if (Math.abs(wrapDeg((n.a - u.a) / DEG)) > 3) return false;
+  const ux = Math.cos(u.a), uy = Math.sin(u.a), dx = n.x - u.x, dy = n.y - u.y, from = dx * ux + dy * uy;
+  return from <= lenR(num(u.t.length, 1)) + UNIT_TOL && from + lenR(num(n.t.length, 1)) >= -UNIT_TOL && Math.abs(-dx * uy + dy * ux) <= halfOf(u.t) + halfOf(n.t) + UNIT_TOL;
+}
+const beside = (u: Info, n: Info): number => Math.abs(-(n.x - u.x) * Math.sin(u.a) + (n.y - u.y) * Math.cos(u.a));
+function restOf(cur: PackData, main: Main, joined: readonly PackPiece[], unit: ReadonlyMap<string, string>): Hung[] {
+  const I = infosOf(cur), sides = num(cur.tankSides, 0), held = new Map<Info, Info[]>(), out: Hung[] = [];
+  const free = (n: Info): boolean => !n.plate && !n.auto && !n.t.mountedTurretId && !held.has(n) && num(n.t.width, 0) > 0;
+  for (const g of main.group) held.set(g, [g]);
+  for (const n of I) {
+    if (n.auto || held.has(n)) continue;
+    const g = unit.has(n.t.id) ? main.group.find((u) => u.t.id === unit.get(n.t.id)) : joined.includes(n.t) ? main.group.find((u) => meets(u, n) && beside(u, n) <= 0.05) ?? main.group.find((u) => meets(u, n)) : undefined;
+    if (g) held.set(n, [g]);
+  }
+  const middle = (n: Info, of: readonly Info[]): boolean => {
+    let lo = Infinity, hi = -Infinity;
+    for (const g of of) { const c = -(g.x - n.x) * Math.sin(g.a) + (g.y - n.y) * Math.cos(g.a), h = halfOf(g.t); lo = Math.min(lo, c - h); hi = Math.max(hi, c + h); }
+    return Math.abs(lo + hi) / 2 <= UNIT_TOL;
+  };
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const n of I) {
+      if (!free(n)) continue;
+      const hung = new Set<Info>();
+      for (const [u, of] of held) if (meets(u, n)) for (const g of of) hung.add(g);
+      if (!hung.size) continue;
+      let of = main.group.filter((g) => hung.has(g));
+      const on = of.filter((g) => beside(g, n) <= UNIT_TOL);
+      if (on.length) of = on;
+      if (!on.length && !(of.length > 1 && middle(n, of))) {
+        if (shoots(n.t) || I.some((v) => shoots(v.t) && !v.plate && !v.auto && !held.has(v) && meets(v, n) && beside(v, n) <= UNIT_TOL)) continue;
+      } else if (shoots(n.t) && I.some((v) => v !== n && v.geo === n.geo && !held.has(v) && Math.abs(wrapDeg((v.a - n.a) / DEG)) <= 3 && beside(n, v) > UNIT_TOL)) continue;
+      held.set(n, of); out.push({ t: n.t, of, turned: false }); grew = true;
+    }
+  }
+  for (const n of I) {
+    if (!free(n) || shoots(n.t) || inDrawnBody(n.x, n.y, sides, 1.02)) continue;
+    for (const [u, of] of held) {
+      const ux = Math.cos(u.a), uy = Math.sin(u.a), dx = n.x - u.x, dy = n.y - u.y, al = dx * ux + dy * uy;
+      if (al < -UNIT_TOL || al > lenR(num(u.t.length, 1)) + UNIT_TOL || Math.abs(-dx * uy + dy * ux) > halfOf(u.t) + UNIT_TOL) continue;
+      out.push({ t: n.t, of, turned: true }); break;
+    }
+  }
+  const g = main.m, by = (n: Info): boolean => free(n) && meets(g, n) && beside(g, n) > UNIT_TOL;
+  if (main.group.length === 1) for (const n of I) if (by(n) && (shoots(n.t) || I.some((v) => by(v) && shoots(v.t) && meets(v, n) && beside(v, n) <= UNIT_TOL))) out.push({ t: n.t, of: [g], turned: false, aside: true });
+  return out;
+}
+interface GunAt { x: number; y: number; len: number; wid: number; }
+interface Frame { a: number; ux: number; uy: number; root0: number; root1: number; sA: number; mid0: number; mid1: number; r: number; }
+function frameOf(of: readonly Info[], at: (g: Info) => GunAt): Frame {
+  const a = of[0].a, ux = Math.cos(a), uy = Math.sin(a), first = at(of[0]);
+  let lo0 = Infinity, hi0 = -Infinity, lo1 = Infinity, hi1 = -Infinity, root0 = 0, root1 = 0;
+  for (const g of of) {
+    const p = at(g), asp = Math.max(1, num(g.t.aspect, 1)), h0 = halfOf(g.t), h1 = (widR(p.wid) * asp) / 2, c0 = -g.x * uy + g.y * ux, c1 = -p.x * uy + p.y * ux;
+    lo0 = Math.min(lo0, c0 - h0); hi0 = Math.max(hi0, c0 + h0); lo1 = Math.min(lo1, c1 - h1); hi1 = Math.max(hi1, c1 + h1);
+    root0 += (g.x * ux + g.y * uy) / of.length; root1 += (p.x * ux + p.y * uy) / of.length;
+  }
+  return { a, ux, uy, root0, root1, sA: lenR(first.len) / lenR(num(of[0].t.length, 1)), mid0: (lo0 + hi0) / 2, mid1: (lo1 + hi1) / 2, r: (hi1 - lo1) / Math.max(1e-9, hi0 - lo0) };
+}
+function hungAt(h: Hung, F: Frame, sides: number): { x: number; y: number; len: number; wid: number } | null {
+  const t = h.t, x = num(t.xOffset, 0), y = num(t.yOffset, 0), len0 = lenR(num(t.length, 1)), wid0 = num(t.width, 0), ta = num(t.angle, 0);
+  const s0 = x * F.ux + y * F.uy, along = (v: number): number => (v > F.root0 ? F.root1 + (v - F.root0) * F.sA : v), c1 = F.mid1 + (-x * F.uy + y * F.ux - F.mid0) * F.r;
+  const place = (s: number): [number, number] => [s * F.ux - c1 * F.uy, s * F.uy + c1 * F.ux];
+  let s1 = along(s0);
+  if (h.aside) {
+    const c0 = -x * F.uy + y * F.ux - F.mid0, out = ((F.r - 1) * widR(num(h.of[0].t.width, 0)) * Math.max(1, num(h.of[0].t.aspect, 1))) / 2 * Math.sign(c0), at = { x: x - out * F.uy, y: y + out * F.ux, len: len0, wid: wid0 };
+    const moved = { ...t, xOffset: at.x, yOffset: at.y };
+    return (sideOut(t, sides) <= SIDE_TOL && sideOut(moved, sides) > SIDE_TOL) || (rootOutOf(t, sides) <= ROOT_TOL && rootOutOf(moved, sides) > ROOT_TOL) ? { ...at, x, y } : at;
+  }
+  if (h.turned) {
+    const cd = Math.cos(ta - F.a), sd = Math.sin(ta - F.a), [px, py] = place(s1);
+    return { x: px, y: py, len: len0 * Math.hypot(cd * F.sA, sd * F.r), wid: wid0 * Math.hypot(sd * F.sA, cd * F.r) };
+  }
+  const e1 = along(s0 + len0), wid = wid0 * F.r, hw = widR(wid) / 2;
+  const was = rootOutOf(t, sides), most = Math.max(ROOT_TOL, was), outAt = (s: number): number => rootOutAt(...place(s), ta, hw, sides);
+  if ((was <= ROOT_TOL || (!t.aboveTankBody && inDrawnBody(x, y, sides))) && outAt(s1) > most) {
+    if (outAt(s0) <= most) s1 = s0;
+    else {
+      const k = t.aboveTankBody ? 0 : tuckIn((f) => outAt(s0 * f) - Math.max(0, was), 0);
+      if (!(k > 0)) return null;
+      s1 = s0 * k;
+    }
+  }
+  const [px, py] = place(s1);
+  if (sideOut(t, sides) <= SIDE_TOL && sideOut({ ...t, xOffset: px, yOffset: py, width: wid }, sides) > SIDE_TOL) return null;
+  return { x: px, y: py, len: Math.max(0.02, e1 - s1), wid };
+}
+function widestOf(rest: readonly Hung[], kl: number, kw: number, sides: number): number {
+  const at = (k: number) => (g: Info): GunAt => ({ x: g.x, y: g.y, len: num(g.t.length, 1) * kl, wid: num(g.t.width, 0) * k });
+  const fits = (k: number): boolean => { const f = at(k); return rest.every((h) => hungAt(h, frameOf(h.of, f), sides) !== null); };
+  if (fits(kw)) return kw;
+  let lo = 1, hi = kw;
+  for (let it = 0; it < 24; it++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  return Math.log(lo) >= 0.5 * Math.log(Math.min(kw, N.wideSmall)) ? lo : 1;
+}
+function growRest(d: PackData, cur: PackData, rest: readonly Hung[]): boolean {
+  const sides = num(cur.tankSides, 0), now = new Map(d.turrets.map((t) => [t.id, t]));
+  const at = (g: Info): GunAt => { const t = now.get(g.t.id) as PackPiece; return { x: num(t.xOffset, 0), y: num(t.yOffset, 0), len: num(t.length, 1), wid: num(t.width, 0) }; };
+  for (const h of rest) {
+    const t = now.get(h.t.id), p = hungAt(h, frameOf(h.of, at), sides);
+    if (!t || !p) return false;
+    if (h.aside && SMALL_FIX.R1384D !== 0 && rest.some((o) => { if (o === h || !o.aside || !oneLine(o.t, h.t)) return false; const q = hungAt(o, frameOf(o.of, at), sides); return !!q && q.x === num(o.t.xOffset, 0) && q.y === num(o.t.yOffset, 0); })) { p.x = num(h.t.xOffset, 0); p.y = num(h.t.yOffset, 0); }
+    t.xOffset = p.x; t.yOffset = p.y; t.length = Math.max(1, mapVal(p.len, 0.02, 21, 1, 100)); t.width = p.wid;
+  }
+  return true;
+}
+function longerWhole(d: PackData, ids: ReadonlySet<string>, sides: number, k: number, across: ReadonlyMap<string, number> | null = null): void {
+  for (const t of d.turrets) {
+    if (!ids.has(t.id)) continue;
+    const a = num(t.angle, 0), ux = Math.cos(a), uy = Math.sin(a), x = num(t.xOffset, 0), y = num(t.yOffset, 0), s = x * ux + y * uy, off = !inDrawnBody(x, y, sides, 1) && s > 0;
+    if (t.turretType === 'auto') { t.xOffset = x * k; t.yOffset = y * k; continue; }
+    const ga = across?.get(t.id);
+    if (ga !== undefined) {
+      const gx = Math.cos(ga), gy = Math.sin(ga), h = lenR(num(t.length, 1)) / 2, mx = x + h * ux, my = y + h * uy, m = mx * gx + my * gy, by = m > 0 && !inDrawnBody(mx, my, sides, 1) ? m * (k - 1) : 0;
+      t.xOffset = x + by * gx; t.yOffset = y + by * gy;
+      continue;
+    }
+    const s1 = off ? s * k : s, e1 = (s + lenR(num(t.length, 1))) * k;
+    t.xOffset = x + (s1 - s) * ux; t.yOffset = y + (s1 - s) * uy;
+    t.length = Math.max(1, mapVal(Math.max(0.02, e1 - s1), 0.02, 21, 1, 100));
+  }
+}
 function joinedOf(cur: PackData, main: Main): PackPiece[] {
+  const out = joinedAt(cur, main, 0.1);
+  return SMALL_FIX.R1384C !== 0 && out.length > 0 && out.length < main.group.length ? joinedAt(cur, main, 0.12) : out;
+}
+function joinedAt(cur: PackData, main: Main, tol: number): PackPiece[] {
   const out: PackPiece[] = [];
   const I = infosOf(cur);
   for (const g of main.group) {
@@ -826,7 +1046,7 @@ function joinedOf(cur: PackData, main: Main): PackPiece[] {
     for (const n of I) {
       if (n.plate || n.auto || main.group.includes(n) || out.includes(n.t)) continue;
       if (Math.abs(wrapDeg((n.a - g.a) / DEG)) > 3 || Math.abs(-n.x * uy + n.y * ux - perp) > 0.05) continue;
-      if (Math.abs(n.x * ux + n.y * uy + lenR(num(n.t.length, 1)) - root) > 0.1) continue;
+      if (Math.abs(n.x * ux + n.y * uy + lenR(num(n.t.length, 1)) - root) > tol) continue;
       if (Math.abs(widR(num(n.t.width, 0)) * Math.max(1, num(n.t.aspect, 1)) / 2 - half) > 0.15 * half) continue;
       out.push(n.t);
     }
@@ -842,14 +1062,44 @@ function viewOfLonger(cur: PackData, d: PackData): number | null {
   if (Lb < La * N.longSmall - 1e-9 || num(b.width, 0) > num(a.width, 0) * 1.01) return null;
   return v * Math.pow(lenR(Lb) / lenR(La), N.viewLong);
 }
-function mainStep(cur: PackData, main: Main, kl0: number, kw0: number, rate: { b: number; p: number } | null): StrongerResult | null {
+function mainStep(cur: PackData, main: Main, kl0: number, kw0: number, rate: { b: number; p: number } | null, how: How | null = null): StrongerResult | null {
+  const s = mainStepAt(cur, main, kl0, kw0, rate, N.longSmall, how);
+  const hair = SMALL_FIX.R1384D !== 0 ? EYE : main.barrels ? 0.0235 : undefined, same = (d: PackData): boolean => picSame(cur, d, undefined, undefined, hair);
+  if (!s || !(s.rest || SMALL_FIX.R1384D !== 0) || !same(s.data)) return s;
+  let least: StrongerResult | null = null;
+  for (let p = 1.1; ; p += 0.1) {
+    const kl = Math.min(N.longMax, Math.pow(kl0, p)), kw = Math.min(N.wideMax, Math.pow(kw0, p)), q = mainStepAt(cur, main, kl, kw, rate, Math.min(N.longMax, Math.pow(N.longSmall, p)), how);
+    if (q && !same(q.data)) return q;
+    if (q && (least === null || SMALL_FIX.R1384D !== 0) && (main.barrels || SMALL_FIX.R1384D !== 0) && !picSame(cur, q.data)) least = q;
+    if (kl >= N.longMax && (kw0 <= 1 || kw >= N.wideMax)) return least ?? (how ? null : s);
+  }
+}
+const EYE = 0.032;
+interface How { mouth?: boolean; long?: boolean; whole?: true; }
+function mainStepAt(cur: PackData, main: Main, kl0: number, kw0: number, rate: { b: number; p: number } | null, long: number, how: How | null = null): (StrongerResult & { rest: boolean }) | null {
   const L = num(main.m.t.length, 1), W = num(main.m.t.width, 0);
   const kl = grow(kl0, (k) => Math.max(...main.group.map((n) => reachOf(n, L * k))), N.reachMax) || (rate ? 0 : 1);
   let kw = grow(kw0, (k) => Math.max(...main.group.map((n) => muzzleOf(n, W * k))), N.muzzleMax);
   const sides = num(cur.tankSides, 0), joined = joinedOf(cur, main);
   if (kw > 1) {
     if (main.group.every((n) => sideOut(n.t, sides) <= SIDE_TOL)) kw = Math.min(kw, grow(kw, (k) => Math.max(...main.group.map((n) => sideOut({ ...n.t, width: W * k }, sides))), SIDE_TOL) || 1);
-    else if (!joined.length) kw = 1;
+    else if (!joined.length && !(how?.mouth && main.group.every((n) => num(n.t.aspect, 1) > MOUTH))) kw = 1;
+  }
+  const jids = new Set(joined.map((t) => t.id));
+  const unit = how?.whole ? new Map<string, string>() : SMALL_FIX.R1187WS !== 0 ? unitPiecesOf(cur, main, main.barrels ? new Set([...jids, ...main.barrels.map((n) => n.t.id)]) : jids) : new Map<string, string>();
+  if (!unit) return null;
+  const hung = how?.whole ? infosOf(cur).filter((n) => !n.auto && !n.plate && !main.group.includes(n) && main.group.some((u) => meets(u, n) && beside(u, n) <= 0.05)).map((n): Hung => ({ t: n.t, of: [main.m], turned: false }))
+    : SMALL_FIX.R1338 !== 0 ? restOf(cur, main, joined, unit) : [];
+  let whole = false;
+  if ((how?.whole || (how?.long && hung.length)) && !rate) whole = true;
+  else if (hung.length && kw > 1 && kl) {
+    const more: Hung[] = [];
+    for (const n of infosOf(cur)) {
+      const g = n.auto ? undefined : unit.has(n.t.id) ? main.group.find((u) => u.t.id === unit.get(n.t.id)) : jids.has(n.t.id) ? main.group.find((u) => meets(u, n)) : undefined;
+      if (g) more.push({ t: n.t, of: [g], turned: false });
+    }
+    const k = widestOf([...hung, ...more], kl, kw, sides);
+    if (k > 1) kw = k; else if (how && !how.long) return null; else { whole = !rate; kw = 1; }
   }
   const grp = new Set(main.group.map((n) => n.t));
   const tight = [...grp, ...joined].filter((t) => rootOutOf(t, sides) <= ROOT_TOL);
@@ -865,26 +1115,32 @@ function mainStep(cur: PackData, main: Main, kl0: number, kw0: number, rate: { b
     kw = Math.log(lo) >= 0.5 * Math.log(kw) ? lo : 1;
   }
   const back = kw > 1 ? shareAt(kw) : 1;
-  if (!kl || !kw || (rate ? kl === 1 : kw === 1)) return null;
+  if (whole) { if (!kl || rate) return null; } else if (!kl || !kw || (rate ? kl === 1 : kw === 1 && !(how?.long && kl > 1))) return null;
   const d = clone(cur), ids = new Set(main.group.map((n) => n.t.id));
   const g = d.turrets.filter((t) => ids.has(t.id)), g0 = cur.turrets.filter((t) => ids.has(t.id));
-  for (const t of g) { t.length = L * kl; t.width = W * kw; }
+  if (!whole) for (const t of g) { t.length = L * kl; t.width = W * kw; }
   if (back < 1) for (const t of g) {
     const a = num(t.angle, 0), b = backOf(t, back);
     t.xOffset = num(t.xOffset, 0) - b * Math.cos(a); t.yOffset = num(t.yOffset, 0) - b * Math.sin(a); t.length = num(t.length, 1) + b / (lenR(2) - lenR(1));
   }
-  const jids = new Set(joined.map((t) => t.id));
   if (kw > 1) for (const t of d.turrets) if (jids.has(t.id)) t.width = num(t.width, 0) * kw;
-  const unit = SMALL_FIX.R1187WS !== 0 ? unitPiecesOf(cur, main, jids) : new Map<string, string>();
-  if (!unit) return null;
-  growUnit(d, cur, unit);
   const both = new Set<string>([...ids, ...jids, ...unit.keys()]);
+  let turret: ReadonlyMap<string, string> = unit;
+  if (hung.length) {
+    for (const h of hung) both.add(h.t.id);
+    turret = new Map([...[...ids, ...jids].map((id): [string, string] => [id, main.group[0].t.id]), ...unit, ...hung.map((h): [string, string] => [h.t.id, h.of[0].t.id])]);
+  }
+  if (whole) longerWhole(d, both, sides, long, SMALL_FIX.R1384D !== 0 ? new Map(hung.filter((h) => h.turned).map((h): [string, number] => [h.t.id, h.of[0].a])) : null);
+  else {
+    growUnit(d, cur, unit);
+    if (hung.length && !growRest(d, cur, hung)) return null;
+  }
   for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
     const after = muzzleGap(g[i], g[j]);
     if (after < 0 && after < muzzleGap(g0[i], g0[j]) - 1e-9) return null;
   }
   if ('recorded' in d) d.recorded = null;
-  if (!roomOk(cur, { d, touched: both, struct: both, modelOf: new Map(), unit }, 0, false)) return null;
+  if (!roomOk(cur, { d, touched: both, struct: both, modelOf: new Map(), unit: turret, edge: hung.length > 0 || !!how?.whole }, 0, false)) return null;
   const before = strongerFire(cur), rest = strongerFire(d, (t) => !ids.has(t.id)), mine = strongerFire(d, (t) => ids.has(t.id));
   if (!(before > 0) || !(mine > 0)) return null;
   const k = Math.min(N.power * N.power, (N.power * before - rest) / mine);
@@ -895,7 +1151,222 @@ function mainStep(cur: PackData, main: Main, kl0: number, kw0: number, rate: { b
   }
   landRest(d, ids, before);
   const what = kw > 1 ? (kl > 1 ? 'bigger main gun' : 'wider main gun') : g.length > 1 ? 'longer barrels' : 'longer barrel';
-  return { data: d, what, count: null };
+  return { data: d, what, count: null, rest: hung.length > 0 };
+}
+
+const TRAIT_STEPS = 3;
+const MOUTH = 1.05;
+function leadsOf(I: Info[], main: Main | null): Main[] {
+  const out: { g: Main; fire: number }[] = [];
+  for (const n of I) {
+    if (n.plate || n.auto || n.t.mountedTurretId || n.t.healer || !(n.fire > 0) || !shoots(n.t) || out.some((o) => o.g.group.includes(n))) continue;
+    const group = I.filter((k) => !k.plate && !k.t.mountedTurretId && k.geo === n.geo && firesAlike(k.t, n.t));
+    out.push({ g: { m: n, group }, fire: group.reduce((s, k) => s + k.fire, 0) });
+  }
+  const own = main ? out.find((o) => o.g.group.includes(main.m)) : undefined;
+  const L = out.filter((o) => o === own || visOf(o.g.m.t) !== 'bullet' || o.g.group.some((n) => Math.abs(wrapDeg(n.a / DEG)) <= 85)).sort((p, q) => q.fire - p.fire || p.g.m.i - q.g.m.i);
+  if (own && L[0] !== own && own.fire >= 0.4 * L[0].fire) { L.splice(L.indexOf(own), 1); L.unshift(own); }
+  return L.slice(0, 2).map((o) => o.g);
+}
+function landTrait(cur: PackData, d: PackData, ids: ReadonlySet<string>, rate: { b: number; d: number } | null): boolean {
+  const before = strongerFire(cur), rest = strongerFire(d, (t) => !ids.has(t.id)), mine = strongerFire(d, (t) => ids.has(t.id));
+  if (!(before > 0) || !(mine > 0)) return false;
+  const k = Math.min(N.power * N.power, (N.power * before - rest) / mine);
+  for (const t of d.turrets) if (ids.has(t.id)) { if (rate) t.bps = num(t.bps, 0) * Math.pow(k, rate.b); scaleDamage(t, rate ? Math.pow(k, rate.d) : k); }
+  landRest(d, ids, before);
+  return true;
+}
+const BACK_LONG = 0.55, BACK_MOUTH = 1.666;
+function backStep(cur: PackData, I: Info[], main: Pick<Main, 'm' | 'group'>, kl0: number, kw0: number, pellets: ReadonlySet<PackPiece> | null = null): StrongerResult | null {
+  const g = main.m, sides = num(cur.tankSides, 0);
+  if (main.group.length !== 1 || (!pellets && num(g.t.aspect, 1) > MOUTH) || g.t.aboveTankBody) return null;
+  const all = I.filter((n) => !n.auto && !n.plate && !n.t.mountedTurretId && (!pellets || pellets.has(n.t) || (shoots(n.t) && Math.abs(wrapDeg((n.a - g.a) / DEG)) <= 30) || (!shoots(n.t) && Math.abs(wrapDeg((n.a - g.a) / DEG)) <= 3 && beside(g, n) <= UNIT_TOL)));
+  if (!pellets && all.some((n) => (n !== g && shoots(n.t)) || Math.abs(wrapDeg((n.a - g.a) / DEG)) > 3 || beside(g, n) > UNIT_TOL)) return null;
+  const ux = Math.cos(g.a), uy = Math.sin(g.a), rootOf = (n: Info): number => n.x * ux + n.y * uy, wide = (n: Info): number => 2 * halfOf(n.t);
+  const back = all.find((n) => n !== g && !shoots(n.t) && num(n.t.aspect, 1) > MOUTH && all.every((u) => rootOf(u) >= rootOf(n) - 1e-6) && all.some((u) => u !== n && Math.abs(rootOf(n) + lenR(num(n.t.length, 1)) - rootOf(u)) <= 0.1 && Math.abs(widR(num(u.t.width, 0)) - wide(n)) <= 0.15 * wide(n))) ?? null;
+  const U = all.filter((n) => n !== back), root0 = Math.min(...U.map(rootOf));
+  const kw = grow(kw0, (k) => Math.max(...U.map((n) => wide(n) * k)), N.muzzleMax), kl = grow(kl0, (k) => Math.max(...U.map((n) => (rootOf(n) + lenR(num(n.t.length, 1))) * k)), N.reachMax) || 1;
+  if (!(kw > 1)) return null;
+  const d = clone(cur), at = new Map(d.turrets.map((t) => [t.id, t])), ids = new Set(pellets ? [...pellets].map((t) => t.id) : [g.t.id]);
+  for (const n of U) {
+    const t = at.get(n.t.id) as PackPiece, s = rootOf(n) * (rootOf(n) > 0 ? kl : 1), c = (-n.x * uy + n.y * ux) * kw;
+    t.xOffset = s * ux - c * uy; t.yOffset = s * uy + c * ux; t.width = num(t.width, 0) * kw; t.length = Math.max(1, mapVal(lenR(num(n.t.length, 1)) * kl, 0.02, 21, 1, 100));
+  }
+  const wider = (p: Info, q: Info): Info => (num(q.t.width, 0) > num(p.t.width, 0) ? q : p), away = U.filter((n) => { const t = at.get(n.t.id) as PackPiece; return !shoots(n.t) && rootOf(n) <= root0 + BACK_LONG && rootOutOf(t, sides) > ROOT_TOL && num(n.t.width, 0) >= num(g.t.width, 0); });
+  const foot = pellets && away.length ? away.reduce(wider) : U.filter((n) => rootOf(n) <= root0 + 0.1).reduce(wider), F = at.get(foot.t.id) as PackPiece, fw = num(F.width, 0), fs = num(F.xOffset, 0) * ux + num(F.yOffset, 0) * uy;
+  if (U.some((n) => { const t = at.get(n.t.id) as PackPiece; return sideOut(t, sides) > SIDE_TOL && rootOf(n) > root0 + 0.1 && widR(num(t.width, 0)) > widR(fw) * 1.35; })) return null;
+  if (back || rootOutOf(F, sides) > ROOT_TOL || sideOut(F, sides) > SIDE_TOL) {
+    const s = fs - BACK_LONG, half = (w: number): number => rootOutAt(s * ux, s * uy, g.a, widR(w) / 2, sides);
+    let w = fw / BACK_MOUTH;
+    if (half(w) > ROOT_TOL) { let lo = 0, hi = w; for (let it = 0; it < 40; it++) { const m = (lo + hi) / 2; if (half(m) > 0) hi = m; else lo = m; } w = lo; }
+    if (!(w > 0) || fw / w > 2.6) return null;
+    let t = back ? (at.get(back.t.id) as PackPiece) : null;
+    if (!t) {
+      const used = new Set<string>();
+      idsInto(d, used);
+      t = copyPiece(F, used);
+      t.turretType = 'decorative'; t.bps = 0; t.bulletDamage = 0; t.knockback = 0;
+      if (SMALL_FIX.R1388 !== 0 && U.some((n) => { const g1 = at.get(n.t.id) as PackPiece; return g1.turretType === 'regular' && num(g1.bps, 0) > 0 && rootOf(n) <= root0 + 0.1 && num(g1.width, 0) >= 0.95 * fw; })) (t as unknown as { kicks?: boolean }).kicks = true;
+      d.turrets.splice(d.turrets.indexOf(at.get(U[U.length - 1].t.id) as PackPiece) + 1, 0, t);
+    }
+    t.xOffset = s * ux; t.yOffset = s * uy; t.angle = g.a; t.width = w; t.aspect = fw / w; t.length = mapVal(BACK_LONG, 0.02, 21, 1, 100);
+  }
+  if ('recorded' in d) d.recorded = null;
+  const what = pellets ? shotTrait(d, ids) : 'bigger main gun';
+  if (pellets && [...pellets].every((t) => rootOutOf(t, sides) <= ROOT_TOL)) for (const t of d.turrets) {
+    if (!ids.has(t.id) || rootOutOf(t, sides) <= ROOT_TOL) continue;
+    const a = num(t.angle, 0), x = num(t.xOffset, 0), y = num(t.yOffset, 0), outBy = (b: number): number => rootOutAt(x - b * Math.cos(a), y - b * Math.sin(a), a, widR(num(t.width, 0)) / 2, sides);
+    let b = 0; while (b < 0.8 && outBy(b) > 0) b += 0.02;
+    if (outBy(b) > 0) continue;
+    t.xOffset = x - b * Math.cos(a); t.yOffset = y - b * Math.sin(a); t.length = num(t.length, 1) + b / (lenR(2) - lenR(1));
+  }
+  return landTrait(cur, d, ids, null) ? { data: d, what, count: null } : null;
+}
+const SHOT_OF = { n: 9, d: 0.222, v: 8.907 }, SHOT_FASTER = 1.06, SHOT_OUT = 1.15;
+function shotTrait(d: PackData, ids: Set<string>): string {
+  const L = d.turrets.filter((t) => ids.has(t.id)), of = (f: (t: PackPiece) => number): number => L.reduce((s, t) => s + f(t), 0) / L.length, stat = (t: PackPiece): number => (num(t.speed, 0) + 5) / 2;
+  const hard = of((t) => num(t.bulletDamage, 0)) / SHOT_OF.d, fast = of(stat) / SHOT_OF.v;
+  if (L.length <= SHOT_OF.n && Math.max(hard, fast) > SHOT_OUT) {
+    if (fast > SHOT_OUT) { for (const t of L) t.speed = 2 * stat(t) * SHOT_FASTER - 5; return 'harder and faster pellets'; }
+    return 'harder pellets';
+  }
+  const used = new Set<string>(), side = (t: PackPiece): number => -num(t.xOffset, 0) * Math.sin(num(t.angle, 0)) + num(t.yOffset, 0) * Math.cos(num(t.angle, 0));
+  idsInto(d, used);
+  const pairs = L.filter((t) => side(t) > 0.02).map((t) => [t, L.find((u) => Math.abs(side(u) + side(t)) < 0.02 && Math.abs(num(u.bulletDamage, 0) - num(t.bulletDamage, 0)) < 1e-6 && Math.abs(num(u.length, 1) - num(t.length, 1)) < 1e-6)] as const).filter((p) => p[1]);
+  if (!pairs.length) return 'harder pellets';
+  const best = pairs.reduce((p, q) => (num(q[0].bulletDamage, 0) > num(p[0].bulletDamage, 0) + 1e-9 || (Math.abs(num(q[0].bulletDamage, 0) - num(p[0].bulletDamage, 0)) < 1e-9 && num(q[0].length, 1) < num(p[0].length, 1)) ? q : p));
+  for (const m of best as readonly PackPiece[]) {
+    const c = copyPiece(m, used), a = num(m.angle, 0), at = (back: number): [number, number] => [num(m.xOffset, 0) - back * Math.cos(a), num(m.yOffset, 0) - back * Math.sin(a)];
+    let back = 0.05;
+    while (back < 0.5 && d.turrets.some((t) => t.turretType === m.turretType && Math.abs(num(t.width, 0) - num(m.width, 0)) < 0.01 && Math.abs(num(t.length, 1) - num(m.length, 1)) < 0.01 && Math.hypot(num(t.xOffset, 0) - at(back)[0], num(t.yOffset, 0) - at(back)[1]) < 0.035)) back += 0.05;
+    [c.xOffset, c.yOffset] = at(back);
+    d.turrets.splice(d.turrets.indexOf(m), 0, c); ids.add(c.id);
+  }
+  return 'more pellets';
+}
+function shotStep(cur: PackData, I: Info[]): StrongerResult | null {
+  const P = new Set(pelletGuns(cur.turrets)), m = P.size ? I.find((n) => !n.auto && !n.plate && dummyGun(n.t) && [...P].every((u) => standsIn(u, n.t))) : undefined;
+  return m ? backStep(cur, I, { m, group: [m] }, N.longSmall, N.wideSmall, P) : null;
+}
+const MOUTH_STEP = { add: 0.1, long: 1.135, b: 1.4, d: -0.4 };
+function mouthStep(cur: PackData, main: Main): StrongerResult | null {
+  if (!main.group.every((n) => num(n.t.aspect, 1) > MOUTH && !n.t.aboveTankBody)) return null;
+  const bullets = visOf(main.m.t) === 'bullet', A = num(main.m.t.aspect, 1), W = num(main.m.t.width, 0), L = num(main.m.t.length, 1);
+  if (joinedOf(cur, main).length || restOf(cur, main, [], new Map()).length) return null;
+  const ka = grow(bullets ? (A + MOUTH_STEP.add) / A : 1.1, (k) => widR(W) * A * k, N.muzzleMax), kl = grow(bullets ? MOUTH_STEP.long : N.longSmall, (k) => Math.max(...main.group.map((n) => reachOf(n, L * k))), N.reachMax) || 1;
+  if (!(ka > 1)) return null;
+  const d = clone(cur), ids = new Set(main.group.map((n) => n.t.id)), g = d.turrets.filter((t) => ids.has(t.id)), g0 = cur.turrets.filter((t) => ids.has(t.id));
+  for (const t of g) { t.aspect = A * ka; t.length = L * kl; }
+  for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) { const after = muzzleGap(g[i], g[j]); if (after < 0 && after < muzzleGap(g0[i], g0[j]) - 1e-9) return null; }
+  if ('recorded' in d) d.recorded = null;
+  if (!roomOk(cur, { d, touched: ids, struct: ids, modelOf: new Map() }, 0, false) || picSame(cur, d)) return null;
+  return landTrait(cur, d, ids, bullets ? MOUTH_STEP : null) ? { data: d, what: 'broader mouth', count: null } : null;
+}
+function autoStep(cur: PackData, I: Info[]): StrongerResult | null {
+  const A = I.filter((n) => n.auto && !n.plate && !n.t.mountedTurretId && n.fire > 0 && !n.t.autoCircleHidden && !(SMALL_FIX.R1218 !== 0 && isProp(n.t)) && !(n.t.autoSubTurrets || []).some((u) => (u as PackPiece).healer));
+  if (!A.length) return null;
+  let best: Info[] = [], most = 0, least: StrongerResult | null = null;
+  for (const n of A) { const g = A.filter((k) => k.geo === n.geo && firesAlike(k.t, n.t)), f = g.reduce((s, k) => s + k.fire, 0); if (f > most) { most = f; best = g; } }
+  const ids = new Set(best.map((n) => n.t.id));
+  for (const k of [1.08, 1.12, 1.18, 1.25]) {
+    const d = clone(cur);
+    for (const t of d.turrets) if (ids.has(t.id)) t.autoCircleSize = num(t.autoCircleSize, 25) * k;
+    const P = d.turrets.filter((t) => t.turretType === 'auto' && !t.autoCircleHidden && !t.mountedTurretId);
+    if (P.some((p, i) => P.some((q, j) => j > i && (ids.has(p.id) || ids.has(q.id)) && Math.hypot(num(p.xOffset, 0) - num(q.xOffset, 0), num(p.yOffset, 0) - num(q.yOffset, 0)) < N.ringBase * Math.max(baseR(num(p.autoCircleSize, 25)), baseR(num(q.autoCircleSize, 25)))))) break;
+    if ('recorded' in d) d.recorded = null;
+    if (!roomOk(cur, { d, touched: ids, struct: ids, modelOf: new Map() }, 0, false)) break;
+    if (picSame(cur, d)) continue;
+    const near = picSame(cur, d, undefined, undefined, EYE), r: StrongerResult | null = landTrait(cur, d, ids, null) ? { data: d, what: 'bigger turrets', count: null } : null;
+    if (!r || !near) return r ?? least;
+    least = r;
+  }
+  if (least) return least;
+  for (const k of [1.12, 1.18, 1.25, 1.33]) {
+    const d = clone(cur);
+    for (const t of d.turrets) if (ids.has(t.id)) for (const u of (t.autoSubTurrets || []) as PackPiece[]) {
+      if (u.turretType === 'auto') return null;
+      const w = widR(num(u.width, 0)) * Math.max(1, num(u.aspect, 1)), a = num(u.angle, 0), along = num(u.xOffset, 0) * Math.cos(a) + num(u.yOffset, 0) * Math.sin(a);
+      const l = Math.max(1, mapVal(lenR(num(u.length, 1)) * k, 0.02, 21, 1, 100)); u.xOffset = num(u.xOffset, 0) * k; u.yOffset = num(u.yOffset, 0) * k; u.length = l; u.width = num(u.width, 0) * Math.min(k, Math.max(1, AUTO_WIDE / w));
+      if (along * k + lenR(l) > AUTO_LONG) return least;
+    }
+    if ('recorded' in d) d.recorded = null;
+    if (picSame(cur, d)) continue;
+    const near = picSame(cur, d, undefined, undefined, EYE), r: StrongerResult | null = landTrait(cur, d, ids, null) ? { data: d, what: 'bigger guns on the turrets', count: null } : null;
+    if (!r || !near) return r ?? least;
+    least = r;
+  }
+  return least;
+}
+const AUTO_WIDE = 1.9, AUTO_LONG = 4.2;
+function goesLong(first: PackData | null, line: PackData | null): boolean { return !!first && (strongerStepOf(first, line, 0, first, line, null, false)?.what ?? '').startsWith('longer'); }
+const oneLine = (p: PackPiece, q: PackPiece, tol = 0.02): boolean => { const a = num(p.angle, 0); return Math.cos(a - num(q.angle, 0)) > 0.9995 && Math.abs(-(num(q.xOffset, 0) - num(p.xOffset, 0)) * Math.sin(a) + (num(q.yOffset, 0) - num(p.yOffset, 0)) * Math.cos(a)) <= tol; };
+function offLine(cur: PackData, d: PackData): boolean {
+  const now = new Map(d.turrets.map((t) => [t.id, t])), L = cur.turrets.filter((t) => t.turretType !== 'auto' && !t.mountedTurretId && num(t.width, 0) > 0);
+  return L.some((p, i) => L.some((q, j) => { if (j <= i || !oneLine(p, q)) return false; const a = now.get(p.id), b = now.get(q.id); return !!a && !!b && !oneLine(a, b, 0.05); }));
+}
+const SEEN_CELL = 0.05, SEEN_KEEP = 0.8, SEEN_LEAST = 0.4, SEEN_FROM = 0.05, ASIDE_STEP = 0.02, ASIDE_MOST = 0.4;
+interface Bar { t: PackPiece; x: number; y: number; ux: number; uy: number; len: number; h: number; asp: number; at: number; }
+function barsOf(d: PackData): Bar[] {
+  const out: Bar[] = [];
+  d.turrets.forEach((t, i) => {
+    if (t.turretType === 'auto' || t.mountedTurretId || !(num(t.width, 0) > 0)) return;
+    const a = num(t.angle, 0);
+    out.push({ t, x: num(t.xOffset, 0), y: num(t.yOffset, 0), ux: Math.cos(a), uy: Math.sin(a), len: lenR(num(t.length, 1)), h: widR(num(t.width, 0)) / 2, asp: num(t.aspect, 1), at: num(t.renderLayer, 0) * 1000 + i });
+  });
+  return out;
+}
+function barHolds(q: Bar, x: number, y: number): boolean {
+  const dx = x - q.x, dy = y - q.y, u = dx * q.ux + dy * q.uy;
+  return u >= 0 && u <= q.len && Math.abs(-dx * q.uy + dy * q.ux) <= q.h * (1 + ((q.asp - 1) * u) / q.len);
+}
+function barSeen(L: readonly Bar[], q: Bar, sides: number): number {
+  const over = L.filter((o) => o.at > q.at && !oneLine(o.t, q.t, 0.05)), w = q.h * Math.max(1, q.asp);
+  let n = 0;
+  for (let u = SEEN_CELL / 2; u < q.len; u += SEEN_CELL) for (let v = SEEN_CELL / 2 - w; v < w; v += SEEN_CELL) {
+    const x = q.x + u * q.ux - v * q.uy, y = q.y + u * q.uy + v * q.ux;
+    if (barHolds(q, x, y) && !inDrawnBody(x, y, sides, 1) && !over.some((o) => barHolds(o, x, y))) n++;
+  }
+  return n * SEEN_CELL * SEEN_CELL;
+}
+function stepAside(cur: PackData, d: PackData): boolean {
+  const sides = num(cur.tankSides, 0), A = barsOf(cur), B = barsOf(d), was = new Map(A.map((b) => [b.t.id, b])), mouth = (b: Bar): number => b.h * Math.max(1, b.asp);
+  const grew = B.filter((b) => { const a = was.get(b.t.id); return !!a && mouth(b) > mouth(a) * 1.005; });
+  if (!grew.length) return true;
+  for (const b of B) {
+    const a = was.get(b.t.id);
+    if (!a || !shoots(b.t) || grew.includes(b)) continue;
+    const s0 = barSeen(A, a, sides);
+    if (s0 < SEEN_FROM) continue;
+    let s = barSeen(B, b, sides);
+    if (s >= SEEN_KEEP * s0) continue;
+    const g = grew.reduce((p, q) => (q.ux * b.ux + q.uy * b.uy > p.ux * b.ux + p.uy * b.uy + 1e-6 ? q : p)), side = -(b.x + b.ux * b.len - g.x) * g.uy + (b.y + b.uy * b.len - g.y) * g.ux;
+    const line = B.filter((o) => oneLine(o.t, b.t, 0.05) && !grew.includes(o)), at0 = line.map((o) => ({ x: o.x, y: o.y, side: Math.max(SIDE_TOL, sideOut(o.t, sides)), root: Math.max(ROOT_TOL, rootOutOf(o.t, sides)) }));
+    const put = (z: number): boolean => {
+      let ok = true;
+      line.forEach((o, i) => { o.x = at0[i].x - z * g.uy * Math.sign(side); o.y = at0[i].y + z * g.ux * Math.sign(side); o.t.xOffset = o.x; o.t.yOffset = o.y; if (sideOut(o.t, sides) > at0[i].side + 1e-9 || rootOutOf(o.t, sides) > at0[i].root + 1e-9) ok = false; });
+      return ok;
+    };
+    let best = 0;
+    if (Math.abs(side) > 0.02) for (let z = ASIDE_STEP; z <= ASIDE_MOST + 1e-9; z += ASIDE_STEP) { if (!put(z)) break; const v = barSeen(B, b, sides); if (v > s + 1e-9) { s = v; best = z; } if (s >= SEEN_KEEP * s0) break; }
+    put(best);
+    if (s < SEEN_LEAST * s0) return false;
+  }
+  return true;
+}
+function traitTries(cur: PackData, I: Info[], main: Main | null): (() => StrongerResult | null)[] {
+  const out: (() => StrongerResult | null)[] = [], own = I.find((n) => n.t.id === cur.primaryTurretId), L = leadsOf(I, main), autos = (): StrongerResult | null => autoStep(cur, I);
+  if (own?.auto || !L.length) out.push(autos);
+  const launch = launcherOf(I, main);
+  if (launch) L.unshift(launch);
+  const inRow = new Set(rowsOf(I, ringsOf(I, cur.primaryTurretId)).filter((r) => r.m.length > 2).flatMap((r) => r.twin ? r.m.concat(r.twin) : r.m));
+  for (const g of L) {
+    if (g !== L[0] && g.group.some((n) => inRow.has(n))) continue;
+    const broad = g.group.every((n) => num(n.t.aspect, 1) > MOUTH), wide = (): StrongerResult | null => mainStep(cur, g, N.longSmall, N.wideSmall, null, { mouth: true });
+    if (broad && visOf(g.m.t) === 'bullet') out.push(() => mouthStep(cur, g), wide); else out.push(wide, () => mouthStep(cur, g));
+    out.push(() => backStep(cur, I, g, N.longSmall, N.wideSmall), () => mainStep(cur, g, N.longSmall, 1, null, { long: true }), () => mainStep(cur, g, N.longSmall, 1, null, { long: true, whole: true }));
+  }
+  if (!own?.auto && L.length) out.push(autos);
+  return out;
 }
 
 function ringStep(cur: PackData, r: Ring, sides: number): StrongerResult | null {
@@ -907,12 +1378,12 @@ function ringStep(cur: PackData, r: Ring, sides: number): StrongerResult | null 
   return ringRoomOk(r, sides, true) ? countStep(cur, ringPlan(r, sides, true)) : null;
 }
 
-export function strongerStep(cur: PackData, prev: PackData | null, step: number, first: PackData | null = null): StrongerResult | null {
-  if (SMALL_FIX.G1537 === 0 || !cur || !Array.isArray(cur.turrets)) return strongerStepOf(cur, prev, step, first);
+export function strongerStep(cur: PackData, prev: PackData | null, step: number, first: PackData | null = null, line: PackData | null = null, no: ((d: PackData) => boolean) | null = null): StrongerResult | null {
+  if (SMALL_FIX.G1537 === 0 || !cur || !Array.isArray(cur.turrets)) return strongerStepOf(cur, prev, step, first, line, no);
   _infoD = null; _infoI = null;
-  try { const I = infosOf(cur); _infoD = cur; _infoI = I; return strongerStepOf(cur, prev, step, first); } finally { _infoD = null; _infoI = null; }
+  try { const I = infosOf(cur); _infoD = cur; _infoI = I; return strongerStepOf(cur, prev, step, first, line, no); } finally { _infoD = null; _infoI = null; }
 }
-function strongerStepOf(cur: PackData, prev: PackData | null, step: number, first: PackData | null): StrongerResult | null {
+function strongerStepOf(cur: PackData, prev: PackData | null, step: number, first: PackData | null, line: PackData | null, no: ((d: PackData) => boolean) | null, trait = SMALL_FIX.R1384D !== 0): StrongerResult | null {
   if (!cur || !Array.isArray(cur.turrets)) return null;
   const I = infosOf(cur);
   const rings = ringsOf(I, cur.primaryTurretId), rows = rowsOf(I, rings), main = mainOf(I, cur);
@@ -923,12 +1394,14 @@ function strongerStepOf(cur: PackData, prev: PackData | null, step: number, firs
   const rowTry = (r: Row) => {
     if (tried.has(r)) return;
     tried.add(r);
+    for (const p of togetherPlans(r, besideOf(r, rows))) tries.push(() => countStep(cur, p));
     for (const p of extendPlans(r)) tries.push(() => countStep(cur, p));
     if (r.shape === 'row') {
       tries.push(() => countStep(cur, insertPlan(r)));
       for (const k of NARROW) tries.push(() => { const p = insertPlan(r); return p && narrowSoFar(p.struct, first) * k >= NARROW_FLOOR - 1e-9 ? countStep(cur, { ...p, narrow: k }) : null; });
     }
   };
+  const lead = launcherOf(I, main), leadTry = (): void => { if (lead) tries.push(() => mainStep(cur, lead, N.longSmall, N.wideSmall, null)); };
   if (prev && Array.isArray(prev.turrets)) {
     const P = infosOf(prev);
     const tally = (L: Info[]): Map<string, number> => { const m = new Map<string, number>(); for (const n of L) if (!n.plate) m.set(n.key, (m.get(n.key) ?? 0) + 1); return m; };
@@ -940,11 +1413,17 @@ function strongerStepOf(cur: PackData, prev: PackData | null, step: number, firs
     if (main && was) {
       const rl = num(main.m.t.length, 1) / num(was.t.length, 1), rw = num(main.m.t.width, 0) / Math.max(1e-9, num(was.t.width, 0));
       const lg = (x: number) => (x > 1.01 ? Math.log(x) : 0);
-      if (rw > 1.01) {
+      if (lead && step > 0) {
+        const lw = launcherOf(P, mainOf(P, prev));
+        if (lw && (num(lead.m.t.width, 0) > 1.01 * num(lw.m.t.width, 0) || num(lead.m.t.length, 1) > 1.01 * num(lw.m.t.length, 1)) && longLine(first, line)) { leadTry(); tries.push(() => mainStep(cur, main, N.longSmall, 1, { b: 1, p: 1 })); }
+      } else if (rw > 1.01) {
+        if (step === 0) leadTry();
         if (step === 0) tries.push(() => mainStep(cur, main, rl > 1.01 ? Math.min(Math.max(rl, N.longSmall), N.longMax) : N.longSmall, Math.min(Math.max(rw, N.wideSmall), N.wideMax), null));
-      } else if (rl > 1.01) {
+        if (step === 0 && closePair(main)) tries.push(() => mainStep(cur, main, Math.min(Math.max(rl, N.longSmall), N.longMax), 1, { b: 1, p: 1 }));
+      } else if (rl > 1.01 && (!trait || step < TRAIT_STEPS || longLine(first, line) || goesLong(first, line))) {
         const sb = lg(num(main.m.t.bps, 0) / Math.max(1e-9, num(was.t.bps, 0)));
         const sp = lg(num(main.m.t.bulletPenetration, 0) / Math.max(1e-9, num(was.t.bulletPenetration, 0)));
+        leadTry();
         tries.push(() => mainStep(cur, main, Math.min(Math.max(rl, N.longSmall), N.longMax), 1, sb + sp > 0 ? { b: sb, p: sp } : { b: 1, p: 1 }));
       }
     }
@@ -953,15 +1432,19 @@ function strongerStepOf(cur: PackData, prev: PackData | null, step: number, firs
     for (const r of rings) ringTry(r);
     for (const r of rows) rowTry(r);
     if (step === 0 && main && main.group.length === 1 && main.m.fire >= 0.5 * strongerFire(cur)) {
+      leadTry();
       tries.push(() => mainStep(cur, main, N.longSmall, N.wideSmall, null));
     }
   }
+  if (trait && step < TRAIT_STEPS) { tries.push(...traitTries(cur, I, main)); if (SMALL_FIX.R1384S !== 0) tries.unshift(() => shotStep(cur, I)); }
   for (const f of tries) {
     const r = f();
     if (!r) continue;
     if (SMALL_FIX.R1313F !== 0) { const n = realmUnevenRound(r.data); if (n !== 0 && n !== realmUnevenRound(cur)) continue; }
     const view = viewOfLonger(cur, r.data);
     if (view !== null) r.data.fovMultiplier = view;
+    if (trait && (offLine(cur, r.data) || (r.count === null && !stepAside(cur, r.data)))) continue;
+    if (no !== null && no(r.data)) continue;
     return r;
   }
   return null;

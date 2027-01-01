@@ -1332,12 +1332,17 @@ export class WebGLBulletRenderer {
         if (!gl) return false;
         this.gl = gl;
 
-        this.canvas.addEventListener('webglcontextlost', (e) => {
+        const cv = this.canvas;
+        cv.addEventListener('webglcontextlost', (e) => {
+            if (this.canvas !== cv) return;
             e.preventDefault();
             this.enabled = false;
             if (SMALL_FIX.R1049 !== 0) { this.contextLost = true; if (this.onLost) this.onLost(); }
         });
-        this.canvas.addEventListener('webglcontextrestored', () => {
+        cv.addEventListener('webglcontextrestored', () => {
+            if (this.canvas !== cv) return;
+            const old = this.gl;
+            if (SMALL_FIX.R1387 !== 0 && this.renew()) { this.enabled = true; try { old?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { } return; }
             if (SMALL_FIX.R1049 !== 0) this.contextLost = false;
             if (!this._rebuildGpuResources()) {
                 console.error('[WebGL] Context restored but resource rebuild failed');
@@ -1347,6 +1352,15 @@ export class WebGLBulletRenderer {
 
         if (!this._rebuildGpuResources()) return false;
         this.enabled = true;
+        return true;
+    }
+
+    renew(): boolean {
+        const was = this.canvas, gl = this.gl;
+        this.canvas = document.createElement('canvas');
+        if (!this.init()) { this.canvas = was; this.gl = gl; return false; }
+        this.contextLost = false;
+        this.initGeomProgram();
         return true;
     }
 
@@ -1522,6 +1536,11 @@ export class WebGLBulletRenderer {
     }
 
     isEnabled(): boolean { return this.enabled; }
+
+    lend(): WebGL2RenderingContext | null { return this.enabled && !this.contextLost ? this.gl : null; }
+    lendGen(): number { return this._gpuGen; }
+    draws(): boolean { return this.enabled && !this.contextLost && !this.gl!.isContextLost(); }
+    lendDone(): void { this._r1048Forget(); }
 
     getCanvas(): HTMLCanvasElement { return this.canvas; }
 

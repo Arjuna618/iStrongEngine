@@ -279,7 +279,7 @@ export class MapEventsVM implements NumCtx {
 
   private blankReq(): SpawnReq {
     return { typeIdx: -1, formIdx: 0, tank: '', x: 0, y: 0, angle: 0, team: '', camp: 'none', bossTier: false, colourUse: 'file', colourSlot: 0, size: 0, sizeFactor: 1, name: '', showName: null,
-      stands: false, canDie: true, seenByBots: true, onLeaderboard: true, onMinimap: true, minimapAll: false, countsAsKill: true, inWalls: false, neverFlees: false, presses: false, score: 0, worthNothing: false, killLine: '', brain: 'full', orderIdx: -1, sight: 0,
+      stands: false, canDie: true, seenByBots: true, onLeaderboard: true, onMinimap: true, minimapAll: false, countsAsKill: true, inWalls: false, walled: false, neverFlees: false, presses: false, score: 0, worthNothing: false, killLine: '', brain: 'full', orderIdx: -1, sight: 0,
       birthLook: 'none', crashersIgnore: false, aiOff: false, canBeHealed: true, contact: 'tank', pushable: null, solid: null, health: 0, level: 0, skills: null, statK: null, classWord: '', graceMs: 0, refill: 'none', placed: false, home: -1, areaIdx: -1, shape: null, touch: null, fromWave: false, noGrowth: false, extraTags: null };
   }
 
@@ -586,6 +586,7 @@ export class MapEventsVM implements NumCtx {
     return this.testBody(test, this.sigSubject[s], this.sigRow[s]);
   }
   testBody(test: number, b: MevBody | null, row: number): boolean {
+    if (test < 0 && SMALL_FIX.C171 !== 0) return true;
     const c = this.p.tests[test];
     if (c.types.length > 0 && (row < 0 || !c.types.includes(this.bType[row]))) return false;
     if (c.forms.length > 0 && (row < 0 || !c.forms.includes(this.bForm[row]))) return false;
@@ -1133,6 +1134,7 @@ export class MapEventsVM implements NumCtx {
     return this.testBody(this.code[ip + 1], live, this.killerRowOf(f));
   }
   private testGoneBody(test: number, side: string, row: number): boolean {
+    if (test < 0 && SMALL_FIX.C171 !== 0) return true;
     const c = this.p.tests[test];
     if (c.types.length > 0 && (row < 0 || !c.types.includes(this.bType[row]))) return false;
     if (c.forms.length > 0 && (row < 0 || !c.forms.includes(this.bForm[row]))) return false;
@@ -1620,6 +1622,7 @@ export class MapEventsVM implements NumCtx {
     r.onLeaderboard = def.onLeaderboard !== undefined ? def.onLeaderboard : spawned;
     r.onMinimap = def.onMinimap !== false;
     r.minimapAll = def.minimapAll === true; r.countsAsKill = def.countsAsKill !== false; r.inWalls = def.inWalls === true;
+    r.walled = def.seenThroughWalls === false;
     r.neverFlees = def.neverFlees === true;
     r.presses = def.presses === true;
     r.score = typeof form.def.score === 'number' ? form.def.score : typeof def.score === 'number' ? def.score : 0; r.worthNothing = def.worth === 'none';
@@ -1800,6 +1803,9 @@ export class MapEventsVM implements NumCtx {
     if (this.freeTags.has(id)) return true;
     for (let i = 0; i < this.statuses.length; i++) if (this.statuses[i].id === id) return true;
     return false;
+  }
+  noteBodyLeft(b: MevBody): void {
+    if (!this.closing && (b._mev ?? -1) < 0 && !this.host.isPlayer(b) && this.freeOwns(b.id)) this.freeDeath(b, b.id, false);
   }
   private freeDeath(b: MevBody, id: string, isPlayer: boolean): void {
     const list = this.statuses;
@@ -2260,6 +2266,10 @@ export class MapEventsVM implements NumCtx {
     const ar = SMALL_FIX.G1014 !== 0 && f >= 0 && this.p.rules[this.fRule[f]].areaSt === 1;
     for (const rowS of this.statuses) {
       if (rowS.status === si && rowS.id === id) {
+        if (SMALL_FIX.R1394 !== 0 && st.stack !== 2) {
+          const w = this.effectWords(si, f);
+          if (w !== null) { rowS.w = w; this.relayKinds(si, b, id); }
+        }
         if (SMALL_FIX.G1014 !== 0) {
           const cur = ar ? rowS.aUntil : rowS.oUntil;
           const nu = cur < 0 || st.stack === 0 ? until : st.stack === 1 ? (cur === Infinity || until === Infinity ? Infinity : cur + secs * 1000) : cur;

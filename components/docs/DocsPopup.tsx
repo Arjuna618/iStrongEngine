@@ -503,7 +503,7 @@ export const DocsPopup: React.FC<Props> = ({ onClose: onCloseNow }) => {
             </nav>
 
             {selected && (
-              <div key={selected.guide.id} ref={pageRef} className={`flex-1 min-w-0 overflow-y-auto custom-scrollbar ${page.swapClass}`}>
+              <div key={selected.guide.id} ref={pageRef} className={`k-long flex-1 min-w-0 overflow-y-auto custom-scrollbar ${page.swapClass}`}>
                 <GuidePage entry={selected} onNavigate={selectGuide} paneRef={pageRef} />
               </div>
             )}

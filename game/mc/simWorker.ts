@@ -106,6 +106,9 @@ function run(): void {
   }
   const t2 = pageNow();
   const msg = enc.encode();
+  const tk = (g as any)._fsInterp.took as any[];
+  let tp: number[] | null = null;
+  if (tk.length > 0) { tp = tk.map(o => enc!.idOf(o)); tk.length = 0; }
   if (++encodes % 120 === 0) enc.sweep();
   const t3 = pageNow();
   T.calls = ema(T.calls, t1 - t0); T.frame = ema(T.frame, t2 - t1); T.enc = ema(T.enc, t3 - t2); T.runs++;
@@ -115,7 +118,7 @@ function run(): void {
   const ip = (g as any)._fsInterp;
   const im: unknown[] = []; for (let i = 0; i < INTERP_MARKS.length; i++) im.push(ip ? ip[INTERP_MARKS[i]] : null);
   const t4 = pageNow();
-  post({ t: 'delta', msg, stepped: acc.steps !== steps0, fsOn, acc: [acc.acc, acc.lastDt, acc.steps], at: t4, pt, ev: outbox.splice(0, outbox.length), info, im }, [msg.ch.buffer, msg.num.buffer]);
+  post({ t: 'delta', msg, stepped: acc.steps !== steps0, fsOn, acc: [acc.acc, acc.lastDt, acc.steps], at: t4, pt, ev: outbox.splice(0, outbox.length), info, im, tp }, [msg.ch.buffer, msg.num.buffer]);
   T.post = ema(T.post, pageNow() - t4);
 }
 
@@ -154,6 +157,7 @@ self.onmessage = (ev: MessageEvent): void => {
       const tu = pageNow();
       h.mcAdopt();
       (h as any)._mcHoldTrip = true;
+      (h as any)._fsInterp.took = [];
       for (const name of CALLBACKS) {
         (h as any)[name] = (...a: unknown[]): void => {
           outbox.push(name, a.length);

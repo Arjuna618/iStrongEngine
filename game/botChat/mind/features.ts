@@ -47,6 +47,7 @@ export function wordsOf(text: string): string[] {
 }
 
 const CLASSED = new Set(['country', 'place', 'food', 'sweet', 'fruit', 'drink', 'animal', 'sport', 'color', 'tank', 'mode']);
+for (const T of [SAME, LONGER]) Object.setPrototypeOf(T, null);
 const AS: Record<string, string> = { sweet: 'food', fruit: 'food', place: 'country' };
 
 export const BUCKETS = 1 << 18;

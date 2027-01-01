@@ -1,6 +1,7 @@
 import type { PackData, PackPiece } from './packBuild';
 import { realmBite, weaken } from './realmPower';
 import { roundsASecond, SPRAY_MOST } from './realmSpray';
+import { SMALL_FIX } from '../smallFixSwitch';
 import { gunsAllNew } from './realmTurretGun';
 import { WORTH_AIM, WORTH_LIST, WORTH_PAGES, WORTH_RULER, WORTH_TOPS } from './realmWorth.generated';
 
@@ -110,6 +111,7 @@ function readGun(gs: readonly Gun[], i: number): Three {
   }
   return [one, all, far];
 }
+export function worthRead(d: PackData): Three { return sumOf(classesOf(gunsOf(d.turrets, 0, false, -1, 0, 0, 0, []))); }
 const plus = (a: Three, b: Three): Three => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const by3 = (a: Three, f: readonly number[]): Three => [a[0] * f[0], a[1] * f[1], a[2] * f[2]];
 function classesOf(gs: readonly Gun[]): Class[] {
@@ -256,7 +258,7 @@ export function realmWorth(key: string, d: PackData, base: PackData | null, goal
   if (!cs.length) return null;
   const was = sumOf(cs);
   if (!(Math.max(...was) > 1)) return { was, now: was, changed: false };
-  const last = steps[steps.length - 1], greater = steps.length > 1 && last[0] === 'S' ? +last.slice(1) || 1 : 0, f = factorsOf(cs, p, p.tier + Math.max(rows, partsOf(steps.slice(1))) - (steps.some((s) => s[0] === 'X') ? 1 : 0), goal, greater, steps.length === 2, even), mine = new Set<PackPiece>(d.turrets || []);
+  const last = SMALL_FIX.G1575 !== 0 ? steps.find((s, i) => i > 0 && s[0] === 'S') ?? '' : steps[steps.length - 1], greater = steps.length > 1 && last[0] === 'S' ? +last.slice(1) || 1 : 0, f = factorsOf(cs, p, p.tier + Math.max(rows, partsOf(steps.slice(1))) - (steps.some((s) => s[0] === 'X') ? 1 : 0), goal, greater, steps.length === 2, even), mine = new Set<PackPiece>(d.turrets || []);
   const dies = (g: Gun): boolean => !hunts(g) && mine.has(g.t) && g.t.turretType === 'regular' && g.t.healer !== true && !(g.most > 0);
   const swings = trade && yard !== null && greater === 0 && f.some((k) => k > 1.02), faster = (g: Gun): boolean => yard !== null && g.bps / yard.bps >= Math.abs(g.dmg) / yard.dmg;
   let spray = swings ? roundsASecond(d) : 0;

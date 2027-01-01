@@ -256,7 +256,7 @@
         "angle": 0,
         "bps": 0.959453,
         "speed": 4.716774,
-        "delay": 0,
+        "delay": 0.64,
         "knockback": 12.142857,
         "spread": 15,
         "shudder": 0.089,

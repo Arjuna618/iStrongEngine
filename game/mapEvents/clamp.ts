@@ -49,7 +49,106 @@ function cleanNum(v: unknown, fd?: { min?: number; max?: number }): unknown {
   return undefined;
 }
 
+type Hold = (v: unknown, depth: number) => unknown;
+type Shape = Readonly<Record<string, Hold>>;
+function held(v: Record<string, unknown>, shape: Shape, depth: number): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...v };
+  for (const k of Object.keys(shape)) {
+    if (out[k] === undefined) continue;
+    const c = shape[k](out[k], depth);
+    if (c === undefined) delete out[k]; else out[k] = c;
+  }
+  return out;
+}
+const hText: Hold = v => (typeof v === 'string' ? cutName(v, TEXT_MAX) : undefined);
+const hBool: Hold = v => (typeof v === 'boolean' ? v : undefined);
+const hPlain: Hold = v => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const hNum: Hold = v => cleanNum(v);
+const listOf = (each: Hold, max = LIST_MAX): Hold => (v, depth) => (Array.isArray(v) ? v.slice(0, max).map(x => each(x, depth)).filter(x => x !== undefined) : undefined);
+const thing = (shape: Shape): Hold => (v, depth) => (isObj(v) ? held(v, shape, depth) : undefined);
+const hWords = listOf(v => (typeof v === 'string' && v.length < 200 ? v : undefined));
+const REF: Shape = { n: hText, a: hText };
+const hRef: Hold = (v, depth) => { if (!isObj(v)) return undefined; const id = finiteInt(v.id); return id === null || id < -1 || id > ID_MAX ? undefined : held(v, REF, depth); };
+const hRefs = listOf(hRef);
+const hRow = (family: Family): Hold => (v, depth) => { const r = cleanRow(v, family, depth + 1) as unknown as Record<string, unknown> | null; if (r !== null && isObj(v) && v.id === undefined) delete r.id; return r ?? undefined; };
+const hTarget: Hold = (v, depth) => {
+  if (!isObj(v) || typeof v.w !== 'string' || depth > DEPTH_MAX) return undefined;
+  const out = held(v, TARGET, depth);
+  return v.w === 'pick' && out.of === undefined ? undefined : out;
+};
+const hColours = listOf(v => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? v : undefined));
+const TARGET: Shape = { ref: hRef, word: hText, team: hText, colour: v => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? v : undefined), of: (v, depth) => hTarget(v, depth + 1), n: hNum, how: hText };
+const hBodyTest = thing({ types: hRefs, tags: hRefs, groups: hRefs, forms: hRefs, tanks: hWords, teams: hWords, colours: hColours, boss: hBool, player: hBool });
+const hWaveTest = thing({ from: hPlain, to: hPlain, every: hPlain, list: listOf(hPlain) });
+const hRule = thing({
+  how: hText, gap: hPlain, avoid: hRefs, keepFromDamaging: hPlain, onFull: hText,
+  awayFromPlayers: v => (isObj(v) && Number.isFinite(v.base) && Number.isFinite(v.perSize) ? v : undefined),
+});
+const PLACE: Shape = { areas: (v, depth) => (v === 'plan' ? v : hRefs(v, depth) ?? []), rule: hRule, cx: hPlain, cy: hPlain, of: hTarget };
+const hPlace: Hold = (v, depth) => {
+  if (!isObj(v) || typeof v.w !== 'string') return undefined;
+  const out = held(v, PLACE, depth);
+  return v.w === 'point' && (out.cx === undefined || out.cy === undefined) ? undefined : out;
+};
+const CARD: Shape = {
+  type: hRef, tank: hText, shape: hText, weight: hPlain, uniqueAlive: hBool, fromWave: hPlain, toWave: hPlain, cost: hPlain,
+  size: v => (Array.isArray(v) && v.length === 2 && v.every(x => typeof x === 'number' && Number.isFinite(x)) ? v : undefined),
+};
+const hCards = listOf((v, depth) => (isObj(v) ? cleanCard(held(v, CARD, depth)) : undefined));
+const hSide = thing({ team: hText, camp: hText });
+const hBody = thing({ order: hRow('order'), brain: hText, killLine: hText, score: hPlain, sight: hPlain, stats: v => (isObj(v) ? v : undefined) });
+const SPAWN: Shape = {
+  mode: hText, cards: hCards, every: hNum, perSpawn: hNum, delay: hNum, maxAlive: hNum, refillEvery: hNum, total: hNum, startAfter: hNum,
+  plan: hRef, signal: hRef, tags: hRefs, place: hRule, side: hSide, body: hBody, enabledAtStart: hBool, showName: hBool,
+};
+const hTankPick: Hold = (v, depth) => {
+  if (typeof v === 'string') return cutName(v, 200);
+  if (!isObj(v) || !Array.isArray(v.list)) return undefined;
+  return { ...v, list: listOf(e => (isObj(e) && typeof e.word === 'string' ? held(e, { weight: hPlain }, 0) : undefined))(v.list, depth) };
+};
+const FORM: Shape = {
+  side: hSide, tags: hRefs, order: hRow('order'), size: hPlain, score: hPlain, shownName: hText, killLine: hText,
+  colour: v => (isObj(v) ? v : undefined),
+  onDeath: thing({ team: hText, fallbackTeam: hText, delay: hNum, grace: hNum, refill: hText, place: (v, depth) => (v === 'same' ? v : isObj(v) ? { ...v, among: hRefs(v.among, depth) ?? [] } : undefined) }),
+  after: thing({ seconds: hNum, how: hText, refill: hText }),
+};
+const GROUP: Shape = {
+  cards: hCards, spread: hPlain, round: hText, test: hWaveTest, chance: hNum, at: (v, depth) => (v === 'plan' ? v : hRefs(v, depth)), split: hText,
+  weights: listOf(v => (isObj(v) && Number.isFinite(v.id) && Number.isFinite(v.w) ? v : undefined)), place: hRule, pace: thing({ how: hText, seconds: hNum, startAt: hNum }),
+  blocks: hBool, shapesHold: hBool, side: hSide, showName: hBool, tags: hRefs, body: hBody,
+};
+const PLAN: Shape = {
+  start: thing({ on: hText, delay: hNum, signal: hRef }), first: hPlain, last: v => (v === null ? v : hPlain(v, 0)), stream: hNum, compose: thing({ mode: hText, budget: hNum }), specialChance: hNum,
+  advance: thing({ on: hText, seconds: hNum, aliveBelow: hNum, break: hNum, emptyBreakMult: hPlain }), place: hRule, side: hSide, canGrow: hBool,
+};
+function holdIn(o: Record<string, unknown>, shape: Shape): void {
+  const out = held(o, shape, 1);
+  for (const k of Object.keys(o)) if (!(k in out)) delete o[k];
+  Object.assign(o, out);
+}
+function cleanForm(f: Record<string, unknown>): void {
+  const tank = hTankPick(f.tank, 1);
+  holdIn(f, FORM);
+  if (tank !== undefined) f.tank = tank; else if (f.tank !== undefined) f.tank = '';
+}
+function cleanInner(fd: Field, v: unknown, depth: number): { v: unknown } | null {
+  switch (fd.t) {
+    case 'ref': return { v: hRef(v, depth) };
+    case 'refs': return { v: hRefs(v, depth) };
+    case 'target': return { v: hTarget(v, depth) };
+    case 'bodytest': return { v: hBodyTest(v, depth) };
+    case 'wavetest': return { v: hWaveTest(v, depth) };
+    case 'place': return { v: hPlace(v, depth) };
+    case 'cards': return { v: hCards(v, depth) };
+    case 'nums': return { v: Array.isArray(v) ? v.slice(0, LIST_MAX).map(n => cleanNum(n) ?? 0) : undefined };
+    case 'ints': return { v: listOf(hPlain)(v, depth) };
+    case 'rows': return { v: Array.isArray(v) ? cleanRows(v, fd.family as Family, depth + 1) : hRow(fd.family as Family)(v, depth) };
+    default: return null;
+  }
+}
+
 function cleanField(fd: Field, v: unknown, depth: number, walkRows: (rows: unknown, family: Family, depth: number) => Row[]): unknown {
+  if (SMALL_FIX.C173 !== 0) { const c = cleanInner(fd, v, depth); if (c !== null) return c.v; }
   switch (fd.t) {
     case 'num': return cleanNum(v, fd);
     case 'cards': return Array.isArray(v) && v.some(c => isObj(c) && c.boss !== undefined) ? v.map(c => (isObj(c) ? cleanCard(c) : c)) : v;
@@ -82,6 +181,13 @@ function cleanRow(r: unknown, family: Family, depth: number): Row | null {
   }
   if (r.k === 'all' || r.k === 'any' || r.k === 'not') a.list = cleanRows(a.list, 'cond', depth + 1);
   if (r.k === 'pick' && Array.isArray(a.options)) a.options = (a.options as unknown[]).filter(isObj).slice(0, 256).map(o => ({ ...o, do: cleanRows(o.do, 'step', depth + 1) }));
+  if (SMALL_FIX.C173 !== 0 && family === 'behavior') {
+    if (r.k === 'spawn') { if (a.settings !== undefined) { if (isObj(a.settings)) a.settings = held(a.settings, SPAWN, depth); else delete a.settings; } else holdIn(a, SPAWN); }
+    if (r.k === 'stay') {
+      if (a.stages !== undefined) { if (Array.isArray(a.stages)) a.stages = (a.stages as unknown[]).filter(isObj).slice(0, 256).map(s => ({ ...s, steps: cleanRows(s.steps, 'step', depth + 1) })); else delete a.stages; }
+      if (a.lines !== undefined) { const l = listOf(hText)(a.lines, depth); if (l === undefined) delete a.lines; else a.lines = l; }
+    }
+  }
   if (typeof r.off !== 'boolean') delete (out as unknown as Record<string, unknown>).off;
   out.a = a;
   return out;
@@ -140,12 +246,15 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
   set('tankGroups', namedList(raw.tankGroups, cleanTankGroup));
   set('types', namedList(raw.types, t => { t.forms = namedList(t.forms) ?? [];
     if (SMALL_FIX.R1105 !== 0) for (const f of t.forms as Record<string, unknown>[]) if (f.evolve !== undefined) { if (Array.isArray(f.evolve)) f.evolve = (f.evolve as unknown[]).filter(isObj); else delete f.evolve; }
- if (t.order !== undefined && !cleanRow(t.order, 'order', 1)) delete t.order; if (!isObj(t.side)) t.side = { team: 'againstPlayer' };
+ if (t.order !== undefined && !cleanRow(t.order, 'order', 1)) delete t.order;
+    if (SMALL_FIX.C173 !== 0) { for (const f of t.forms as Record<string, unknown>[]) cleanForm(f); if (t.order !== undefined) t.order = hRow('order')(t.order, 1); }
+    if (!isObj(t.side)) t.side = { team: 'againstPlayer' };
     if (t.shape !== undefined) { const sp = cleanShapeSpec(t.shape); if (sp) t.shape = sp; else delete t.shape; }
     if (t.touch !== undefined) { const tr = cleanTouchRows(t.touch); if (tr) t.touch = tr; else delete t.touch; }
     if (t.guard !== undefined) { if (!isObj(t.guard)) delete t.guard; else { const gd = t.guard as Record<string, unknown>, o: Record<string, unknown> = {}; if (typeof gd.push === 'boolean') o.push = gd.push; if (typeof gd.strength === 'number' && Number.isFinite(gd.strength)) o.strength = Math.max(0, Math.min(300, gd.strength)); if (typeof gd.range === 'number' && Number.isFinite(gd.range)) o.range = Math.max(100, Math.min(3000, gd.range)); t.guard = o; } } }));
   set('tanks', namedList(raw.tanks, t => { if (!isObj(t.data)) t.data = {}; }));
   set('placed', namedList(raw.placed, t => {
+    if (isObj(t.type)) { const r = hRef(t.type, 1); if (r !== undefined) t.type = r as typeof t.type; else delete t.type.n; }
     if (typeof t.cx !== 'number' || !Number.isFinite(t.cx)) t.cx = 0; if (typeof t.cy !== 'number' || !Number.isFinite(t.cy)) t.cy = 0;
     if (t.guardOf !== undefined && !(Number.isInteger(t.guardOf) && (t.guardOf as number) >= 0)) delete t.guardOf;
     if (t.guardIn !== undefined && (SMALL_FIX.G1364 !== 0 || SMALL_FIX.G1364C !== 0 || SMALL_FIX.G1364D !== 0) && t.guardIn !== 'custom' && t.guardIn !== 'areas') delete t.guardIn;
@@ -158,16 +267,17 @@ export function clampEventsDoc(raw: unknown, zones?: readonly ZoneLike[]): MapEv
   set('rules', namedList(raw.rules, t => { t.when = cleanRows(t.when, 'trigger', 1); t.cond = cleanRows(t.cond, 'cond', 1); t.then = cleanRows(t.then, 'step', 1); }));
   set('sequences', namedList(raw.sequences, t => { if (t.whileHeld !== 'botsStop' && t.whileHeld !== 'nothing') delete t.whileHeld; t.tracks = Array.isArray(t.tracks) ? t.tracks.filter(isObj).slice(0, 64).map(tr => ({ ...tr, clips: Array.isArray(tr.clips) ? tr.clips.filter(isObj).slice(0, 1024).map(c => ({ ...c, step: cleanRow(c.step, 'step', 1) ?? { id: 0, k: 'run.stop', a: {} } })) : [] })) : []; }));
   set('plans', namedList(raw.plans, t => {
+    if (SMALL_FIX.C173 !== 0) holdIn(t, PLAN);
     if (!Array.isArray(t.groups)) t.groups = [];
     if (!isObj(t.advance)) t.advance = { on: 'cleared', break: 0 };
     if (!isObj(t.start)) t.start = { on: 'match', delay: 0 };
     if (!isObj(t.place)) t.place = { how: 'random', onFull: 'wait' };
     if (!isObj(t.side)) t.side = { team: 'againstPlayer' };
     if (t.stream === undefined) t.stream = 0;
-    const cleanGroups = (gs: unknown) => (namedList(gs, g => { if (!Array.isArray(g.cards)) g.cards = []; g.cards = (g.cards as unknown[]).filter(isObj).slice(0, 256).map(cleanCard); if (g.at !== 'plan' && !Array.isArray(g.at)) g.at = 'plan'; if (cleanNum(g.count) === undefined) g.count = 0; }) ?? []);
+    const cleanGroups = (gs: unknown) => (namedList(gs, g => { if (SMALL_FIX.C173 !== 0) holdIn(g, GROUP); if (!Array.isArray(g.cards)) g.cards = []; g.cards = (g.cards as unknown[]).filter(isObj).slice(0, 256).map(cleanCard); if (g.at !== 'plan' && !Array.isArray(g.at)) g.at = 'plan'; if (cleanNum(g.count) === undefined) g.count = 0; }) ?? []);
     t.groups = cleanGroups(t.groups);
-    if (t.specials !== undefined) t.specials = namedList(t.specials, s => { s.groups = cleanGroups(s.groups); if (typeof s.weight !== 'number' || !Number.isFinite(s.weight)) s.weight = 0; }) ?? [];
-    if (t.overrides !== undefined) t.overrides = Array.isArray(t.overrides) ? (t.overrides as unknown[]).filter(isObj).slice(0, 1024).map(o => ({ ...o, groups: cleanGroups(o.groups) })) : [];
+    if (t.specials !== undefined) t.specials = namedList(t.specials, s => { if (SMALL_FIX.C173 !== 0) holdIn(s, { test: hWaveTest, message: hText }); s.groups = cleanGroups(s.groups); if (typeof s.weight !== 'number' || !Number.isFinite(s.weight)) s.weight = 0; }) ?? [];
+    if (t.overrides !== undefined) t.overrides = Array.isArray(t.overrides) ? (t.overrides as unknown[]).filter(isObj).slice(0, 1024).map(o => ({ ...(SMALL_FIX.C173 !== 0 ? held(o, { test: hWaveTest, mode: hText }, 1) : o), groups: cleanGroups(o.groups) })) : [];
     if (t.cells !== undefined) t.cells = Array.isArray(t.cells) ? (t.cells as unknown[]).filter(c => isObj(c) && Number.isFinite(c.w) && Number.isFinite(c.g) && Number.isFinite(c.n)).slice(0, 65536) : [];
   }));
   if (raw.match !== undefined && !isObj(raw.match)) delete raw.match;

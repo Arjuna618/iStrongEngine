@@ -59,6 +59,7 @@ export const PickGlide: React.FC<{ pick: string; group?: string; look?: 'tool' |
       }
       box.style.opacity = '0';
     };
+    const rest = () => { stop(); box.style.left = box.style.top = box.style.width = box.style.height = '0px'; };
     const mo = new MutationObserver(() => {
       const now = picked();
       const was = last;
@@ -66,7 +67,7 @@ export const PickGlide: React.FC<{ pick: string; group?: string; look?: 'tool' |
       if (now.length === was.length && now.every((e, i) => e === was[i])) return;
       const added = now.filter(e => was.indexOf(e) < 0);
       const gone = was.filter(e => now.indexOf(e) < 0 && row.contains(e));
-      if (dest && gone.indexOf(dest) >= 0 && added.length === 0) { stop(); return; }
+      if (dest && gone.indexOf(dest) >= 0 && added.length === 0) { rest(); return; }
       if (added.length !== 1 || gone.length === 0) return;
       const to = added[0];
       const tr = glideBoxOf(box, to);
@@ -77,7 +78,7 @@ export const PickGlide: React.FC<{ pick: string; group?: string; look?: 'tool' |
         const d = Math.hypot(r.left + r.width / 2 - (tr.left + tr.width / 2), r.top + r.height / 2 - (tr.top + tr.height / 2));
         if (d < best) { best = d; src = g; }
       }
-      if (!src) { stop(); return; }
+      if (!src) { rest(); return; }
       const onward = gliding && dest !== null && gone.indexOf(dest) >= 0;
       const from = onward ? 'current' as const : glideBoxOf(box, src);
       for (const g of gone) { const was = g.style.transition; g.style.transition = 'none'; void g.offsetWidth; g.style.transition = was; }
@@ -90,7 +91,7 @@ export const PickGlide: React.FC<{ pick: string; group?: string; look?: 'tool' |
       const arrive = () => {
         if (dest !== to) return;
         if (again-- > 0 && glideBoxKey(glideBoxOf(box, to)) !== glideBoxKey(aim)) { aim = glideTo(box, to, 'current', arrive); return; }
-        stop();
+        rest();
       };
       aim = glideTo(box, to, from, arrive);
     });

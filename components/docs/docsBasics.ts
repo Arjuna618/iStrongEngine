@@ -23,7 +23,7 @@ const SOURCE_CODE_GUIDE: DocGuide = {
     { t: 'h', text: 'Reading a file' },
     { t: 'kv', rows: [
       ['The head', 'The folder the file is in, its name, and tags with its kind, lines, characters and size.'],
-      ['Find', 'Press **Ctrl + F** or the search button to find words in the open file. **Enter** goes to the next match and **Shift + Enter** to the one before, and small marks beside the scroll bar show where the matches are. Words you selected in the code are what Find looks for when it opens.'],
+      ['Find', 'Press **Ctrl + F** or the search button to find words in the open file. **Enter** goes to the next match and **Shift + Enter** to the one before. Words you selected in the code are what Find looks for when it opens.'],
       ['Copy', 'Select code with the mouse and press **Ctrl + C**. A double click selects a word, a triple click selects a whole line, and dragging on the line numbers selects whole lines. Hold the mouse above or below the code while you select and it scrolls by itself. Only the code can be selected, never the titles or buttons. **Ctrl + A** in the code selects the whole file, and the copy button copies the whole file too.'],
       ['Download', 'The download button in the head saves the open file.'],
       ['Pictures', 'A picture opens as a picture, with its size in pixels.'],
@@ -240,16 +240,18 @@ export const DOCS_BASICS: DocCategory = {
         {
           id: 'projects',
           title: 'Projects and the Project Hub',
-          keywords: ['project', 'projects', 'save', 'save as', 'autosave', 'kept', 'restart', 'reload', 'refresh', 'lost', 'hub', 'project hub', 'open', 'new project', 'revert', 'versions', 'backup', 'back up', 'download', 'istrong', 'custom user files', 'recently deleted', 'undo delete', 'duplicate', 'copy', 'storage', 'tabs', 'read only'],
+          keywords: ['project', 'projects', 'save', 'save as', 'autosave', 'kept', 'restart', 'reload', 'refresh', 'lost', 'hub', 'project hub', 'open', 'new project', 'revert', 'versions', 'backup', 'back up', 'download', 'istrong', 'custom user files', 'recently deleted', 'undo delete', 'duplicate', 'copy', 'storage', 'tabs', 'read only', 'my order', 'sort', 'drag'],
           blocks: [
             { t: 'p', text: 'Everything you build in the Game Engine is kept for you. Close the page, restart the computer, come back tomorrow: your tank, your map, your enemies, your game mode, your imported files and how you left every panel are all still there.' },
             { t: 'p', text: 'On top of that you can keep as many **projects** as you like. A project is one whole setup of the Game Engine with a name, and the **Project Hub** holds them all.' },
             { t: 'h', text: 'Saving' },
             { t: 'kv', rows: [
               ['Kept by itself', 'What is on screen is kept a moment after every change. It is not a save, it is simply never lost.'],
+              ['Restore', 'If your work takes too long to come back when the app opens, a **Restore** button appears. It starts the app again and puts your work back. If that does not help either, **Back to Menu** opens the app without your work. The work stays safe in this browser and is tried again the next time you open the app.'],
               ['Save', 'Press **Ctrl + S**, or File then Save. The project in the Hub becomes exactly what is on screen. The first time, you give it a name.'],
               ['Save As', 'Press **Ctrl + Shift + S** to save what is on screen as a new project with a new name. The new one is the open project from then on.'],
               ['The unsaved dot', 'The project name in the middle of the top bar shows a dot while what is on screen differs from the project you saved. Point at the name to read what it means. **Ctrl + S** saves, and the dot goes away. The page title starts with a dot too.'],
+              ['Not kept', 'These words stand beside the project name while your browser cannot write your work down, most often because its storage is full. A message tells you once. Use **Download Project File** in the File menu to keep your work as a file, and make room on your disk. The words go away by themselves once your work is kept again.'],
               ['Revert to Saved', 'In the File menu. Goes back to the last saved version of the open project. It asks first.'],
               ['New Project', 'In the File menu. Starts over from the default tank, map and settings, with no imported files. It always asks first, and if you have unsaved changes it offers to save them.'],
               ['Saved versions', 'A project keeps its ten newest versions, your last save among them. Open **Details** on a project card to open an older one.'],
@@ -262,7 +264,8 @@ export const DOCS_BASICS: DocCategory = {
               ['Recently Deleted', 'A deleted card waits here for 30 days before it is gone for good. Press **Ctrl Z** in the Hub right after a delete to bring the card back. If the browser runs out of room, older saved versions go first, then this list, and a notice says what went.'],
               ['The card menu', 'The three dots on a card, or a right click: rename, duplicate, download, details and delete. A file of yours can also be added to the Content Library of the open project or opened on the canvas, and a map can be loaded.'],
               ['Rename', 'Double click the name at the top of a card, or choose Rename in its menu, then type the new name and press **Enter**. **Escape** keeps the old name.'],
-              ['Search and sort', 'Search with **Ctrl + K**. Sort by last opened, name, newest or size, and pick the card size.'],
+              ['Search and sort', 'Search with **Ctrl + K**. Sort by last opened, name, newest, size or **My Order**, and pick the card size.'],
+              ['My Order', 'Your own order. Pick it in the sort menu, then drag a card to where you want it. On a touch screen, rest your finger on the card first. **Escape** puts the card back while you hold it. A new card comes last, and the order is kept when you close the page and inside a backup.'],
             ] },
             { t: 'h', text: 'Bringing files in' },
             { t: 'p', text: 'Drop files or a whole folder anywhere on the Hub window, or use its **Import** button. Project files, backups and every file the app exports are welcome, and each file is checked exactly as one import is checked. Every other Import button of the app takes project files and backups too, and puts them into the Project Hub.' },
@@ -342,12 +345,12 @@ export const DOCS_BASICS: DocCategory = {
           keywords: ['keyboard', 'hotkeys', 'undo', 'delete', 'escape', 'shortcut'],
           blocks: [
             { t: 'p', text: 'These keys work while you are building in the Game Engine. **Ctrl + Z**, **Delete** and the arrow keys are ignored while you type in a text field, so they never eat your typing. **Escape** is the exception and always works.' },
-            { t: 'note', text: 'The keys work with a keyboard in any language. A keyboard with Latin letters uses the key that shows the letter. On a keyboard with other letters, such as Hebrew, Russian or Arabic, use the key that has that letter on an English keyboard: **Ctrl + Z** is the key in the place of Z.' },
+            { t: 'note', text: 'The keys work with a keyboard in any language. A keyboard with Latin letters uses the key that shows the letter. On a keyboard layout with other letters, use the key that has that letter on an English keyboard: **Ctrl + Z** is the key in the place of Z.' },
             { t: 'keys', rows: [
               ['Ctrl + S', 'Save the open project. The first time, you give it a name. The browser never opens its own Save Page box inside the app.'],
               ['Ctrl + Shift + S', 'Save what is on screen as a new project with a new name.'],
               ['Ctrl + O', 'Open the Project Hub.'],
-              ['Ctrl + Z', 'Undo. In the Canvas tool it takes back your last whole step, whatever it was: a turret set placed in one click, a changed setting, a loaded tank. In the Map Designer it undoes the last map edit. In the Game Mode tool, the Enemy Tool, the Map Designer and Import Export every setting you change is a step too: a whole slider drag, a switch, a pick, or what you typed until you left the box. App Settings and changes made during a match are not undone.'],
+              ['Ctrl + Z', 'Undo. In the Canvas tool it takes back your last whole step, whatever it was: a turret set placed in one click, a changed setting, a loaded tank. In the Map Designer it undoes the last map edit. In the Game Mode tool, the Enemy Tool, the Map Designer and Import Export every setting you change is a step too: a whole slider drag, a switch, a pick, a button, or what you typed until you left the box. Picking a game mode is one step with everything the mode brings. App Settings and changes made during a match are not undone.'],
               ['Ctrl + Shift + Z or Ctrl + Y', 'Redo what you just undid, in every tool but the Tank and Canvas tools.'],
               ['Delete', 'Remove what is selected: the turret or body layer you picked in the Canvas tool, or a wall, rock, team base or portal in the Map Designer.'],
               ['Escape', 'Step back one layer: leave select mode first, then close overlays, and finally open the main menu popup. In the Canvas tool it also stops placing turrets and lets go of the picked part.'],
@@ -368,7 +371,7 @@ export const DOCS_BASICS: DocCategory = {
         {
           id: 'game-controls',
           title: 'In Game Controls',
-          keywords: ['play', 'move', 'shoot', 'wasd', 'mouse', 'fire', 'keys', 'developer menu', 'dev tanks', 'istrong'],
+          keywords: ['play', 'move', 'shoot', 'wasd', 'mouse', 'fire', 'keys', 'developer menu', 'dev tanks', 'istrong', 'screenshot', 'picture', 'video', 'record', 'recording', 'download'],
           blocks: [
             { t: 'p', text: 'These controls work while you are playing, in test mode or in a Play menu match.' },
             { t: 'keys', rows: [
@@ -381,9 +384,19 @@ export const DOCS_BASICS: DocCategory = {
               ['C', 'Toggle auto spin. Your tank body rotates on its own.'],
               ['V', 'Toggle reverse tank. Your tank turns to aim the opposite way, straight away from the cursor.'],
               ['R', 'Toggle override. Your drones and minions stop picking their own targets and go where your cursor is instead. Projectiles that hunt by themselves stop hunting too and wait near their owner.'],
+              ['Q', 'Only with **3D View** on, behind your tank or in first person. Hold it to get the mouse arrow back, so you can click the upgrade cards and the skill bars.'],
+              ['B', 'Only with **3D View** on. Changes the camera: the top view, behind your tank, first person, and back to the top view.'],
+              ['X', 'Take a screenshot. The picture goes to your downloads.'],
+              ['Z', 'Start recording a video. Press it again to stop, and the video goes to your downloads.'],
               ['Escape', 'Pause the game and open the pause menu. If the class tree is open it closes that first and you stay in the game.'],
             ] },
             { t: 'note', text: 'E, C, V and R each tell you what they did in a message at the top of the screen, like **Autofire enabled.** or **Autofire disabled.**' },
+            { t: 'kv', title: 'Screenshots and videos', rows: [
+              ['What is in them', 'The whole game as you see it, with the leaderboard, the upgrade cards and the minimap. What opens over the game is left out: the pause menu, the death screen and the class tree.'],
+              ['The video', 'An mp4 file with no sound, up to 5 minutes long. A longer one stops and saves by itself. Some browsers can only make a webm file.'],
+              ['Pausing and leaving', 'While the game is paused the recording waits. When you leave the match it stops and saves.'],
+              ['On a phone', 'There are no buttons for it yet. Use the screenshot and the screen recording of your phone.'],
+            ] },
             { t: 'h', text: 'Leveling keys' },
             { t: 'keys', rows: [
               ['1 to 9 and 0', 'Spend skill points on stats. 1 is Body Damage, 2 is Max Health, and so on through 0 for Shield Capacity.'],
@@ -405,8 +418,8 @@ export const DOCS_BASICS: DocCategory = {
               ['Bosses', 'One page for each boss family: Sentries, Elites, Mysticals, Nesters, Rogues, Rammers, Terrestrials, Celestials and Eternals.'],
               ['Dreadnoughts', '**Old (V1)** is the Dreadnought of the Old Dreadnoughts mode. **New (V2)** is the newer Dreadnought, with a tree of its own.'],
               ['Dev Tanks', 'Six special tanks: Snwinderguard Direrapchine Gleeguard, The Hand, David, hugs :3, The Amalgamation and The Conglomerate.'],
-              ['iStrong Arms Race', 'In the **iStrong** folder. It makes you the Basic of the iStrong Arms Race tree. It holds every Arms Race tank but the 11 drive tanks that also carry an auto turret, and after its own upgrades most tanks also offer new ones made by rules. One part grows one step, every gun of one kind becomes the next gun of its line, the whole tank becomes a stronger version, its traps, drones or minions carry a small turret, its minions become small copies of another tank, its square drones become nested squares, its rounds become a special kind, it gains a part of another tank, or a last tier tank with a flat top grows an auto turret on top. When a gun has no next one in its line, heavier guns that still have room on the tank are offered instead, so very few tanks run out of upgrades. An upgrade that would look and play like the tank you already have is left out, so every step is a new tank. There are more than 100,000 of them, and each one is made the first time you reach it.'],
-              ['iStrong Bosses', 'In the **iStrong** folder. Eight families of new bosses: Elites, Mysticals, Nesters, Rogues, Rammers, Terrestrials, Celestials and Eternals. Each family starts at its own weakest bosses, and each boss leads on to its stronger forms, never into another family. The Elites start at the sentries and the three sentinels, whose guns grow into the Minigun, Launcher and Crossbow guns of the Arms Race tree, and every elite leads on through the deltas to a Legionary. The Eternals are the strongest bosses of all, built like Ragnarok, Kronos and Amun.'],
+              ['iStrong Arms Race', 'In the **iStrong** folder. It makes you the Basic of the iStrong Arms Race tree. It holds every Arms Race tank but the 12 drive tanks that also carry an auto turret, and after its own upgrades most tanks also offer new ones made by rules. One part grows one step, every gun of one kind becomes the next gun of its line, the whole tank becomes a stronger version, its traps, drones or minions carry a small turret, its minions become small copies of another tank, its square drones become nested squares, its rounds become a special kind, it gains a part of another tank, or a last tier tank with a flat top grows an auto turret on top. A gun at the end of its line is finished, and the tank goes on with its other parts. A tank whose parts are all finished has no upgrade left. Where a tank can take both, two drone turrets at the back come after the single one, and two auto turrets on the sides or three on top come after the one in the middle. An auto turret can take the gun of a drone tank too, from the Director on. It makes its drones or minions before an enemy is near. They guard your tank and attack by themselves, and your mouse does not lead them. A drone or minion turret your tank takes from another tank keeps out as many as it does there, for example 1 minion for each turret of Top Banana, and they live as long as they do there. The small shots of every shotgun do 20 percent more damage and have 20 percent more penetration here than in the other trees, also on the iStrong bosses and Dreadnoughts. The other guns of such a tank stay as they are. An upgrade that would look and play like the tank you already have is left out, so every step is a new tank. There are more than 100,000 of them, and each one is made the first time you reach it.'],
+              ['iStrong Bosses', 'In the **iStrong** folder. Eight families of new bosses: Elites, Mysticals, Nesters, Rogues, Rammers, Terrestrials, Celestials and Eternals. Each family starts at its own weakest bosses, and each boss leads on to its stronger forms, never into another family. Every upgrade also gives a boss a little more health: a tenth on top for each one, for ten upgrades at most, so up to twice as much. For the Elites and the Mysticals it is 3 percent for each. The Elites start at the sentries and the three sentinels, whose guns grow into the Minigun, Launcher and Crossbow guns of the Arms Race tree, and every elite leads on through the deltas to a Legionary. The Eternals are the strongest bosses of all, built like Ragnarok, Kronos and Amun.'],
               ['iStrong Dreadnoughts', 'In the **iStrong** folder, under **Dreadnoughts**. **Old Dreadnoughts** holds the 21 first Dreadnoughts with two sets of three Arms Race guns, and every upgrade of them is open at once. See iStrong Old Dreadnoughts.'],
             ] },
             { t: 'note', text: 'Many tanks stand in the Basic tree, the Arms Race tree and the iStrong Arms Race tree, for example Twin. It is the same tank in each. Which tree you are in depends on the card you entered by. The Siege modes with Arms Race in their name start you on the Arms Race tree, and **Arms Race Tree** in the Mode card of the Game Mode tool does the same for every mode but Sandbox and Old Dreadnoughts. With it the bots upgrade along that tree too.' },
@@ -416,7 +429,7 @@ export const DOCS_BASICS: DocCategory = {
         {
           id: 'phone-controls',
           title: 'Playing on a Phone or Tablet',
-          keywords: ['phone', 'tablet', 'mobile', 'touch', 'joystick', 'stick', 'finger', 'plus menu', 'right click mode', 'self destruct', 'back button', 'leave', 'camera hole', 'notch', 'screen awake', 'alt fire'],
+          keywords: ['phone', 'tablet', 'mobile', 'touch', 'joystick', 'stick', 'finger', 'plus menu', 'camera button', '3d view', 'first person', 'right click mode', 'self destruct', 'back button', 'leave', 'camera hole', 'notch', 'screen awake', 'alt fire'],
           blocks: [
             { t: 'p', text: 'On a phone, or a tablet you use with your finger, a match has touch controls. A touch on the screen turns them on; a mouse or a key pressed on a keyboard turns on the computer controls instead.' },
             { t: 'kv', title: 'The two sticks', rows: [
@@ -427,6 +440,7 @@ export const DOCS_BASICS: DocCategory = {
             { t: 'kv', title: 'The buttons beside the minimap', rows: [
               ['Plus', 'Opens the menu below. The minus button at its top left closes it.'],
               ['Backtick', 'Opens a key board for the console: holding a key there is holding the backtick key with that key on a computer. Without the access the console needs, a message says you do not have it.'],
+              ['Camera', 'Shows only with **3D View** on. The same as the **B** key: each tap goes to the next camera, from the top view to behind your tank to first person and back to the top view. Behind your tank and in first person the right stick turns the view. Behind your tank, up or down on it looks higher or lower. In first person the view stays level. If your tank has drones or minions, up or down on it sends them farther or nearer: a ring on the ground shows where they go. You aim at the middle of the screen, and pushing the left stick up drives the way you look.'],
               ['Fullscreen', 'Fills the screen and turns it sideways. It shows only while the game is not in full screen, and never where the browser cannot show a page in full screen, such as on an iPhone.'],
             ] },
             { t: 'kv', title: 'The menu', rows: [

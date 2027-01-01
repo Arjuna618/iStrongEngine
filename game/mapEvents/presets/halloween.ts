@@ -190,7 +190,7 @@ export function buildHalloweenWorld(): HalloweenWorld {
   const then = (to: { id: Id }) => ({ to: to.id, team: 'form', place: 'same', delay: swap });
   const buttonType: EntityType = {
     id: id(), name: 'Door Button', side: { team: 'neutral' }, brain: 'none', stands: true, canDie: true, seenByBots: false, onLeaderboard: false, onMinimap: false, showName: false, worth: 'none', crashersIgnore: true,
-    countsAsKill: false, inWalls: true,
+    countsAsKill: false, inWalls: true, seenThroughWalls: false,
     forms: [
       btn(greenOpens, SLOT_GREEN, { onDeath: then(yellowShuts) }),
       btn(greenShuts, SLOT_GREEN, { onDeath: then(yellowOpens) }),

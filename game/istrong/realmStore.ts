@@ -1,13 +1,13 @@
 import type { ExportFile, LibraryItem } from '../../types';
-import { realmBuild, realmCheck, realmName, realmNameGen, realmChildren, realmRow, realmParent, realmLineBack, realmIsKey, realmArParent, realmArRoot, realmArChildren, realmOwns, REALM_IS_HEAD, REALM_KEY_HEAD, REALM_SOURCE, realmWarmQueue, realmWarmBusy, realmWarmStep, realmListStep, realmListMade, realmDesignGen, realmBuildFrom, realmKnowGood, realmCheckReady, REALM_MAX_UPGRADES } from './realm';
+import { realmBuild, realmCheck, realmName, realmNameGen, realmChildren, realmRow, realmParent, realmLineBack, realmIsKey, realmArParent, realmPageParent, realmArRoot, realmArChildren, realmArCounts, realmOwns, REALM_IS_HEAD, REALM_KEY_HEAD, REALM_SOURCE, realmWarmQueue, realmWarmBusy, realmWarmStep, realmListStep, realmListMade, realmDesignGen, realmBuildFromGen, realmKnowGood, realmCheckReady, REALM_MAX_UPGRADES } from './realm';
 import type { RealmEnv } from './realm';
 import { menuOrderGen } from './realmMenu';
 import type { PackFile } from './packBuild';
 import { PACK_TANK_CATEGORY, PACK_BOSS_CATEGORY } from './packBuild';
 import type { RealmSource } from './realmTypes';
-import { bossRealmFamilies, bossRealmRoots, bossRealmChildren, buildBossRealm, bossRealmName, bossRealmTier, bossRealmStep, bossRealmFamily, bossRealmBase, bossRealmIsBase, bossWarmGen, bossFitLook, bossRowWarmGen, bossFileTake, buildBossGen } from './realmBosses';
+import { bossRealmFamilies, bossRealmParent, bossRealmRoots, bossRealmChildren, buildBossRealm, bossRealmName, bossRealmTier, bossRealmStep, bossRealmFamily, bossRealmBase, bossRealmIsBase, bossWarmGen, bossFitLook, bossRowWarmGen, bossFileTake, buildBossGen } from './realmBosses';
 import { REALM_BOSSES_ROOT, REALM_BOSS_CARD_HEAD, REALM_BOSS_HEAD, REALM_OLD_DREADS } from './realmPages';
-import { DREAD_KEY_HEAD, DREAD_CATEGORY, DREAD_BODY, buildDread, dreadName, dreadRoots, dreadChildren, dreadParent, dreadForget } from './realmDreads';
+import { DREAD_KEY_HEAD, DREAD_CATEGORY, DREAD_BODY, buildDread, dreadName, dreadRoots, dreadChildren, dreadParent, dreadForget, dreadWarmGen } from './realmDreads';
 import { ISTRONG_PACK, ISTRONG_REALM } from './packSwitch';
 import { realmPaintOrder } from './realmDrawn';
 import { REALM_WIRED, realmGunGroups, realmStepGroup, realmStepGuns } from './realmWire';
@@ -71,7 +71,7 @@ function arTierOf(key: string): number {
   if (_arTier === null) {
     const t = new Map<string, number>([[realmArRoot(), 0]]);
     const order = [realmArRoot()];
-    for (let i = 0; i < order.length; i++) for (const c of realmArChildren(order[i])) if (!t.has(c)) { t.set(c, (t.get(order[i]) as number) + 1); order.push(c); }
+    for (let i = 0; i < order.length; i++) for (const c of realmArChildren(order[i])) if (!t.has(c) && realmArCounts(order[i], c)) { t.set(c, (t.get(order[i]) as number) + 1); order.push(c); }
     _arTier = t;
   }
   return _arTier.get(key) ?? -1;
@@ -266,7 +266,7 @@ function* rowGen(key: string): Generator<void, void, void> {
     yield;
     const st = _rowState.get(row.fileData);
     if (SMALL_FIX.R1328 !== 0 && st !== undefined && st.guns === null && b.file && ROUND_STEP.test(key)) { st.guns = realmGunGroups(b.file.data); yield; }
-    if (st !== undefined && !st.built) st.fill(realmBuildFrom(key, b, ENV));
+    if (st !== undefined && !st.built) { const made = yield* realmBuildFromGen(key, b, ENV); if (!st.built) st.fill(made); }
     return;
   }
   if (realmIsDread(key)) {
@@ -425,9 +425,10 @@ export function realmGroupsStep(key: string, own: RealmEntry[] | undefined, ms: 
     realmGroups(key, own);
     return true;
   }
-  if (key.startsWith(REALM_BOSS_HEAD)) {
+  const dread = realmIsDread(key);
+  if (dread || key.startsWith(REALM_BOSS_HEAD)) {
     let gen = _groupGens.get(key);
-    if (gen === undefined) { gen = bossWarmGen(key, SRC); _groupGens.set(key, gen); }
+    if (gen === undefined) { gen = dread ? dreadWarmGen(key, SRC) : bossWarmGen(key, SRC); _groupGens.set(key, gen); }
     if (gen !== null) {
       const end = performance.now() + ms;
       for (;;) {
@@ -565,12 +566,13 @@ function bossGroups(key: string, own: RealmEntry[] | undefined): RealmEntry[] | 
 }
 function dreadGroups(key: string, own: RealmEntry[] | undefined): RealmEntry[] | undefined {
   if (ENV.fileOf(DREAD_BODY) === null) return own;
-  const kids = key === REALM_OLD_DREADS ? dreadRoots() : dreadChildren(key);
+  const kids = key === REALM_OLD_DREADS ? dreadRoots() : dreadChildren(key, SRC);
   return joinOwn(key, kids.length ? { tier: 0, upgrades: kids } : null, own, false);
 }
 function bossUp(key: string): string {
   const up = bossUpGet(key);
   if (up !== undefined) return up;
+  if (SMALL_FIX.G1571 !== 0 && ENV.fileOf(realmArRoot()) !== null) { const was = bossRealmParent(key, SRC); if (was !== null) { bossUpSet(key, was); return was; } }
   const L = letterOf(key);
   const want = SMALL_FIX.G1451 !== 0 ? (SMALL_FIX.R1264A !== 0 ? L : FAMILY_OF_LETTER[L] ?? '') : null;
   if (!_letterCard.has(L)) for (const [card, fam] of _cardFamily) if ((want === null || fam === want) && ENV.fileOf(realmArRoot()) !== null) cardsLearnt(card, bossRealmRoots(fam, SRC));
@@ -605,9 +607,9 @@ function _lineOf(focus: string, walked: boolean): boolean {
     const was = walked ? _walked.get(k) : undefined;
     if (was !== undefined) { k = was; continue; }
     if (k.startsWith(REALM_KEY_HEAD)) { k = realmLineBack(k, ENV); continue; }
-    if (realmIsKey(k)) { const up = realmArParent(k.slice(REALM_IS_HEAD.length)); k = up === null ? null : REALM_IS_HEAD + up; continue; }
+    if (realmIsKey(k)) { const up = realmPageParent(k.slice(REALM_IS_HEAD.length)); k = up === null ? null : REALM_IS_HEAD + up; continue; }
     if (k.startsWith(REALM_BOSS_HEAD)) { k = bossUp(k); continue; }
-    if (realmIsDread(k)) { k = dreadParent(k) ?? REALM_OLD_DREADS; continue; }
+    if (realmIsDread(k)) { k = dreadParent(k, SRC) ?? REALM_OLD_DREADS; continue; }
     if (_cardFamily.has(k)) { k = REALM_BOSSES_ROOT; continue; }
     k = null;
   }

@@ -177,7 +177,7 @@ export function buildAsgardWorld(): AsgardWorld {
   const vOut = doorsWait ? vr('Allies Outside') : null, vWait = doorsWait ? vr('Door Waits') : null, vForgeOut = doorsWait ? vr('Allies Outside A Forge') : null, vForgeWait = doorsWait ? vr('Forge Door Waits') : null;
 
   const btnTank = { id: id(), name: 'Button', data: BUTTON_TANK };
-  const buttonLike = { side: { team: 'neutral' }, brain: 'none' as const, stands: true, canDie: false, seenByBots: false, onLeaderboard: false, onMinimap: false, showName: false, worth: 'none' as const, crashersIgnore: true, countsAsKill: false, inWalls: true };
+  const buttonLike = { side: { team: 'neutral' }, brain: 'none' as const, stands: true, canDie: false, seenByBots: false, onLeaderboard: false, onMinimap: false, showName: false, worth: 'none' as const, crashersIgnore: true, countsAsKill: false, inWalls: true, seenThroughWalls: false };
   const btnForm = (name: string, slot: number) => ({ id: id(), name, tank: MAP_TANK_HEAD + btnTank.id, size: C.BUTTON_SIZE, colour: { use: 'slot' as const, slot } });
   const btnType: EntityType[] = ASGARD_REGIONS.map(r => ({ id: id(), name: `${r.one} Button`, ...buttonLike, forms: [btnForm('Locked', CM.BARRELS), btnForm('Ready', r.slot)] }));
   const gun = gunType(M);

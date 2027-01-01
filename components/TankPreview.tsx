@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useLayoutEffect, useState } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { partOpacityOf, PartScratch } from '../utils/partOpacity';
 import { sortInPlace } from '../utils/sortInPlace';
 import { useGameDark, useGameThemeVersion } from '../utils/useGameTheme';
@@ -19,6 +19,7 @@ const _tpScratch = new PartScratch();
 import { lookList, lookUnit, lookReach } from '../utils/placedLook';
 import { autoBaseDepth, autoBaseTurn } from '../utils/autoBaseShape';
 import { layerColourOf, LAYER_BODY, LAYER_TEAM } from '../game/teamColourSwitch';
+import { picturesNo, subscribePictures } from '../utils/pictureLoss';
 import { CT_ICON_FACING, ctSolidKey } from '../utils/classTreeIcon';
 
 interface Props {
@@ -532,6 +533,7 @@ const TankPreview2D: React.FC<Props> = ({ tankConfig, size = 100, animate = true
   const htmlDark = useGameDark();
   const themeV = useGameThemeVersion();
   const solidKey = ctSolidKey(tankConfig?.bodyLayers);
+  const lostNo = useSyncExternalStore(subscribePictures, picturesNo);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1010,7 +1012,7 @@ const TankPreview2D: React.FC<Props> = ({ tankConfig, size = 100, animate = true
         cancelAnimationFrame(animationRef.current);
       }
     };
-  }, [tankConfig, size, animate, colorOverride, layerTeamColor, boundsFit, animate ? null : htmlDark, animate ? null : themeV, solidKey]);
+  }, [tankConfig, size, animate, colorOverride, layerTeamColor, boundsFit, animate ? null : htmlDark, animate ? null : themeV, solidKey, lostNo]);
 
   return (
     <canvas

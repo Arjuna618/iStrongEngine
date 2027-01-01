@@ -1,5 +1,6 @@
 import { AI_CONSTANTS, reloadCalcOf } from '../types';
 import { SMALL_FIX } from './smallFixSwitch';
+import { partMostOf, unitsOfGun } from './gunPools';
 import type { Turret, EnemyTank } from '../types';
 
 const FEEL_LIVE_DEFAULT = !(typeof process !== 'undefined' && !!process.versions && !!process.versions.node);
@@ -149,6 +150,17 @@ export const FEEL_ROWS: FeelRow[] = [
 export const FEEL = {
   SIGHT: 0, KEYS: 1, HAND: 2, LOOK: 3, SWING: 4, BOOST: 5, TRUST: 6, CROWD: 7, SPIN: 8, SWEEP: 9, AIM: 10, STOPS: 11, TOGETHER: 12, LINES: 13, ODDS: 14, MATES: 15, PROTECT: 16, LETGO: 17, CALM: 18, SMASH: 19, WAG: 20, JOIN: 21, FOCUS: 22, GOALS: 23, SPAWN: 24, OWNTIME: 25, FINGER: 26, CURSOR: 27, READY: 28, SEES: 29, ONEFOE: 30, MIND: 31, GAP: 32, RISK: 33, EARLY: 34, PLACE: 35, QUIET: 36, DODGE: 37, KEEPHID: 38, HURTAWAY: 39, RINGS: 40, MEET: 41, NEST: 42, DRONEHAND: 43, DRONEDIST: 44, DRONEBACK: 45, DRONEKEEP: 46, DRONESAFE: 47, OVERRIDE: 48, SWARMHAND: 49, MINIONHAND: 50, TRAVEL: 51, RAM: 52, GROUPS: 53, CHAT: 54,
 } as const;
+export function hfPastScreen(e: EnemyTank, x: number, y: number): boolean {
+  const k = e.hf.sightFar;
+  if (k <= 1) return false;
+  const r = e.fovRadius / k, dx = x - e.position.x, dy = y - e.position.y;
+  return dx > r || dx < -r || dy > r * 0.5625 || dy < -r * 0.5625;
+}
+export function hfOffBox(h: HfState, dx: number, dy: number, r: number): boolean {
+  return (dx < 0 ? -dx : dx) > r || (dy < 0 ? -dy > r * h.sightUp : dy > r * h.sightDn);
+}
+export const HF_ABOVE_SIDE = 1.15;
+export const HF_FAR_MEMORY_MS = 1500;
 export const HF_HOOK: { keeps: ((v: EnemyTank, t: EnemyTank) => boolean) | null } = { keeps: null };
 export const FEEL_COUNT = FEEL_ROWS.length;
 export function groupsRowOn(g: { mode?: string; world?: string; botFeel?: BotFeelConfig }): boolean {
@@ -247,6 +259,8 @@ export interface HfState {
   legs: boolean;
   sightBox: boolean;
   sightSet: number; sightOld: number;
+  sightFar: number;
+  sightUp: number; sightDn: number;
   keyIdx: number; keyAt: number;
   heldAngle: number; heldHas: boolean; heldFight: boolean; lookId: string; reactUntil: number; noFireUntil: number; bandK: number;
   lookMode: number; lookUntil: number; lookOff: number; lookX: number; lookY: number; pathAngle: number;
@@ -354,7 +368,7 @@ export interface HfState {
   adX: number; adY: number; adUntil: number; adNext: number; ahX: number; ahY: number; ahR2: number; ahUntil: number; ahId: string; ahN: number; dtSide: number; dtAt: number; arRest: number; lvId: string; lvX: number; lvY: number; lvR: number; lvUntil: number; lwId: string; lwX: number; lwY: number; lwR: number; lwUntil: number; lvTurnAt: number; lvBlk: number; lvFh: number; lvFdAt: number; lvFdUntil: number; frN: number; frC: Float64Array; frId: string[]; flAt: number; flX: number; flY: number; cdAt: number; cdOn: boolean; slId: string; slFirst: number; slAt: number; slN: number; slPool: number;
   evN: number;
   evP: string[];
-  arLs: number; arLsAt: number; arNo: number;
+  arLs: number; arLsAt: number; arNo: number; arTw: number; arPX: number; arPY: number; arPAt: number; arPSeen: number; arPNo: number;
   ugT: string; ugAt: number; ugLast: number; ugHp: number; ugOut: number;
   owNext: number; owX: number; owY: number; owK: number;
   esL: number;
@@ -383,7 +397,7 @@ function HfShell(this: HfState): void {
   this.seed = 1;
   this.dnaTrust = 0.5; this.dnaGesture = 0.5; this.dnaSpin = 0.5; this.dnaStill = 0.5; this.dnaHand = 0.5;
   this.plays = false; this.legs = false;
-  this.sightBox = false; this.sightSet = 0; this.sightOld = 0;
+  this.sightBox = false; this.sightSet = 0; this.sightOld = 0; this.sightFar = 0; this.sightUp = 0.5625; this.sightDn = 0.5625;
   this.keyIdx = -1; this.keyAt = 0;
   this.heldAngle = 0; this.heldHas = false; this.heldFight = false; this.lookId = ''; this.reactUntil = 0; this.noFireUntil = 0; this.bandK = 0.035;
   this.lookMode = 0; this.lookUntil = 0; this.lookOff = 0; this.lookX = 0; this.lookY = 0; this.pathAngle = 0;
@@ -477,7 +491,8 @@ function HfShell(this: HfState): void {
   this.arRank = 0; this.arPend = 0; this.arPendAt = 0; this.arNext = 0; this.arG = 0; this.arM = 0; this.arL = 0; this.arOk = false; this.arTX = 0; this.arTY = 0; this.arDX = 0; this.arDY = 0; this.arTUntil = 0; this.arBul = 0; this.arSide = false;
   this.adX = 0; this.adY = 0; this.adUntil = 0; this.adNext = 0; this.ahX = 0; this.ahY = 0; this.ahR2 = 0; this.ahUntil = 0; this.ahId = ''; this.ahN = 0; this.dtSide = 0; this.dtAt = 0; this.arRest = 0; this.lvId = ''; this.lvX = 0; this.lvY = 0; this.lvR = 0; this.lvUntil = 0; this.lwId = ''; this.lwX = 0; this.lwY = 0; this.lwR = 0; this.lwUntil = 0; this.lvTurnAt = 0; this.lvBlk = 0; this.lvFh = 0; this.lvFdAt = 0; this.lvFdUntil = 0; this.frN = 0; this.frC = new Float64Array(12); this.frId = ['', '', '', '']; this.flAt = 0; this.flX = 0; this.flY = 0; this.cdAt = 0; this.cdOn = false; this.slId = ''; this.slFirst = 0; this.slAt = 0; this.slN = 0; this.slPool = 0;
   this.evN = 0; this.evP = [];
-  this.arLs = 0; this.arLsAt = 0; this.arNo = 0; this.ugT = ''; this.ugAt = 0; this.ugLast = 0; this.ugHp = 0; this.ugOut = 0;
+  this.arPX = 0; this.arPY = 0; this.arPAt = 0; this.arPSeen = 0; this.arPNo = 0;
+  this.arLs = 0; this.arLsAt = 0; this.arNo = 0; this.arTw = 0; this.ugT = ''; this.ugAt = 0; this.ugLast = 0; this.ugHp = 0; this.ugOut = 0;
   this.owNext = 0; this.owX = 0; this.owY = 0; this.owK = 0;
   this.esL = 0;
   this.foeD2 = Infinity; this.foeX = 0; this.foeY = 0; this.foeNext = 0; this.fightAt = 0; this.trDone = new Float64Array(HF_TR_SLOTS); this.trHitAt = new Float64Array(HF_TR_SLOTS); this.hbId = ['', '', '', '']; this.hbAt = new Float64Array(4);
@@ -498,7 +513,7 @@ export function hfReset(h: HfState, g1: number, g2: number, g3: number, g4: numb
     h.dnaStill = hfHash(seed, 104, 0); h.dnaHand = hfHash(seed, 105, 0);
   } else { h.dnaTrust = 0.5; h.dnaGesture = 0.5; h.dnaSpin = 0.5; h.dnaStill = 0.5; h.dnaHand = 0.5; }
   h.plays = false; h.legs = false;
-  h.sightBox = false; h.sightSet = 0; h.sightOld = 0;
+  h.sightBox = false; h.sightSet = 0; h.sightOld = 0; h.sightFar = 0; h.sightUp = 0.5625; h.sightDn = 0.5625;
   h.keyIdx = -1; h.keyAt = 0;
   h.heldAngle = 0; h.heldHas = false; h.heldFight = false; h.lookId = ''; h.reactUntil = 0; h.noFireUntil = 0;
   h.bandK = (1.2 + 2.3 * hfHash(seed, 48, 0)) * (Math.PI / 180);
@@ -570,7 +585,8 @@ export function hfReset(h: HfState, g1: number, g2: number, g3: number, g4: numb
   h.arRank = 0; h.arPend = 0; h.arPendAt = 0; h.arNext = 0; h.arG = 0; h.arM = 0; h.arL = 0; h.arOk = false; h.arTX = 0; h.arTY = 0; h.arDX = 0; h.arDY = 0; h.arTUntil = 0;
   h.adX = 0; h.adY = 0; h.adUntil = 0; h.adNext = 0; h.ahUntil = 0; h.ahId = ''; h.ahN = 0; h.dtSide = 0; h.dtAt = 0; h.arRest = 0; h.lvId = ''; h.lvUntil = 0; h.lwId = ''; h.lwX = 0; h.lwY = 0; h.lwR = 0; h.lwUntil = 0; h.lvTurnAt = 0; h.lvBlk = 0; h.lvFh = 0; h.lvFdAt = 0; h.lvFdUntil = 0; h.frN = 0; h.flAt = 0; h.flX = 0; h.flY = 0; h.cdAt = 0; h.cdOn = false; h.slId = ''; h.slN = 0; h.slAt = 0;
   h.evN = 0; h.evP.length = 0;
-  h.arLs = 0; h.arLsAt = 0; h.arNo = 0; h.ugT = ''; h.ugAt = 0; h.ugLast = 0; h.ugHp = 0; h.ugOut = 0;
+  h.arPX = 0; h.arPY = 0; h.arPAt = 0; h.arPSeen = 0; h.arPNo = 0;
+  h.arLs = 0; h.arLsAt = 0; h.arNo = 0; h.arTw = 0; h.ugT = ''; h.ugAt = 0; h.ugLast = 0; h.ugHp = 0; h.ugOut = 0;
   h.owNext = 0; h.owX = 0; h.owY = 0; h.owK = 0;
   h.esL = 0;
   h.dwAt = 0; h.dwTick = 0; h.dwSince = 0; h.dwReachAt = 0; h.dwT = ''; h.ddHoldAt = -1; h.dFrame = -9; h.dN = 0; h.dAll = 0; h.dRad = 0;
@@ -671,7 +687,7 @@ export function hfTankFacts(h: HfState, turrets: ReadonlyArray<Turret>): void {
       if (U) {
         const pb = t.projectileBehaviors; let fm = false, ind = false, mc = false;
         if (pb) for (let j = 0; j < pb.length; j++) { if (!pb[j].enabled) continue; const ty = pb[j].type; if (ty === 'followMouse') fm = true; else if (ty === 'independentProjectile') ind = true; else if (ty === 'minionControl') mc = true; }
-        const cap = pt && (pt.maxAlive || 0) > 0 ? (pt.maxAlive || 0) : 4;
+        const cap = partMostOf(t) > 0 ? unitsOfGun(turrets, t) : pt && (pt.maxAlive || 0) > 0 ? (pt.maxAlive || 0) : 4;
         if (mo === 'swarm' || vi === 'swarm') { swarm = true; if (fm && !ind) sLed = true; }
         else if (vi === 'trap') trapSect |= sb;
         else if (mo === 'chase' || mo === 'motor') {

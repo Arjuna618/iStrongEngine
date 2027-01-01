@@ -33,6 +33,7 @@ import { canvasMode } from './library/libraryModes';
 import { TankPartCard, TankPartsTree, TankWideCards } from './TankEditorUI';
 import { FoodShapeEditorUI } from './FoodShapeEditorUI';
 import { PanelScope } from './kit/panelMemory';
+import { apartGun } from '../game/gunPools';
 import type { Tool } from './shell/engineTools';
 
 const OTHER_SHOWN_BIGGER_BELOW = 90;
@@ -158,7 +159,7 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
         return !!(s.bodyLayers[i].maxAliveEnabled);
       }
     }
-    return !!(s.globalMaxAliveEnabled);
+    return !!(s.globalMaxAliveEnabled) && !apartGun(t);
   })();
 
   const selectedAngle = (() => {
@@ -307,6 +308,7 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
         selectedTurretAngle={selectedSubAngle}
         tankSpawnerMode={subSpawner}
         turretAngle={subTurretAngle}
+        placeSide={{ v: s.autoSubTurretPlaceSideOffset ?? 0, onChange: (v) => logic.updateState({ autoSubTurretPlaceSideOffset: v }) }}
       />
     );
     const subShows = (part: TurretPropsPart) => turretPropsPartShows(part, subT, { showAboveBase: true });
@@ -580,6 +582,7 @@ export const TurretManagerUI: React.FC<Props> = ({ logic, onUpdate, className, p
       turretAngle={mainTurretAngle}
       sideSlide={mainSide}
       facingSnaps={mainFacingSnaps}
+      placeSide={{ v: s.placeSideOffset ?? 0, onChange: (v) => logic.updateState({ placeSideOffset: v }) }}
     />
   );
   const mainShows = (part: TurretPropsPart) => turretPropsPartShows(part, t, { hideAmmoStats: isAuto });

@@ -8,6 +8,7 @@ import type { GameLogic } from '../../game/GameLogic';
 import type { ExportFile } from '../../types';
 import type { HubItem } from '../../game/project/projectStore';
 import { PREVIEW_TYPES, MAP_TYPES, type ProjectHub as Hub } from '../../game/project/hub';
+import { inMyOrder, movedInOrder } from '../../game/project/hubOrder';
 import { buildUserShapeDef } from '../../game/ShapeRegistry';
 import type { FoodShapeDesign } from '../../types';
 import { useHubShown, hubWindow } from './hubWindow';
@@ -50,18 +51,28 @@ import {
 } from '../ui/icons';
 
 const CLOSE_MS = 120;
-type HubSort = 'recent' | 'name' | 'newest' | 'size';
-const SORT_LABEL: Record<HubSort, string> = { recent: 'Last opened', name: 'Name', newest: 'Newest', size: 'Size' };
+type HubSort = 'recent' | 'name' | 'newest' | 'size' | 'mine';
+const SORT_LABEL: Record<HubSort, string> = { recent: 'Last opened', name: 'Name', newest: 'Newest', size: 'Size', mine: 'My Order' };
+const SORTS = (Object.keys(SORT_LABEL) as HubSort[]).filter(s => s !== 'mine' || SMALL_FIX.R1359 !== 0);
 type CardSize = 's' | 'm' | 'l';
 const VIEW_KEY = 'istrong-hub-view';
 
 function loadView(): { size: CardSize; sort: HubSort } {
   try {
     const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null');
-    return { size: v?.size === 's' || v?.size === 'l' ? v.size : 'm', sort: v?.sort in SORT_LABEL ? v.sort : 'recent' };
+    return { size: v?.size === 's' || v?.size === 'l' ? v.size : 'm', sort: SORTS.includes(v?.sort) ? v.sort : 'recent' };
   } catch { return { size: 'm', sort: 'recent' }; }
 }
 function saveView(v: { size: CardSize; sort: HubSort }): void { try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch { } }
+
+function bySort(sort: HubSort, a: HubItem, b: HubItem): number {
+  switch (sort) {
+    case 'name': return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    case 'newest': return b.created - a.created;
+    case 'size': return b.size - a.size;
+    default: return Math.max(b.opened, b.modified) - Math.max(a.opened, a.modified);
+  }
+}
 
 const EMPTY_TAGS = new Uint32Array(0);
 
@@ -185,7 +196,7 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
   const gridRef = useRef<LibraryGridHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
-  const sortMenu = useDropMenu({ align: 'end', estimatedHeight: 180, estimatedWidth: 184 });
+  const sortMenu = useDropMenu({ align: 'end', estimatedHeight: 214, estimatedWidth: 184 });
   const importMenu = useDropMenu({ align: 'end', estimatedHeight: 150 });
 
   const decoded = useRef(new Map<string, ExportFile | null>());
@@ -222,16 +233,19 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
     return out;
   }, [items, decV, ui.view.projectId, gpuOk]);
 
+  const kept = useSyncExternalStore(hub ? (f) => hub.subscribe(f) : noSub, () => (hub ? hub.myOrder() : null), () => null);
+  const heldRef = useRef<string[] | null>(null);
+  const [held, setHeldV] = useState<string[] | null>(null);
+  const setHeld = (v: string[] | null) => { heldRef.current = v; setHeldV(v); };
+
   const dq = query.trim().toLowerCase();
   const sections = useMemo<GridSection[]>(() => {
     const match = (it: HubItem) => !dq || it.name.toLowerCase().includes(dq);
+    const mine = new Map<string, number>();
+    if (view.sort === 'mine') inMyOrder(items, held ?? kept).forEach((it, i) => mine.set(it.id, i));
     const cmp = (a: HubItem, b: HubItem): number => {
-      switch (view.sort) {
-        case 'name': return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
-        case 'newest': return b.created - a.created;
-        case 'size': return b.size - a.size;
-        default: return Math.max(b.opened, b.modified) - Math.max(a.opened, a.modified);
-      }
+      if (view.sort === 'mine') return mine.get(a.id)! - mine.get(b.id)!;
+      return bySort(view.sort, a, b);
     };
     const pick = (f: (it: HubItem) => boolean, sort: (a: HubItem, b: HubItem) => number) => items.filter(it => f(it) && match(it)).sort(sort).map(it => entries.get(it.id)!).filter(Boolean);
     return [
@@ -239,7 +253,7 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
       { id: 'files', title: 'Custom User Files', entries: pick(it => it.kind === 'file' && it.deletedAt === null, cmp) },
       { id: 'deleted', title: 'Recently Deleted', entries: pick(it => it.deletedAt !== null, (a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)) },
     ];
-  }, [items, entries, dq, view.sort]);
+  }, [items, entries, dq, view.sort, held, kept]);
   const total = items.length;
   const shownCount = sections.reduce((n, s) => n + s.entries.length, 0);
 
@@ -381,8 +395,30 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
     ];
     return [{ label: 'Add to Content Library', icon: Plus, onSelect: () => { void addToLibrary(it); } }, 'sep', ...common];
   };
+  const pickSort = (s: HubSort) => {
+    if (s === 'mine' && hub && !hub.myOrder()) hub.setMyOrder([...items].sort((a, b) => bySort(view.sort, a, b)).map(it => it.id)).catch(hubFailed);
+    setViewKept({ sort: s });
+  };
   const hubHost: HubHost = {
     renamingKey,
+    drag: view.sort === 'mine' && hub ? {
+      start: (e) => {
+        const it = itemOf(e);
+        if (!it || it.deletedAt !== null || renamingKey === e.key) return false;
+        setSelectedKey(e.key); setFocusKey(e.key);
+        setHeld(inMyOrder(hub.list(), hub.myOrder()).map(i => i.id));
+        return true;
+      },
+      to: (e, i) => {
+        const list = (sections.find(s => s.entries.some(x => x.key === e.key))?.entries ?? []).filter(x => x.key !== e.key);
+        if (heldRef.current && list.length) setHeld(movedInOrder(heldRef.current, e.id, list[i]?.id ?? null, list[i - 1]?.id ?? null));
+      },
+      end: (keep) => {
+        const h = heldRef.current;
+        if (keep && h) hub.setMyOrder(h).catch(hubFailed);
+        setHeld(null);
+      },
+    } : null,
     onRename: (e) => { const it = itemOf(e); if (it && it.deletedAt === null) { setSelectedKey(e.key); setFocusKey(e.key); setRenamingKey(e.key); } },
     onMenu: (e, ev) => { setSelectedKey(e.key); setFocusKey(e.key); openContextMenu(ev, menuOf(e)); },
     onRenameDone: (e, name) => {
@@ -413,6 +449,7 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
   useEscapeOwner(close);
   const srch770 = useSearchEscape(query, () => setQuery(''));
   useEscapeOwner(() => setSelectedKey(null), selectedKey !== null && renamingKey === null && detailsId === null && !srch770.active);
+  useEscapeOwner(() => gridRef.current?.dropBack(), held !== null);
   const onKeyDown = (ev: React.KeyboardEvent) => {
     if (ev.key !== 'Escape') ev.stopPropagation();
     const t = ev.target as HTMLElement;
@@ -541,12 +578,13 @@ const ProjectHubWindow: React.FC<{ logic: GameLogic; setTool: (t: Tool) => void;
                   <button type="button" ref={sortMenu.triggerRef as React.RefObject<HTMLButtonElement>} onClick={e => sortMenu.toggle(e.currentTarget.getBoundingClientRect())}
                     aria-haspopup="menu" aria-expanded={menuOpen(sortMenu)} className="k-btn k-btn-secondary k-btn-md">
                     <span className="k-btn-icon"><ArrowUpDown size={13} /></span>
-                    <WidestWords shown={SORT_LABEL[view.sort]} all={(Object.keys(SORT_LABEL) as HubSort[]).map(s => SORT_LABEL[s])} />
+                    <WidestWords shown={SORT_LABEL[view.sort]} all={SORTS.map(s => SORT_LABEL[s])} />
                     <span className="k-btn-icon"><ChevronDown size={14} className="text-[var(--text-tertiary)]" /></span>
                   </button>
                   <DropMenu menu={sortMenu} className="k-lib-menu w-[184px]">
-                    {(Object.keys(SORT_LABEL) as HubSort[]).map(s => (
-                      <button key={s} type="button" role="menuitemradio" aria-checked={s === view.sort} onClick={() => { setViewKept({ sort: s }); sortMenu.close(); }}
+                    {SORTS.map(s => (
+                      <button key={s} type="button" role="menuitemradio" aria-checked={s === view.sort} onClick={() => { pickSort(s); sortMenu.close(); }}
+                        data-tip={s === 'mine' ? 'Your own order: drag the cards to where you want them.' : undefined}
                         className={`k-lib-menu-item${s === view.sort ? ' k-lib-menu-item-on' : ''}`}>
                         {SORT_LABEL[s]} <Check size={14} className={s === view.sort ? 'shrink-0 text-[var(--accent)]' : 'shrink-0 text-[var(--accent)] invisible'} />
                       </button>

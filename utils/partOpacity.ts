@@ -1,3 +1,5 @@
+import { onPicturesLost } from './pictureLoss';
+
 export function partOpacityOf(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? (v < 0 ? 0 : v > 1 ? 1 : v) : 1;
 }
@@ -30,6 +32,7 @@ export class PartScratch {
   private readonly w = [0, 0, 0];
   private readonly h = [0, 0, 0];
   private depth = 0;
+  constructor() { onPicturesLost(() => { for (let d = 0; d < 3; d++) { this.cv[d] = null; this.cx[d] = null; } this.depth = 0; }); }
   begin(ctx: CanvasRenderingContext2D): CanvasRenderingContext2D {
     const d = this.depth < 3 ? this.depth : 2;
     this.depth++;

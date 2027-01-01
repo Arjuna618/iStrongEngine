@@ -51,6 +51,8 @@ export class FogField {
   out: Float32Array = new Float32Array(0);
   n = 0;
   any = false;
+  grid: Uint8Array | null = null;
+  step = 1;
   private w = 0; private h = 0;
   private v: Float32Array = new Float32Array(0);
   private kx: Int32Array = new Int32Array(0);
@@ -125,6 +127,10 @@ export class FogField {
     let n = 0, any = false;
     const mw = this.w - 1, mh = this.h - 1;
     const breath = (2 * Math.PI) / FOG.BREATH;
+    const grid = this.grid;
+    let far = 0; while ((Math.max(nw, nh) >> far) > 253) far++;
+    const half = (this.step = 1 << far) >> 1;
+    if (grid !== null) grid.fill(far > 0 ? 255 : 0);
     for (let j = 1; j <= nh; j++) {
       const iy = iy0 - 1 + j;
       for (let i = 1; i <= nw; i++) {
@@ -143,6 +149,7 @@ export class FogField {
           else if (v > target) { const f = fout[k]; v = f > 0 ? Math.max(target, v - dt / f) : target; }
         }
         this.v[slot] = v;
+        if (grid !== null) { const q = ((((iy + half) >> far) & 255) << 8) | (((ix + half) >> far) & 255), d = v * 255; if (far === 0 || d < grid[q]) grid[q] = d; }
         if (v < 0.01) continue;
         any = true;
         const sizeShare = 5 / 6 + Math.sin(now * breath + hash(ix, iy, 3) * 6.2832) / 6;

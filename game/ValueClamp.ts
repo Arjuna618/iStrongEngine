@@ -1,6 +1,6 @@
 import type { ExportFile, GameModeConfig, MapConfig, MultiAreaMapConfig } from '@/types';
 import { PORTAL_THINGS_WORDS, playsAsOfFile, MAX_FFA_BOTS } from '@/types';
-import { MAZE_TYPE_CUSTOM, INITIAL_GAME_STATE, PORTAL_TIMING_DEFAULTS, createDefaultMapConfig, DEFAULT_MAP_CONFIG, DEFAULT_SHAPE_SPAWN_CONFIG, SHAPE_SPAWN_CONFIG_OF_BEFORE, SNAP_COUNTS } from '@/types';
+import { DEFAULT_TURRET_CONFIG, MAZE_TYPE_CUSTOM, INITIAL_GAME_STATE, PORTAL_TIMING_DEFAULTS, createDefaultMapConfig, DEFAULT_MAP_CONFIG, DEFAULT_SHAPE_SPAWN_CONFIG, SHAPE_SPAWN_CONFIG_OF_BEFORE, SNAP_COUNTS } from '@/types';
 import { SHAPES_ARRAS, SHAPE_SCORES, SHAPE_SPAWN_PLAN } from './shapesSwitch';
 import { PLAN_ROOMS_MAX, FOOD_CAP_MAX } from './spawnPlan';
 import { SPAWN_ZONE_MIN_SCALE, SPAWN_ZONE_MAX_SCALE, MAP_GRID_MIN, MAP_GRID_MAX_SIDE, MAP_SCALE_MIN, MAP_SCALE_MAX, clampGridSize, areaGapOf , cleanMapPaint } from './MapSystem';
@@ -113,7 +113,7 @@ const PROJECTILE_TYPE_RANGES: Record<string, Range> = {
   growRate:    { min: -Infinity, max: 22,   fallback: 1   },
   ...(SMALL_FIX.GH294 !== 0 ? { motorDampLn: { min: -10, max: Infinity, fallback: 0 } } : {}),
   density:     { min: SMALL_FIX.R774D !== 0 ? 0.05 : 1e-9, max: Infinity, fallback: 1  },
-  ...(SMALL_FIX.R775 !== 0 ? { topSpeedRatio: { min: -100, max: 100, fallback: 1 } } : {}),
+  ...(SMALL_FIX.R775 !== 0 ? { topSpeedRatio: { min: SMALL_FIX.C174 !== 0 ? 0 : -100, max: 100, fallback: 1 } } : {}),
   spinSpeed:   { min: 0,      max: 30,      fallback: 0.05 * 60 / (2 * Math.PI) },
   bounciness:  { min: -1,     max: 1,       fallback: 0.9 },
   maxAlive:    { ...FREE, fallback: 0 },
@@ -347,9 +347,12 @@ function clampVisualLayer(l: any): void {
   clampAngleField(l, 'angle', true);
 }
 
+export function wholeSides<T>(v: T): T { return SMALL_FIX.CC360 !== 0 && typeof v === 'number' && v % 1 !== 0 ? Math.floor(v) as unknown as T : v; }
+
 function clampBodyLayer(l: any): void {
   if (!l || typeof l !== 'object') return;
   clampFields(l, BODY_LAYER_RANGES);
+  if (l.sides !== undefined) l.sides = wholeSides(l.sides);
   if (!Array.isArray(l.turretIds)) l.turretIds = [];
   else l.turretIds = l.turretIds.filter((id: any) => typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id)));
   clampSignField(l, 'spinDirection');
@@ -419,14 +422,16 @@ export function clampAuraFields(t: any): void {
   if (t.auraOpacity !== undefined) { if (typeof t.auraOpacity !== 'number' || !isFinite(t.auraOpacity)) delete t.auraOpacity; else t.auraOpacity = Math.min(R.opacity.max, Math.max(R.opacity.min, t.auraOpacity)); }
 }
 
-function clampTurret(t: any, layer: number = 1, hops: number = 0): void {
+function clampTurret(t: any, layer: number = 1, hops: number = 0, piece: boolean = false): void {
   if (!t || typeof t !== 'object') return;
+  if (SMALL_FIX.C177 !== 0 && !piece && t.length === undefined && t.width === undefined) for (const [k, v] of Object.entries({ ...DEFAULT_TURRET_CONFIG, angle: 0, bulletLifetime: 3, bulletHealthBase: t.bulletDamage ?? DEFAULT_TURRET_CONFIG.bulletDamage, alwaysAbove: t.turretType === 'spawner' })) if (t[k] === undefined && v !== undefined) t[k] = structuredClone(v);
   if (SMALL_FIX.GH337 !== 0) clampAuraFields(t);
   if (t.wifiRange === true && t.wifiRangeValue === 0) {
     t.wifiRange = false;
   }
   clampNullsTo(t, TURRET_RANGES, 'absent');
   clampFields(t, TURRET_RANGES);
+  if (t.autoCircleBaseSides !== undefined) t.autoCircleBaseSides = wholeSides(t.autoCircleBaseSides);
   if (t.projectileType) clampProjectileType(t.projectileType, layer);
   if (t.projectileBehaviors !== undefined && !Array.isArray(t.projectileBehaviors)) delete t.projectileBehaviors;
   if (t.visualLayers !== undefined && !Array.isArray(t.visualLayers)) delete t.visualLayers;
@@ -458,6 +463,8 @@ function clampTurret(t: any, layer: number = 1, hops: number = 0): void {
   clampScalarFinite(t, 'fightResist', undefined);
   clampScalarFinite(t, 'shootDensity', undefined);
   clampScalarFinite(t, 'shudder', undefined);
+  if (t.partPool !== undefined && typeof t.partPool !== 'string') delete t.partPool;
+  if (t.partPoolMax !== undefined) { if (typeof t.partPoolMax === 'number' && t.partPoolMax >= 1) t.partPoolMax = Math.min(200, Math.floor(t.partPoolMax)); else delete t.partPoolMax; }
   clampScalarFinite(t, 'releaseDepth', undefined);
   if (typeof t.releaseDepth === 'number') t.releaseDepth = Math.max(0, Math.min(100, t.releaseDepth));
   if (SMALL_FIX.R775 !== 0) {
@@ -497,7 +504,7 @@ function clampExplode(t: any, layer: number): void {
     clampFields(r, EXPLODE_RING_RANGES);
     if (typeof r.count === 'number') r.count = Math.round(r.count);
     if (SMALL_FIX.GH349 !== 0 && typeof r.fragment.id === 'string' && r.fragment.id.charCodeAt(0) === 126) { const was = r.fragment.id; r.fragment.id = 'piece' + was.replace(/^~+/, ''); if (SMALL_FIX.G1287 !== 0) _tildePieces.set(r.fragment, was); }
-    clampTurret(r.fragment, layer + 1, 0);
+    clampTurret(r.fragment, layer + 1, 0, true);
   }
 }
 
@@ -644,6 +651,10 @@ function clampShapeSpawnConfig(ssc: any): void {
   if (!ssc || typeof ssc !== 'object') return;
   carryShapeRowsToTheBook(ssc);
   carryShapeScoresToTheBook(ssc);
+  if (SMALL_FIX.C178 !== 0) {
+    const own: any = DEFAULT_SHAPE_SPAWN_CONFIG();
+    for (const k of ['baseShapes', 'scaleVariants', 'rarityEnabled', 'labyEnabled', 'specialEnabled']) if (!ssc[k] || typeof ssc[k] !== 'object' || Array.isArray(ssc[k])) ssc[k] = own[k];
+  }
   clampFields(ssc, SHAPE_SPAWN_RANGES);
   clampSpawnPlan(ssc);
   if (ssc.baseShapes) clampBaseShapes(ssc.baseShapes);
@@ -1242,6 +1253,10 @@ export function clampTankConfig(data: any): void {
   if (data.turrets !== undefined && !Array.isArray(data.turrets)) delete data.turrets;
   if (data.bodyLayers !== undefined && !Array.isArray(data.bodyLayers)) delete data.bodyLayers;
   if (data.turretGroups !== undefined && !Array.isArray(data.turretGroups)) delete data.turretGroups;
+  if (SMALL_FIX.C178 !== 0 && Array.isArray(data.turretGroups)) {
+    data.turretGroups = data.turretGroups.filter((g: any) => g && typeof g === 'object' && typeof g.id === 'string' && g.id !== '');
+    for (const g of data.turretGroups) { if (typeof g.name !== 'string') g.name = 'Group'; if (typeof g.scope !== 'string') g.scope = 'main'; }
+  }
   if (Array.isArray(data.turretGroups) && data.turretGroups.length > MAX_TURRET_GROUPS) data.turretGroups.length = MAX_TURRET_GROUPS;
   if (Array.isArray(data.turrets)) {
     data.turrets = data.turrets.filter((r: any) => r && typeof r === 'object' && !Array.isArray(r));
@@ -1256,7 +1271,7 @@ export function clampTankConfig(data: any): void {
   clampSignField(data, 'baseSpinDirection');
   if (data.tankColor !== undefined && typeof data.tankColor !== 'string') data.tankColor = INITIAL_GAME_STATE.tankColor;
   if (Array.isArray(data.bodyLayers)) {
-    data.bodyLayers = data.bodyLayers.filter((l: any) => l && typeof l === 'object');
+    data.bodyLayers = data.bodyLayers.filter((l: any) => l && typeof l === 'object' && !(SMALL_FIX.C177 !== 0 && Array.isArray(l)));
     if (data.bodyLayers.length > 10) data.bodyLayers.length = 10;
     for (let i = 0; i < data.bodyLayers.length; i++) clampBodyLayer(data.bodyLayers[i]);
   }
@@ -1309,6 +1324,7 @@ function clampMultiAreaMapConfig(data: any): void {
       delete area.shapeSpawnConfig;
     }
     if (typeof area.name !== 'string') area.name = area.mapConfig.name;
+    if (SMALL_FIX.C177 !== 0 && area.startingTankFileName !== undefined && typeof area.startingTankFileName !== 'string') delete area.startingTankFileName;
     if (SMALL_FIX.G1432 !== 0 && !area.shapeSpawnConfig) area.shapeSpawnConfig = DEFAULT_SHAPE_SPAWN_CONFIG();
     if (area.shapeSpawnConfig) clampShapeSpawnConfig(area.shapeSpawnConfig);
     if (area.gapBefore !== undefined) {
@@ -1362,7 +1378,7 @@ function clampCustomProjectileDesign(data: any, parentLayer: number = 0): void {
   }
   if (data.bodyLayers !== undefined && !Array.isArray(data.bodyLayers)) delete data.bodyLayers;
   if (Array.isArray(data.bodyLayers)) {
-    data.bodyLayers = data.bodyLayers.filter((l: any) => l && typeof l === 'object');
+    data.bodyLayers = data.bodyLayers.filter((l: any) => l && typeof l === 'object' && !(SMALL_FIX.C177 !== 0 && Array.isArray(l)));
     if (data.bodyLayers.length > 10) data.bodyLayers = data.bodyLayers.slice(0, 10);
     for (let i = 0; i < data.bodyLayers.length; i++) clampBodyLayer(data.bodyLayers[i]);
   }

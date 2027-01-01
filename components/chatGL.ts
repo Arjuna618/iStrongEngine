@@ -5,15 +5,21 @@ import { TEAM_COLORS_DARK, TEAM_COLORS_LIGHT } from '../types';
 import { tagAtlasReady, tagFontEpoch } from './nameTagGL';
 import { TAG_QUAD_FLOATS, tagFontCss, tagStrokeWorld, tagEdge, tagHalfView, tagFade, tagDeathFade, TAG_SETTLE_MS } from '../utils/nameTagArras';
 import type { TagAtlas, TagEntry } from '../utils/nameTagArras';
-import { hudColors, hudMix, hudSlot, hudCss, HUD_SLOT } from '../utils/hudArras';
+import { hudColors, hudMix, hudSlot, hudCss, HUD_SLOT, HUD_CHAT_GAP, HUD_HEALTH_LIFT, HUD_MSG_FONT, HUD_REF_H, HUD_SK_COUNT_ABOVE, HUD_SK_COUNT_FONT, HUD_UP_ORIGIN, hudHealthLift, hudSkillRowY, hudSmoothstep } from '../utils/hudArras';
+import { MOB_BOTTOM_NAMED } from '../utils/mobileArras';
+import { mobileActive } from '../utils/mobileMode';
+import { getHudScale } from '../utils/useGuiScale';
+import { hudCards, hudHealth } from './hudCanvas';
 import { bodyFill } from '../utils/gameColors';
 import { drawnOpacity } from '../utils/seenRule';
 import {
   CHAT_BUBBLE_ALPHA, CHAT_BUBBLE_MIX, CHAT_BUBBLE_R, CHAT_FONT, CHAT_SLOT_U, CHAT_BOX_SPAN, CHAT_BOX_R, CHAT_BOX_OUTLINE_R,
-  CHAT_BOX_FONT, CHAT_BOX_LINE, chatAbove, chatBubbleFade, chatGlide, chatBoxEase, CHAT_BOX_EASE_S,
+  CHAT_BOX_FONT, CHAT_BOX_LINE, CHAT_MAX_LIVE, chatAbove, chatBubbleFade, chatGlide, chatBoxEase, CHAT_BOX_EASE_S,
 } from '../game/chatRules';
 import { CHAT_PLAYER_ID, type ChatLine } from '../game/chat';
 import { SMALL_FIX } from '../game/smallFixSwitch';
+import { signLift, signs3D, type Signs } from '../utils/view3d';
+import { safeInsets } from '../utils/safeArea';
 import { chatInputPlace, chatInputHide } from './ChatInput';
 
 const _quads = new Float32Array(TAG_QUAD_FLOATS * 512);
@@ -142,13 +148,15 @@ function bubbleFill(hex: string, dark: boolean): string {
   return v;
 }
 function playerHex(logic: GameLogic, dark: boolean): string {
-  const s = logic.state;
-  if (logic.admin.colorsOn && logic.admin.playerSlot() >= 0) return bodyFill('', logic.admin.playerSlot());
+  const s = logic.state, live = logic.liveColorSlotOf(null);
+  if (live >= 0) return bodyFill('', live);
   const pci = logic.playerColorTeamIndex();
   if (pci >= 0) return dark ? TEAM_COLORS_DARK[pci] : TEAM_COLORS_LIGHT[pci];
   return bodyFill(s.tankColor, s.tankColorMap);
 }
 function botHex(logic: GameLogic, e: EnemyTank, dark: boolean): string {
+  const live = logic.liveColorSlotOf(e);
+  if (live !== -1) return live >= 0 ? bodyFill('', live) : playerHex(logic, dark);
   const mci = logic.enemyColorTeamIndex(e);
   if (mci >= 0) return dark ? TEAM_COLORS_DARK[mci] : TEAM_COLORS_LIGHT[mci];
   return bodyFill(e.color, e.colorMap);
@@ -169,24 +177,48 @@ function pushQuad(e: TagEntry, cx: number, cy: number, scale: number, alpha: num
   _nq++;
 }
 
-function drawSpeaker(atlas: TagAtlas, gl: WebGLBulletRenderer, logic: GameLogic, lines: readonly ChatLine[], wx: number, wy: number,
-  r: number, lift: number, g: number, fill: string, txt: string, ink: string, now: number, clock: number, W: number, H: number): void {
-  const z = logic.zoom;
+const _own = { hud: false, x: 0, y: 0, left: NaN, up: 1, z: 1, a: 1, cx: 0, cy: 0, ms: -1e9 };
+function ownPlace(logic: GameLogic, at: Signs | null, r: number, clock: number, W: number, H: number, dpr: number): void {
+  const o = _own, p = at !== null ? at.own : 0;
+  o.hud = p > 0.5; o.a = at !== null ? hudSmoothstep(Math.abs(2 * p - 1)) : 1; o.left = NaN; o.up = 1;
+  if (!o.hud) {
+    const z = o.z = logic.zoom, ro = CHAT_BOX_OUTLINE_R * z + 4 * dpr, hw = CHAT_BOX_SPAN * 0.5 * z + ro;
+    let x = logic.tankPos.x, y = logic.tankPos.y;
+    if (at !== null) { at.at(x, y, r * 0.6); x = at.x; y = at.y; r *= at.k; }
+    x = (x - logic.cameraX) * z + W * 0.5; y = (y - chatAbove(r) - logic.cameraY) * z + H * 0.5;
+    o.x = 2 * hw >= W ? W * 0.5 : x < hw ? hw : x > W - hw ? W - hw : x;
+    o.y = y < ro ? ro : y > H - ro ? H - ro : y;
+    o.ms = -1e9;
+    return;
+  }
+  const u = getHudScale() * dpr, z = o.z = u * HUD_MSG_FONT / CHAT_FONT, ro = CHAT_BOX_OUTLINE_R * z, gap = HUD_CHAT_GAP * u;
+  if (mobileActive()) { o.x = (W + (safeInsets.l - safeInsets.r) * dpr) * 0.5; o.y = H - safeInsets.b * dpr - (MOB_BOTTOM_NAMED + hudHealthLift(hudHealth.k) * HUD_HEALTH_LIFT) * u - gap - ro; return; }
+  let x = HUD_UP_ORIGIN * u, y = x;
+  if (hudCards.foot > 0) {
+    const under = hudCards.foot + gap, skills = H - (HUD_REF_H - hudSkillRowY(0, 10) + HUD_SK_COUNT_ABOVE + HUD_SK_COUNT_FONT * 0.5) * u;
+    if (under + 2 * ro + CHAT_MAX_LIVE * CHAT_SLOT_U * z <= skills) { if (under > y) y = under; } else x = Math.max(x, hudCards.right + gap);
+  }
+  const dt = clock - o.ms, f = dt > 250 ? 1 : 1 - Math.exp(-dt / 80);
+  o.ms = clock; o.cx += (x - o.cx) * f; o.cy += (y - o.cy) * f;
+  o.left = o.cx; o.x = o.cx + ro + CHAT_BOX_SPAN * 0.5 * z; o.y = o.cy + ro; o.up = -1;
+}
+
+function drawSpeaker(atlas: TagAtlas, gl: WebGLBulletRenderer, lines: readonly ChatLine[], x: number, y: number, left: number, up: number, z: number,
+  lift: number, g: number, fill: string, txt: string, ink: string, now: number, clock: number, W: number, H: number): void {
   const n = lines.length;
   if (n === 0) return;
   const newest = lines[n - 1];
   const glide = chatGlide(now - newest.born);
-  const sx = (wx - logic.cameraX) * z + W * 0.5;
   for (let k = n - 1; k >= 0; k--) {
     const line = lines[k];
     const a = chatBubbleFade(now - line.born) * g;
     if (!(a > 0)) continue;
     const idx = n - 1 - k;
     const slot = (idx === 0 ? 0 : idx - 1 + glide) + lift;
-    const wyC = wy - chatAbove(r) - slot * CHAT_SLOT_U;
     const p = picFor(line, atlas, z, clock, fill, txt, ink, (zz) => makeBubble(atlas, gl, line.text, zz, fill, txt, ink, clock));
     if (p === null || p.e === null) continue;
-    pushQuad(p.e, sx, (wyC - logic.cameraY) * z + H * 0.5, z / p.zMade, a, W, H);
+    const k1 = z / p.zMade;
+    pushQuad(p.e, left === left ? left + p.e.bw * k1 * 0.5 : x, y - up * slot * CHAT_SLOT_U * z, k1, a, W, H);
   }
 }
 
@@ -209,6 +241,10 @@ export function chatDraw(webgl: WebGLBulletRenderer, logic: GameLogic, width: nu
   _nq = 0;
   atlas.beginFrame(1.5);
 
+  const s3 = signs3D(), rP = playerSize * 0.5;
+  const psp = rec.speakers.get(CHAT_PLAYER_ID), mine = boxOn || (psp !== undefined && psp.lines.length !== 0);
+  ownPlace(logic, s3, rP, clock, width, height, dpr);
+  const eyes = s3 !== null && s3.own > 0 ? logic.spectatedTank() : null;
   const halfView = tagHalfView(width, height, z);
   if (rec.speakers.size !== 0) {
     const et = logic.state.enemyTanks;
@@ -221,31 +257,36 @@ export function chatDraw(webgl: WebGLBulletRenderer, logic: GameLogic, width: nu
       const px = e.position.x, py = e.position.y, reach = e.size * 4 + 200;
       if (px + reach < bounds.minX || px - reach > bounds.maxX || py + reach < bounds.minY || py - reach > bounds.maxY) continue;
       const r = e.size * 0.5;
-      const E = tagEdge(px - logic.cameraX, r, halfView);
+      if (e === eyes && _own.hud) {
+        if (!mine && !e.isDying) drawSpeaker(atlas, webgl, sp.lines, _own.x, _own.y, _own.left, _own.up, _own.z, 0, _own.a, bubbleFill(botHex(logic, e, dark), dark), col.text, col.ink, now, clock, width, height);
+        continue;
+      }
+      if (s3 !== null) s3.at(px, py, r * 0.6);
+      const above = s3 !== null ? chatAbove(r) + signLift(s3.k, r) : chatAbove(r);
+      const E = s3 !== null ? (s3.s > 0 ? s3.s * s3.veil(px, py, s3.x, s3.y - above, r * 1.5) : 0) : tagEdge(px - logic.cameraX, r, halfView);
       if (E <= 0) continue;
       const c = e.isDying ? tagDeathFade(now - e.deathStartTime, deathMs) : 1;
-      const g = tagFade(E, c, drawnOpacity(e, now));
+      const g = tagFade(E, c, drawnOpacity(e, now)) * (e === eyes ? _own.a : 1);
       if (!(g > 0)) continue;
-      drawSpeaker(atlas, webgl, logic, sp.lines, px, py, r, 0, g, bubbleFill(botHex(logic, e, dark), dark), col.text, col.ink, now, clock, width, height);
+      const wx = s3 !== null ? s3.x : px, wy = s3 !== null ? s3.y : py;
+      drawSpeaker(atlas, webgl, sp.lines, (wx - logic.cameraX) * z + width * 0.5, (wy - above - logic.cameraY) * z + height * 0.5, NaN, 1, z, 0, g,
+        bubbleFill(botHex(logic, e, dark), dark), col.text, col.ink, now, clock, width, height);
     }
   }
 
-  const rP = playerSize * 0.5;
-  const psp = rec.speakers.get(CHAT_PLAYER_ID);
   if (psp !== undefined) {
     if (SMALL_FIX.R1277V === 0) rec.prune(psp, now);
     if (SMALL_FIX.R1277V === 0 && psp.lines.length === 0) rec.drop(CHAT_PLAYER_ID);
-    else if (!logic.tankDying) drawSpeaker(atlas, webgl, logic, psp.lines, logic.tankPos.x, logic.tankPos.y, rP, boxOn ? boxA : 0, 1,
+    else if (!logic.tankDying) drawSpeaker(atlas, webgl, psp.lines, _own.x, _own.y, _own.left, _own.up, _own.z, boxOn ? boxA : 0, _own.a,
       bubbleFill(playerHex(logic, dark), dark), col.text, col.ink, now, clock, width, height);
   }
   if (boxOn && boxA > 0) {
-    const bar = picFor(_barKey, atlas, z, clock, col.text, '', col.ink, (zz) => makeBar(atlas, webgl, zz, col.text, col.ink, clock));
-    const wyC = logic.tankPos.y - chatAbove(rP);
-    const sx = (logic.tankPos.x - logic.cameraX) * z + width * 0.5, sy = (wyC - logic.cameraY) * z + height * 0.5;
-    if (bar !== null && bar.e !== null) pushQuad(bar.e, sx, sy, z / bar.zMade, boxA, width, height);
-    const k = z / dpr;
-    chatInputPlace((sx - CHAT_BOX_SPAN * 0.5 * z) / dpr, sy / dpr - CHAT_BOX_LINE * 0.5 * k, CHAT_BOX_SPAN * k, CHAT_BOX_LINE * k,
-      CHAT_BOX_FONT * k, col.ink, boxA, !rec.boxOpen);
+    const zb = _own.z, sx = _own.x, sy = _own.y, a = boxA * _own.a;
+    const bar = picFor(_barKey, atlas, zb, clock, col.text, '', col.ink, (zz) => makeBar(atlas, webgl, zz, col.text, col.ink, clock));
+    if (bar !== null && bar.e !== null) pushQuad(bar.e, sx, sy, zb / bar.zMade, a, width, height);
+    const k = zb / dpr;
+    chatInputPlace((sx - CHAT_BOX_SPAN * 0.5 * zb) / dpr, sy / dpr - CHAT_BOX_LINE * 0.5 * k, CHAT_BOX_SPAN * k, CHAT_BOX_LINE * k,
+      CHAT_BOX_FONT * k, col.ink, a, !rec.boxOpen);
   } else chatInputHide();
 
   if (_nq === 0) return false;
@@ -269,6 +310,8 @@ export function chatDone(webgl: WebGLBulletRenderer, camX: number, camY: number,
   webgl.setCamera(camX, camY, zoom, width, height);
   webgl.setRenderScale(_prevScale);
 }
+
+export const __chatHooks = { ownPlace, own: _own, botHex, playerHex };
 
 export function chatWanted(logic: GameLogic): boolean {
   const rec = logic.chat;

@@ -62,7 +62,7 @@ export const RandomMapCard: React.FC<{ logic: GameLogic; config: GameModeConfig;
     setRows(pool.rows.filter(x => x !== r));
     const back = () => { const now = logic.state.gameModeConfig.mapPool ?? pool; const rows = now.rows.slice(); const clash = SMALL_FIX.G1123 !== 0 && rows.some(x => x.id === r.id); rows.splice(at, 0, clash ? { ...r, id: rows.reduce((a, x) => Math.max(a, x.id), 0) + 1 } : r); onChange({ ...now, rows }); };
     toast('success', `Removed "${r.name}" from the list. Ctrl Z brings it back.`);
-    pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, toast, back) : back);
+    if (SMALL_FIX.C840 === 0) pushUndoAction(logic, SMALL_FIX.R908 !== 0 ? sameProjectUndo(logic, toast, back) : back);
   };
   return (
     <Group title="Random Map" icon={headerIcon(HdGame)}>

@@ -30,10 +30,10 @@ function foldsAfter(el: Element): Element[] {
 }
 const readGaps = (folds: readonly Element[], ms = 0, ease = ''): void => { for (const f of folds) if (f.isConnected) gapReaders.get(f)?.(ms, ease); };
 const marginOf = (el: Element): number => parseFloat(getComputedStyle(el).marginTop) || 0;
-function marginWithoutLeaving(o: HTMLElement): number {
+function marginWithoutLeaving(o: HTMLElement, gone: WeakSet<Element> = leavingFolds): number {
   const marked: HTMLElement[] = [], display: string[] = [];
   for (let p = o.previousElementSibling as HTMLElement | null; p; p = p.previousElementSibling as HTMLElement | null) {
-    if (!leavingFolds.has(p) || p.hidden) continue;
+    if (!gone.has(p) || p.hidden) continue;
     marked.push(p); display.push(p.style.display);
     p.style.display = getComputedStyle(p).display;
   }
@@ -43,20 +43,26 @@ function marginWithoutLeaving(o: HTMLElement): number {
   return m;
 }
 
-function rowGap(o: HTMLElement): number {
+function rowGap(o: HTMLElement, comes = false): number {
   let n = o.nextElementSibling;
   while (n instanceof HTMLElement && n.hidden) n = n.nextElementSibling;
   if (!(n instanceof HTMLElement) || gapReaders.has(n)) return 0;
+  if (comes) { const d = marginOf(n) - marginWithoutLeaving(n, new WeakSet<Element>([o])); return d > 0 ? d : 0; }
   const leaves = leavingFolds.has(o);
   leavingFolds.add(o);
   const d = marginOf(n) - marginWithoutLeaving(n);
   if (!leaves) leavingFolds.delete(o);
   return d > 0 ? d : 0;
 }
-function shutRowGap(o: HTMLElement): void {
+function shutRowGap(o: HTMLElement, atOnce = false): void {
   if (SMALL_FIX.C144 === 0 || holdsMeasure(o)) return;
-  const d = rowGap(o);
+  const d = rowGap(o, atOnce && SMALL_FIX.C163 !== 0);
   if (d === 0) return;
+  if (atOnce && SMALL_FIX.C163 !== 0) {
+    o.style.transition = 'none'; o.style.marginBottom = `${-d}px`; void o.offsetHeight; o.style.transition = '';
+    o.style.transitionProperty = 'height, margin-bottom';
+    return;
+  }
   o.style.transitionProperty = 'height, margin-bottom';
   o.style.marginBottom = `${-d}px`;
 }
@@ -269,7 +275,7 @@ export const Collapse: React.FC<{
     if (q) o.classList.add('k-fold-q');
     if (qa) { o.classList.remove('k-fold-qc'); o.classList.add('k-fold-qa'); }
     if (back) tellAfter(o, growMs);
-    if (fresh && from === 0) shutRowGap(o);
+    if (fresh && from === 0) shutRowGap(o, true);
     o.style.height = `${from}px`;
     void o.offsetHeight;
     window.cancelAnimationFrame(startRaf.current);
@@ -384,6 +390,7 @@ export const Collapse: React.FC<{
         i.style.transition = 'none'; i.style.opacity = '0'; void i.offsetWidth; i.style.transition = '';
         cutWhile(o, true);
         o.style.height = '0px';
+        if (SMALL_FIX.C163 !== 0) shutRowGap(o, true);
         timer.current = window.setTimeout(() => { phase.current = 'closed'; grow(); }, wait);
       } else grow();
     }

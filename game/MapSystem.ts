@@ -493,9 +493,23 @@ function modeGaveBaseName(t: number, name: string | undefined): boolean {
   for (let i = 0; i < own.length; i++) if (name === `${own[i]} Base`) return true;
   return false;
 }
+function _freeCopies(zones: PlacedZone[]): PlacedZone[] {
+  if (SMALL_FIX.C640 === 0) return zones;
+  const seen = new Set<string>();
+  let out: PlacedZone[] | null = null;
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i] as PlacedZone & { modeRockClear?: boolean };
+    const what = z.modeBase === true ? 'b' + (zoneBaseTeam(z) >= 0 ? zoneBaseTeam(z) : z.team) : z.modeRockClear === true ? 'r' : '';
+    if (what === '') continue;
+    if (!seen.has(what)) { seen.add(what); continue; }
+    const own = { ...z }; delete own.modeBase; delete own.modeName; delete own.modeRockClear;
+    (out ??= zones.slice())[i] = own;
+  }
+  return out ?? zones;
+}
 export function layModeBases(config: MapConfig, want: boolean): MapConfig {
   if (BASE_AREAS.ON === 0 || MAP_EVENTS.ON === 0 || isCustomMap(config)) return config;
-  const zones = config.mapAreas?.zones ?? [];
+  const zones = _freeCopies(config.mapAreas?.zones ?? []);
   const laid = zones.filter(z => z.modeBase === true);
   if (!want) {
     if (laid.length === 0 && !config.enableSpawnAreas) return config;
@@ -563,6 +577,12 @@ export function layModeRockClear(config: MapConfig, dropStale: boolean): MapConf
   return { ...config, rockExclusionZone: false, mapAreas: { nextId, zones: [...zones.filter(q => (q as { modeRockClear?: boolean }).modeRockClear !== true), z] } };
 }
 
+export function movesBuiltGrid(config: MapConfig, partial: Partial<MapConfig>): boolean {
+  if ('gridCells' in partial || 'gridCellsY' in partial) return true;
+  if (SMALL_FIX.C862 === 0) return false;
+  const a = builtGridOf(config), b = builtGridOf({ ...config, ...partial });
+  return a.w !== b.w || a.h !== b.h;
+}
 export function fitAreasToBuiltGrid(next: MapConfig, prev: MapConfig): MapConfig {
   if (BASE_AREAS.ON === 0) return next;
   const a = builtGridOf(prev), b = builtGridOf(next);
@@ -2356,13 +2376,11 @@ export function generateMap(config: MapConfig, forFill = false): MapState {
 }
 
 let _resizeSeq = 0;
-const _mapLine = new WeakMap<MapState, number>();
 const _resizedMaps = new WeakSet<MapState>();
 export function isResizedMap(ms: MapState): boolean { return _resizedMaps.has(ms); }
 export function mapLineOf(ms: MapState): number {
-  let n = _mapLine.get(ms);
-  if (n === undefined) { n = ++_resizeSeq; _mapLine.set(ms, n); }
-  return n;
+  if (ms.mapLine === undefined) ms.mapLine = ++_resizeSeq;
+  return ms.mapLine;
 }
 function portalAreaCells(config: MapConfig, uid: number, tileGrid: Uint8Array, gc: number, gcY: number, doors: Set<number> | null = null): Int32Array | null {
   const zones = (config.mazeType === MAZE_TYPE_CUSTOM ? config.customMap?.zones : config.mapAreas?.zones) ?? [];
@@ -2537,6 +2555,7 @@ export function resizeMapState(old: MapState, gc: number, gcY: number): MapState
     magic = moved;
   }
   const { baseZones, connectedBases, connectedBaseLabel } = baseZonesOf(tileGrid, gc, gcY, cs, mapHalf, mapHalfY);
+  mapLineOf(old);
   const state: MapState = {
     ...old,
     walls, portals, rocks, customAreas, magic,
@@ -2554,7 +2573,6 @@ export function resizeMapState(old: MapState, gc: number, gcY: number): MapState
   };
   buildRockBuckets(state);
   state.navigation = createNavigationState(state);
-  _mapLine.set(state, mapLineOf(old));
   _resizedMaps.add(state);
   return state;
 }
